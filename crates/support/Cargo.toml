@@ -1,0 +1,17 @@
+[package]
+name = "support"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+
+[lints]
+rust.missing_docs = "warn"
+rust.unreachable_pub = "warn"
+rust.missing_debug_implementations = "warn"
+clippy.unwrap_used = "deny"
+clippy.expect_used = "deny"
+clippy.panic = "deny"
+clippy.todo = "deny"
+clippy.allow_attributes = "deny"

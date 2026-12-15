@@ -1,0 +1,25 @@
+[package]
+name = "kernel_schema"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+
+[dev-dependencies]
+support = { workspace = true }
+smallvec = { workspace = true }
+
+[lints]
+rust.missing_docs = "deny"
+rust.missing_debug_implementations = "warn"
+rust.unreachable_pub = "warn"
+clippy.unwrap_used = "deny"
+clippy.expect_used = "deny"
+clippy.panic = "deny"
+clippy.todo = "deny"
+clippy.allow_attributes = "deny"

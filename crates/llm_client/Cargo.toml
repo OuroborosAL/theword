@@ -1,0 +1,29 @@
+[package]
+name = "llm_client"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# 工作区依赖为 `kernel_schema`；第三方依赖包括以下列表和 JSON Schema 校验器。
+# `jsonschema` 禁用默认特性，避免启用外部网络和文件解析。
+#
+# 本清单是 **crate 级**的（不是 budget.rs 单模块的）：budget.rs 本身零依赖
+# （纯计算叶子），其余七个模块共用本表，故一次性写全，后续模块片不再改本文件。
+[dependencies]
+kernel_schema = { workspace = true }
+reqwest = { workspace = true }
+tokio = { workspace = true }
+futures-util = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+# `raw_value` 特性：`grammar::check_closed` 的 `&serde_json::value::RawValue` 签名要它
+# （在成员 crate 补 feature，不动 workspace 根清单）。
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+jsonschema = { version = "0.60.2", default-features = false }
+
+[dev-dependencies]
+support = { workspace = true }
+
+[lints]
+workspace = true

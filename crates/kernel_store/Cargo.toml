@@ -1,0 +1,24 @@
+[package]
+name = "kernel_store"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+kernel_schema = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+support = { workspace = true }
+
+[lints]
+rust.missing_docs = "warn"
+rust.missing_debug_implementations = "warn"
+rust.unreachable_pub = "warn"
+clippy.unwrap_used = "deny"
+clippy.expect_used = "deny"
+clippy.panic = "deny"
+clippy.todo = "deny"
+clippy.allow_attributes = "deny"

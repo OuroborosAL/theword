@@ -1,0 +1,40 @@
+[package]
+name = "novel"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# 依赖面照本片 brief 的固定清单（与 `specs/novel.md` §1.1 / `02-crate与目标文件.md:315-340`
+# 的「依赖」行一致）：内部 kernel_schema / narrative_primitives / narrative_core /
+# narrative_sim / narrative_agent 五个，第三方 serde / serde_json / thiserror 三个；
+# 版本一律取 workspace 清单，不写版本号。
+# 禁用 kernel_store / kernel_engine / world_asm / world_mech / decon
+# （`02-crate与目标文件.md:338` 的禁用段：素材以 `kernel_schema::Pack` 从文件读入）。
+#
+# 待定口径（不在本片扩面）：`specs/novel.md` §1.1 的第三方列表另列 `tokio`，但本片 brief
+# 的清单未列；本 crate 的异步面是 `chat: &impl Port`（RPITIT），调用侧 `.await` 不需要 tokio。
+# 若后续 S8/S9 分片真需要 tokio（超时 / 汇合编排），届时在此追加一行 `tokio = { workspace = true }`
+# ——那是依赖面的变更，需本文件与规格同步，不在此处预设。
+[dependencies]
+kernel_schema = { workspace = true }
+narrative_primitives = { workspace = true }
+narrative_core = { workspace = true }
+narrative_sim = { workspace = true }
+narrative_agent = { workspace = true }
+serde = { workspace = true }
+# `raw_value` 特性：`kernel_schema::chat_json::Reply` 的 `obj` 字段是
+# `Option<Box<RawValue>>`，测试里的 Fake 端口要经 `serde_json::value::to_raw_value` 造它
+# （与 `narrative_core` 的同一处置一致：在成员 crate 补 feature，不动 workspace 根清单）。
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+
+# support::assert_matches 是本工作区唯一的模式断言宏（标准库 std::assert_matches 在 1.99
+# 仍 unstable；禁第三方 assert_matches crate）。
+# `tokio` 只作 dev-dependency：`foreshadow` 的两处端口函数是 `async fn`，用例要
+# `#[tokio::test]` 驱动；库件自身不起 runtime（`02-crate与目标文件.md:22`）。
+[dev-dependencies]
+support = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+workspace = true

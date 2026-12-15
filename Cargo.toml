@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+futures-util = "0.3"
+indexmap = { version = "2", features = ["serde"] }
+rayon = "1"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "charset", "http2"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+smallvec = { version = "1", features = ["serde"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "signal"] }
+tracing = "0.1"
+
+# internal crates
+kernel_schema = { path = "crates/kernel_schema" }
+kernel_engine = { path = "crates/kernel_engine" }
+kernel_store = { path = "crates/kernel_store" }
+world_mech = { path = "crates/world_mech" }
+narrative_primitives = { path = "crates/narrative_primitives" }
+narrative_core = { path = "crates/narrative_core" }
+narrative_agent = { path = "crates/narrative_agent" }
+narrative_sim = { path = "crates/narrative_sim" }
+llm_client = { path = "crates/llm_client" }
+support = { path = "crates/support" }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+allow_attributes = "deny"
+[workspace.lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"

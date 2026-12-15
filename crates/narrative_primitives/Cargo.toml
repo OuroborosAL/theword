@@ -1,0 +1,36 @@
+[package]
+name = "narrative_primitives"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# 规格 `specs/narrative_primitives.md:45`：本 crate 需 `crate-type = ["rlib"]`，
+# `src/lib.rs` 是该 crate 唯一的导出面。该键属 `[lib]` 段（写在 `[package]` 段 Cargo
+# 不认，会报 `unused manifest key: package.crate-type`）。
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+kernel_schema = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+sha2 = { workspace = true }
+# `runtime_utils::map_concurrent` 的并发面（`specs/narrative_primitives.md` §1.4：
+# tokio 的 `sync` 给 `Semaphore`）。workspace 清单已含 `rt-multi-thread` / `macros` /
+# `sync` / `time`；本 crate 不创建 runtime（`02-crate与目标文件.md:22`）。
+tokio = { workspace = true }
+
+[dev-dependencies]
+support = { workspace = true }
+tokio = { workspace = true }
+
+[lints]
+rust.missing_docs = "warn"
+rust.missing_debug_implementations = "warn"
+rust.unreachable_pub = "warn"
+clippy.unwrap_used = "deny"
+clippy.expect_used = "deny"
+clippy.panic = "deny"
+clippy.todo = "deny"
+clippy.allow_attributes = "deny"

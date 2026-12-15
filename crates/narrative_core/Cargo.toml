@@ -1,0 +1,44 @@
+[package]
+name = "narrative_core"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+# 规格 `02-crate与目标文件.md`（E02）：`crate-type` 属 `[lib]` 段，`src/lib.rs` 是唯一导出面。
+# 写在 `[package]` 段 Cargo 不认，会报 `unused manifest key: package.crate-type`。
+[lib]
+crate-type = ["rlib"]
+
+# 依赖面判据（specs/narrative_core.md §1 逐字抄 `02-crate与目标文件.md:265`）：
+# 工作区仅 `kernel_schema` / `llm_client` / `narrative_primitives`；第三方 `serde` /
+# `serde_json` / `thiserror` / `tokio` / `indexmap`。版本一律取 workspace 清单，不写版本号。
+[dependencies]
+kernel_schema = { workspace = true }
+llm_client = { workspace = true }
+narrative_primitives = { workspace = true }
+serde = { workspace = true }
+# `raw_value` 特性：`kernel_schema::chat_json::Reply` 的 `obj` 字段是
+# `Option<Box<RawValue>>`，本 crate 的门面读它的投影需要该特性（在成员 crate 补 feature，
+# 不动 workspace 根清单）。
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+indexmap = { workspace = true }
+# `tracing`：`degrade::strict` 的出声面 `tracing::warn!`（本 crate 唯一的 `warn!` 调用点，
+# `11-验收判据.md:142` 的命中集合 ⊆ 具名文件清单，`degrade.rs` 在白名单内）。
+tracing = { workspace = true }
+
+[dev-dependencies]
+support = { workspace = true }
+
+# M3 性能门 bench：素材包日志尾投影的墙钟基线。workspace 依赖清单里没有 criterion
+# （禁自加版本号、禁第三方 bench 框架），故用 `harness = false` 的自定义 main 计时，
+# 直接打印 `narrative.log_tail.mean_ms`（specs/narrative_core.md §4 验收命令表
+# 「性能门 M3」行；11-验收判据.md:51、:61、:159）。
+[[bench]]
+name = "log_tail"
+path = "benches/log_tail.rs"
+harness = false
+
+[lints]
+workspace = true
