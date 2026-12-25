@@ -14,7 +14,7 @@
 //! 「进程启动时一次性载入 ⇒ 本运行时没有远端加载 / 卸载 / 显存端点」是**旧口径**，
 //! 本轮已删（迁移面 R12）。
 //!
-//! 错误分两层：crate 内层是本文件的 `error::Error`（十二变体）与 `error::Why`
+//! 错误分两层：crate 内层是本文件的 `error::Error`（十三变体）与 `error::Why`
 //! （**六**变体闭集），crate 外层是 `kernel_schema::port::Loud`；两者的**唯一**转换点是
 //! 本文件末尾手写的 `From<Error> for Loud`（§6.3 / §11.7.2）。
 
@@ -57,7 +57,7 @@ pub use grammar::Violation;
 pub use rep::Guard;
 pub use transport::{Cidr, Reject, Route, Transport};
 
-/// crate 内层错误面：`Error`（十二变体）与 `Why`（**六**变体闭集）。
+/// crate 内层错误面：`Error`（十三变体）与 `Why`（**六**变体闭集）。
 ///
 /// `error` **不另立文件**——按 §11.7.1 它是 crate 根的内联模块，本 crate 的
 /// `src` 实体件恰八件（§2 登记口径）。
@@ -65,7 +65,7 @@ pub mod error {
     use crate::transport::Reject;
     use kernel_schema::consts::Model;
 
-    /// crate 级错误根（十二变体；§11.7.2 / §6.3）。
+    /// crate 级错误根（十三变体；§11.7.2 / §6.3）。
     ///
     /// `#[non_exhaustive]`：跨 crate 消费的错误枚举加此标记，crate 内**不**加，
     /// 以保持 crate 内的 `match` 穷尽（编译器在 crate 内不要求通配臂）。

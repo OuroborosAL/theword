@@ -28,29 +28,11 @@ pub mod degrade;
 /// LLM 门面：叙事侧 LLM 调用的单一出口（S1）。
 pub mod llm;
 
-/// 出境闸适配：`narrative_primitives::guard::payload_gate` 的薄壳（S1）。
-pub mod guard;
-
-/// 最小生成样例：假推理端口 `Fake` 与 11 键闭合的最小事件行（S10）。
-pub mod minigen_example;
-
 /// 只读视图适配层：素材包 → 叙事侧只读世界视图（S10；零 crate 内同胞依赖）。
 pub mod adapter_worldsim;
 
-/// 引语归属三件套 + 同一说话人判定（S3；`Method` 的全仓唯一定义点）。
-pub mod quote_attr;
-
-/// 派生产物的原子写门面与坏档隔离（S0）。
-pub mod jsonio;
-
-/// 阶段记账：进程内计数、读出面与落盘门面（S0）。
-pub mod stagereport;
-
 /// 叙事任务面：人格核验、分块修订、意象任务注册与说话人批判（S2）。
 pub mod tasks;
-
-/// 画像触发规则机制：类型面 + 形制化 + 装载 + 运行期求值（S2；六个类型独占在本件）。
-pub mod triggers;
 
 /// 认知三件：行动概率查询表、判定台账、运行模式单源（S2）。
 pub mod cognition;

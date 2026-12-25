@@ -249,6 +249,15 @@ fn relative_coord(raw: &str) -> Option<Coord> {
             continue;
         };
         let (direction, _) = direction_at(&chars, after_unit);
+        // 方向形强制（原形闭修复, 2026-12-18 生产验尸）：相对式构形是
+        // 「[N]量词[前/后/余]」——方向后缀是构形必备件, 不是可选件。
+        // 无方向的「五年/一个年」是时长量或碎片（「年青」切出「一个年」
+        // 生产实证 131x 假标记）, 不是锚定坐标——放行会把垃圾坐标灌进
+        // 整条时间轴继承链。零方向 = 零坐标, 与「认不出不造数」同款纪律。
+        if direction == ' ' {
+            start = number_end;
+            continue;
+        }
         let days = cn_to_num(&number) * unit_days(&unit);
         let signed = if direction == '前' { -days } else { days };
         return Some(point_coord(raw, signed));

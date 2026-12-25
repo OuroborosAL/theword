@@ -105,7 +105,6 @@ fn request() -> Request {
         user: "user".to_string(),
         schema_json: Some("{\"type\":\"object\"}".to_string()),
         temperature: 0.0,
-        max_new: 64,
         timeout: Some(std::time::Duration::from_secs(10)),
     }
 }

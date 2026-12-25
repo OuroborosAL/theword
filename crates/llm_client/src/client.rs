@@ -41,10 +41,10 @@ fn default_port() -> u16 {
 /// estimated-token-rate budgets. A zero field disables that dimension.
 ///
 /// Token accounting is conservative because the exact rendered prompt size is
-/// known only by the inference tokenizer. The implementation reserves
-/// `max_tokens` plus one token per input character and a small per-message
-/// overhead before the request starts; this may overestimate English input but
-/// is suitably conservative for Chinese source text.
+/// known only by the inference tokenizer. The implementation reserves one token
+/// per input character and a small per-message overhead before the request
+/// starts (generation is uncapped on the wire); this may overestimate English
+/// input but is suitably conservative for Chinese source text.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ThrottleConfig {
     /// Maximum simultaneous generation requests. Zero disables this limit.
@@ -373,6 +373,22 @@ impl Client {
         self
     }
 
+    /// Override the `reasoning_effort` field sent on `/v1/chat/completions`.
+    ///
+    /// Pass `None` (or an empty/blank string) to omit the field on the wire, or
+    /// `Some("low" | "medium" | "high" | "xhigh" | "none")` to send it explicitly.
+    /// Clients default to `Some("none")` when this setter is not called.
+    #[must_use]
+    pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
+        self.transport.set_reasoning_effort(effort);
+        self
+    }
+
+    /// Configured `reasoning_effort` value sent on `/v1/chat/completions`, if any.
+    pub fn reasoning_effort(&self) -> Option<&str> {
+        self.transport.reasoning_effort()
+    }
+
     /// Enable collection of server-reported generation usage without retaining content.
     pub fn enable_usage_observation(&self) {
         if let Ok(mut events) = self.transport.usage_events.lock() {
@@ -446,7 +462,7 @@ impl Client {
         if let Some(model) = &self.model_override {
             selected.model.clone_from(model);
         }
-        let schema = selected
+        let _schema: Option<serde_json::Value> = selected
             .schema_json
             .as_deref()
             .map(serde_json::from_str)
@@ -457,7 +473,7 @@ impl Client {
             })?;
         let call = crate::jsonsafe::Call::of_request(&selected);
         let (system, prompt, input) =
-            crate::jsonsafe::decon_budget(&self.transport, &call, schema.as_ref()).await?;
+            crate::jsonsafe::decon_budget(&self.transport, &call).await?;
         if system > 4096 {
             return Err(Loud {
                 kind: Kind::JsonCallError,

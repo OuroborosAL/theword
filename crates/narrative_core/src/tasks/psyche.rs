@@ -29,7 +29,7 @@
 use kernel_schema::chat_json::{Reply, State};
 use kernel_schema::port::{Ctx, Kind, Loud, Port, Request as PortRequest};
 use kernel_schema::tuning::{
-    NARRATIVE_CORE_OVERRIDES_MAX_NEW, NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
+    NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
 };
 use kernel_schema::{Domain, Model};
 use serde::{Deserialize, Serialize};
@@ -157,7 +157,6 @@ pub async fn run<P: Port + Sync>(port: &P, req: &Request<'_>) -> Result<Outcome,
         user: render(req),
         schema_json: Some(psyche_schema()),
         temperature: NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
-        max_new: NARRATIVE_CORE_OVERRIDES_MAX_NEW,
         timeout: None,
     };
     let ctx = Ctx {

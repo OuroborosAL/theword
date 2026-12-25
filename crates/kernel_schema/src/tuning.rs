@@ -125,12 +125,6 @@ pub const DEFAULT_PORT: u16 = 8080;
 /// 缺省重试次数（§6.10：`retries` 缺省 2）。
 pub const DEFAULT_RETRIES: u8 = 2;
 
-/// 撞帽判据的分子：产出 token 数达到 `max_new` 的九成即视为撞上输出预算帽。
-pub const NEAR_CAP_NUM: u32 = 9;
-
-/// 撞帽判据的分母（与 `NEAR_CAP_NUM` 合成 `max_new * 0.9`）。
-pub const NEAR_CAP_DEN: u32 = 10;
-
 /// 超时缺省档的秒数下界（§6.6 派生一：`max(600, max_new * 1.2)` 秒）。
 pub const TIMEOUT_FLOOR_S: u64 = 600;
 
@@ -288,14 +282,8 @@ pub const MIN_COMPARABLE: usize = 4;
 /// 深度上限：模块级 `const`，**不读** env / 配置 / 请求参数。
 pub const MAX_CYCLE_DEPTH: u8 = 5;
 
-/// 单轮最大新 token 数。
-pub const DECON_P4_PSYCHE_MAX_NEW: u32 = 512;
-
 /// `af_world` 文件缝的版本号（生产侧单源，恒为 1）。
 pub const AF_WORLD_VERSION: i64 = 1;
-
-/// 单批的 `max_new` 上限（每批至多一个标准字窗，引语按条计）。
-pub const DECON_PSYCHE_MAX_NEW: u32 = 1200;
 
 /// 窗界吸附的容差占名义窗长的百分比（分子）。
 pub const DECON_WINDOWS_SNAP_TOL_NUM: u32 = 15;
@@ -383,9 +371,6 @@ pub const EVID_CAP: usize = 60;
 /// 判定面的采样温度（占位；规格未给该键）。
 pub const WORLD_MECH_JUDGE_TEMPERATURE: f64 = 0.0;
 
-/// 判定面的单次生成上限（占位；规格未给该键）。
-pub const WORLD_MECH_JUDGE_MAX_NEW: u32 = 512;
-
 /// 缓存版本号（落盘版本面；键派生式在 L1 `kernel_schema::cache`）。
 pub const CACHE_VERSION: u8 = 1;
 
@@ -440,8 +425,8 @@ pub const PHASE0: f64 = 0.0;
 // ============================================================================
 // ============================================================================
 
-/// 引语体的最小字符数（含）。
-pub const DIALOGUE_BODY_MIN: usize = 2;
+/// 引语体的最小字符数（含；放行“好”“滚”“嗯”等单字对白）。
+pub const DIALOGUE_BODY_MIN: usize = 1;
 
 /// 引语体的最大字符数（含）。
 pub const DIALOGUE_BODY_MAX: usize = 500;
@@ -518,9 +503,6 @@ pub const CONF_GLOBAL: f64 = 0.7;
 /// 任务层的采样温度（统一口径）。
 pub const NARRATIVE_CORE_OVERRIDES_TEMPERATURE: f64 = 0.2;
 
-/// 任务层的单次生成上限（token）。
-pub const NARRATIVE_CORE_OVERRIDES_MAX_NEW: u32 = 2048;
-
 /// 百分比保留一位小数的刻度（乘除同一值即「四舍五入到 0.1 百分比」）。
 pub const NARRATIVE_CORE_PROBABILITY_DECIMALS: f64 = 10.0;
 
@@ -542,9 +524,6 @@ pub const MAX_DAMAGE: f64 = 28.0;
 /// 渲染这一战所用的采样温度（缓存键的占位符之一）。
 pub const NARRATIVE_AGENT_COMBAT_TEMPERATURE: f64 = 0.7;
 
-/// 渲染这一战所用的生成上限（缓存键的占位符之一）。
-pub const NARRATIVE_AGENT_COMBAT_MAX_NEW: u32 = 512;
-
 /// 预演局数的上界（限额闸的闸值面）。
 pub const MAX_SAMPLES: usize = 20_000;
 
@@ -560,20 +539,11 @@ pub const ATTEMPTS: u32 = 3;
 /// 请求侧采样温度。
 pub const NARRATIVE_AGENT_PERSONA_TEMPERATURE: f64 = 0.2;
 
-/// 请求侧生成上限（token）。
-pub const NARRATIVE_AGENT_PERSONA_MAX_NEW: u32 = 1024;
-
 /// 请求侧采样温度。
 pub const NARRATIVE_AGENT_PERSONALITY_EVOLUTION_TEMPERATURE: f64 = 0.2;
 
-/// 请求侧生成上限（token）。
-pub const NARRATIVE_AGENT_PERSONALITY_EVOLUTION_MAX_NEW: u32 = 512;
-
 /// 请求侧采样温度。
 pub const NARRATIVE_AGENT_PSYCHE_CONF_TEMPERATURE: f64 = 0.2;
-
-/// 请求侧生成上限（token）。
-pub const NARRATIVE_AGENT_PSYCHE_CONF_MAX_NEW: u32 = 512;
 
 // ============================================================================
 // ============================================================================
@@ -674,21 +644,8 @@ pub const LINE_CAP: usize = 120;
 /// 成文的采样温度（§8.7 只规定「恰一次 `chat_json`」，未固定温度）。
 pub const NARRATIVE_SIM_NARRATOR_TEMPERATURE: f64 = 0.8;
 
-/// 单次成文的产出上限下界（`max_new` 由输入长度推导，不写死一个值）。
-pub const MIN_NEW: u32 = 256;
-
-/// 单次成文的产出上限上界。
-pub const NARRATIVE_SIM_NARRATOR_MAX_NEW: u32 = 1024;
-
 /// 常态基线推导的采样温度（`world.baseline` 位点）。
 pub const NARRATIVE_SIM_WORLDMODEL_TEMPERATURE: f64 = 0.0;
-
-/// 常态基线推导的单次产出上限（`world.baseline` 位点）。
-///
-/// 原定义：`crates/narrative_sim/src/worldmodel.rs:415`（原为内联实参 `max_new: 512`）。
-/// 六域 × 每域至多 4 条 × 每条至多 120 字 ≈ 2880 字符，中文约 1 token/字 ⇒ 512 偏紧；
-/// 本轮只把内联值迁入单源、**不改数值**（改数值属行为变更，须单独验证）。
-pub const NARRATIVE_SIM_WORLDMODEL_MAX_NEW: u32 = 512;
 
 /// 滞后停滞的下限（连续无进展回合数达到它才算「停滞」）。
 ///
@@ -773,9 +730,6 @@ pub const NARRATIVE_SIM_DRIVES_MAG_SCALE: u16 = 10;
 /// 计划进展净值每拍的增减步长。
 pub const NARRATIVE_SIM_PLANNING_PROG_STEP: f32 = 1.0;
 
-/// 成文产出上限推导的「字符数 ÷ 每 token 字符数」除数。
-pub const NARRATIVE_SIM_NARRATOR_CHARS_PER_TOKEN: usize = 4;
-
 // ============================================================================
 // ============================================================================
 
@@ -799,9 +753,6 @@ pub const CAPACITY_PER_DIALOGUE: u32 = 300;
 
 /// 基础叙事容量（字数，`05-涌现叙事与小说构造.md:456`）。
 pub const CAPACITY_BASE: u32 = 400;
-
-/// 单次维度判定的生成上限（token）。
-pub const NOVEL_CONSTORY_MAX_NEW: u32 = 1024;
 
 /// 采样温度：一致性判定要可复现的确定性（同输入同结论）。
 pub const NOVEL_CONSTORY_TEMPERATURE: f64 = 0.0;
@@ -847,9 +798,6 @@ pub const NOVEL_FORESHADOW_ID_LEN: usize = 16;
 
 /// 单次提议的候选上限（`storygen/foreshadow.py:47` 的 `［:6］`）。
 pub const PLANT_CAP: usize = 6;
-
-/// 单次生成的 token 上限（参照实现 `storygen/polish.py:289` 的 `cap=2048`）。
-pub const NOVEL_POLISH_MAX_NEW: u32 = 2048;
 
 /// 采样温度。
 pub const NOVEL_POLISH_TEMPERATURE: f64 = 0.7;
@@ -931,9 +879,6 @@ pub const NOVEL_RECONCILE_FACTOR: f32 = (1u32 << 16) as f32;
 /// 请求侧采样温度：复核要可复现，取 0。
 pub const NOVEL_REVIEW_TEMPERATURE: f64 = 0.0;
 
-/// 请求侧生成上限（token）。
-pub const NOVEL_REVIEW_MAX_NEW: u32 = 512;
-
 /// `basis` 的字符上限：结论行走报告面，说明不必全文（参照实现 `note［:80］` / `［:200］`）。
 pub const BASIS_CAP: usize = 200;
 
@@ -992,9 +937,6 @@ pub const TRUST_FLOOR: f64 = 0.35;
 /// 采样温度：裁决要可复现，取确定性档。
 pub const NOVEL_WRITERS_ROOM_TEMPERATURE: f64 = 0.0;
 
-/// 单次裁决的产出上限。
-pub const NOVEL_WRITERS_ROOM_MAX_NEW: u32 = 1024;
-
 /// 单条问题内容的字符上限（人读一句话，不做无界膨胀）。
 pub const ISSUE_CAP: usize = 200;
 
@@ -1007,14 +949,8 @@ pub const NOVEL_WRITERS_ROOM_ID_LEN: usize = 8;
 /// 伏笔更新的采样温度（确定性档）。
 pub const NOVEL_FORESHADOW_TEMPERATURE: f64 = 0.0;
 
-/// 伏笔更新的单次产出上限（token）。
-pub const NOVEL_FORESHADOW_MAX_NEW: u32 = 512;
-
 /// 状态卡 patch 的采样温度（确定性档）。
 pub const NOVEL_DOSSIER_TEMPERATURE: f64 = 0.0;
-
-/// 状态卡 patch 的单次产出上限（token）。
-pub const NOVEL_DOSSIER_MAX_NEW: u32 = 1024;
 
 /// 状态卡缺省桶的「未命中即移除」阈值。
 pub const NOVEL_DOSSIER_MISS_REMOVE: u32 = 3;
@@ -1027,9 +963,6 @@ pub const NOVEL_DOSSIER_CARD_CONTEXT_CHARS: usize = 2_000;
 
 /// 世界设定 patch 的采样温度（确定性档）。
 pub const NOVEL_WORLDLAYERS_TEMPERATURE: f64 = 0.0;
-
-/// 世界设定 patch 的单次产出上限（token）。
-pub const NOVEL_WORLDLAYERS_MAX_NEW: u32 = 1024;
 
 /// 修订长度指令的下界占 `max_new` 的百分比（分子）。
 pub const NOVEL_REVISION_LO_PCT: usize = 45;

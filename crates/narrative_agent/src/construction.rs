@@ -6,7 +6,7 @@ use core::fmt::Write as _;
 
 use kernel_schema::consts::Model;
 use kernel_schema::port::{Ask, Request};
-use kernel_schema::tuning::{NARRATIVE_AGENT_PERSONA_MAX_NEW, NARRATIVE_AGENT_PERSONA_TEMPERATURE};
+use kernel_schema::tuning::NARRATIVE_AGENT_PERSONA_TEMPERATURE;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Cause, Error};
@@ -146,7 +146,6 @@ fn request(persona: &Persona, text: &str) -> Request {
         user: render(persona, text),
         schema_json: None,
         temperature: NARRATIVE_AGENT_PERSONA_TEMPERATURE,
-        max_new: NARRATIVE_AGENT_PERSONA_MAX_NEW,
         timeout: None,
     }
 }
@@ -245,7 +244,6 @@ mod tests {
             user: "u".to_owned(),
             schema_json: None,
             temperature: 0.0,
-            max_new: 64,
             timeout: None,
         }
     }

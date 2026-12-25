@@ -17,7 +17,6 @@ pub mod material_pack;
 pub mod model;
 pub mod port;
 pub mod schema_actor;
-pub mod schema_af;
 pub mod tuning;
 pub mod value;
 

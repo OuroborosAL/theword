@@ -161,42 +161,25 @@ impl Cache {
         F: FnOnce() -> core::result::Result<String, Loud>,
     {
         self.flush_corrupt(sink);
-        // 键单源：L1 的 `cache_key`（七占位符闭集）。
+        // 键单源：L1 的 `cache_key`（六占位符闭集）。
         let key = cache_key(parts).to_hex();
         // let-chains：命中且该行不是失败行 ⇒ 直接返回（`call` 不被调用）。
-        if let Some(entry) = self.entries.get(&key)
-            && !entry.failed
-        {
+        if let Some(value) = self.lookup_by_key(&key) {
             return Ok(Result {
                 hit: true,
-                value: entry.value.clone(),
+                value,
                 failed: false,
             });
         }
         match call() {
             Ok(value) => {
-                let row = Row {
-                    rec: String::from("entry"),
-                    key: key.clone(),
-                    kind: kind.to_string(),
-                    state: String::from("ok"),
-                    value: value.clone(),
-                    ts: now_ts(),
-                };
-                if let Err(err) = self.append(&row) {
+                if let Err(err) = self.record_ok_key(kind, key, &value) {
                     return Err(sink.fail(
                         Kind::LlmCacheCorruptLine,
                         ctx_of(self.path.as_path()),
                         &format!("缓存写入失败：{err}"),
                     ));
                 }
-                self.entries.insert(
-                    key,
-                    Entry {
-                        failed: false,
-                        value: value.clone(),
-                    },
-                );
                 Ok(Result {
                     hit: false,
                     value,
@@ -204,32 +187,113 @@ impl Cache {
                 })
             }
             Err(loud) => {
-                let row = Row {
-                    rec: String::from("entry"),
-                    key: key.clone(),
-                    kind: kind.to_string(),
-                    state: String::from("failed"),
-                    value: truncate(&loud.note),
-                    ts: now_ts(),
-                };
                 // 失败行照样落盘（下次必重调）；写失败不掩盖原始硬失败。
-                if self.append(&row).is_err() {
+                if self.record_failed_key(kind, key, &loud.note).is_err() {
                     sink.degrade(
                         Kind::LlmCacheCorruptLine,
                         ctx_of(self.path.as_path()),
                         "失败行写入失败（缓存不瞒账）",
                     );
                 }
-                self.entries.insert(
-                    key,
-                    Entry {
-                        failed: true,
-                        value: row.value,
-                    },
-                );
                 Err(loud)
             }
         }
+    }
+
+    /// 只读查询缓存（异步调用前可短锁调用，避免跨 `.await` 持锁）。
+    #[must_use]
+    pub fn lookup(&self, parts: &Parts) -> Option<String> {
+        let key = cache_key(parts).to_hex();
+        self.lookup_by_key(&key)
+    }
+
+    /// 写入成功行并更新内存索引（与 `get_or_call` 共用同一写路径）。
+    pub fn record_ok(
+        &mut self,
+        kind: &str,
+        parts: &Parts,
+        value: &str,
+    ) -> core::result::Result<(), Error> {
+        let key = cache_key(parts).to_hex();
+        self.record_ok_key(kind, key, value)
+    }
+
+    /// 写入失败行并更新内存索引（失败行永不作为命中值返回，下次必重调）。
+    pub fn record_failed(
+        &mut self,
+        kind: &str,
+        parts: &Parts,
+        note: &str,
+    ) -> core::result::Result<(), Error> {
+        let key = cache_key(parts).to_hex();
+        self.record_failed_key(kind, key, note)
+    }
+
+    /// 取出 `open` 期记录的坏行号（供无 `Sink` 上下文记录日志）。
+    pub fn drain_corrupt(&mut self) -> Vec<u32> {
+        self.corrupt.drain(..).collect()
+    }
+
+    /// 按键查询有效命中（排除失败行）。
+    fn lookup_by_key(&self, key: &str) -> Option<String> {
+        let entry = self.entries.get(key)?;
+        if entry.failed {
+            None
+        } else {
+            Some(entry.value.clone())
+        }
+    }
+
+    /// 落盘成功行的唯一实现。
+    fn record_ok_key(
+        &mut self,
+        kind: &str,
+        key: String,
+        value: &str,
+    ) -> core::result::Result<(), Error> {
+        let row = Row {
+            rec: String::from("entry"),
+            key: key.clone(),
+            kind: kind.to_string(),
+            state: String::from("ok"),
+            value: value.to_string(),
+            ts: now_ts(),
+        };
+        self.append(&row)?;
+        self.entries.insert(
+            key,
+            Entry {
+                failed: false,
+                value: row.value,
+            },
+        );
+        Ok(())
+    }
+
+    /// 落盘失败行的唯一实现。
+    fn record_failed_key(
+        &mut self,
+        kind: &str,
+        key: String,
+        note: &str,
+    ) -> core::result::Result<(), Error> {
+        let row = Row {
+            rec: String::from("entry"),
+            key: key.clone(),
+            kind: kind.to_string(),
+            state: String::from("failed"),
+            value: truncate(note),
+            ts: now_ts(),
+        };
+        self.append(&row)?;
+        self.entries.insert(
+            key,
+            Entry {
+                failed: true,
+                value: row.value,
+            },
+        );
+        Ok(())
     }
 
     /// 把待降级的坏行兑现成降级记录（首次 `get_or_call` 时一次兑现）。

@@ -126,13 +126,7 @@ fn write_checkpoint(run_dir: &Path, version: i64, turn: i64, hour: f64) {
     // （`Checkpointer::new` 的目录即 `<run_dir 名>_snapshot`；读写两侧必须同口径）。
     // 注意：写侧目录是**相对当前工作目录**的相对名（L1 路径闸 `safe_dir` 的要求），
     // 故此处也用相对名——不是 run_dir 的绝对兄弟目录。
-    let dir = PathBuf::from(format!(
-        "{}_snapshot",
-        run_dir
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_default()
-    ));
+    let dir = world_asm::world::snapshot_dir(run_dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(
         dir.join("checkpoint-1-0.json"),
@@ -201,8 +195,15 @@ fn normal_checkpoint_resumes_and_keeps_writing() {
             assert_eq!(summary.turn, 4);
             let events = fs::read_to_string(dir.join("events.jsonl")).unwrap_or_default();
             assert!(!events.trim().is_empty());
+            // 二次保存断点并恢复：验证 `clock_partition` 真实持久化 turn（不再归零）。
+            world.save_checkpoint(summary.turn).unwrap();
+            drop(world);
+            let resumed = rt.block_on(resume(&dir, &FAKE)).unwrap();
+            assert_eq!(resumed.turn(), 4);
+            drop(resumed);
         }
         Err(err) => panic!("恢复后的回合必须跑得通，实得 {err:?}"),
     }
+    let _ = fs::remove_dir_all(world_asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
 }

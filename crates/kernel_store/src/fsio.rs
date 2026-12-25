@@ -180,7 +180,7 @@ fn account_leftovers(dir: &Path, sink: &mut dyn Sink, accounted: &mut HashSet<St
         let Some(name) = name.to_str() else {
             continue;
         };
-        if !is_tmp_name(name) {
+        if !kernel_schema::fsio::is_tmp_name(name) {
             continue;
         }
         if !accounted.insert(name.to_string()) {
@@ -188,33 +188,6 @@ fn account_leftovers(dir: &Path, sink: &mut dyn Sink, accounted: &mut HashSet<St
         }
         sink.degrade(Kind::AtomicWriteTmpLeft, tmp_ctx(dir), TMP_CLEANUP_NOTE);
     }
-}
-
-/// 残 tmp 的名形状：`.+` + `.` + 数字 + `.` + 数字 + `.tmp`。
-///
-/// 与 L1 的扫描口径同形（`kernel_schema::fsio` 的残 tmp 判定），
-/// 保证两处认的是同一批残 tmp。
-fn is_tmp_name(name: &str) -> bool {
-    let Some(rest) = name.strip_suffix(".tmp") else {
-        return false;
-    };
-    let mut parts: Vec<&str> = rest.split('.').collect();
-    if parts.len() < 3 {
-        return false;
-    }
-    let Some(ns) = parts.pop() else {
-        return false;
-    };
-    let Some(pid) = parts.pop() else {
-        return false;
-    };
-    if ns.is_empty() || !ns.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
-    if pid.is_empty() || !pid.bytes().all(|b| b.is_ascii_digit()) {
-        return false;
-    }
-    !parts.join(".").is_empty()
 }
 
 /// 残 tmp 记账用的 ctx。

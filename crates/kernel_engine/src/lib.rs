@@ -18,7 +18,6 @@
 // rng ← rng_book；space 独立；face 依赖 daylight；lib 声明全部）。
 pub mod clock;
 pub mod daylight;
-pub mod face;
 pub mod rng;
 pub mod rng_book;
 pub mod schedule;
@@ -28,7 +27,6 @@ pub mod timeenv;
 // 显式再导出清单（禁通配再导出）。
 pub use clock::{Clock, Fallible};
 pub use daylight::{phase_of, time_info};
-pub use face::{Frame, Hour, canonical_json};
 pub use rng::Mt;
 pub use rng_book::{Book, RNG_DERIVE_VERSION, Registry, State, Stream, derive_seed, stream_names};
 pub use schedule::{Config, Order, Queue, budget_for, component_order};

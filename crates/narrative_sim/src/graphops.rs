@@ -31,32 +31,16 @@ pub enum Error {
     },
 }
 
-/// 一条伏笔：边本体 + 埋设号 + 是否已回收。
-///
-/// 伏笔的唯一事实源是图边（§8.4 `graphops` 行）；埋设号取边的 `src`（埋设事件的事件号），
-/// `paid` 只在 [`Graph::payoff_foreshadow`] 里置位。
-#[derive(Clone, Debug)]
-struct Foreshadow {
-    /// 埋设号（= `edge.src`，回收时按它匹配）。
-    eid: i64,
-    /// 边本体（`kernel_schema::model::Edge`）。
-    edge: Edge,
-    /// 是否已回收。
-    paid: bool,
-}
-
 /// 图只读视图。`ppr` 是它唯一的图增强检索入口。
 ///
-/// 字段全私有：公开建图入口只有 [`Graph::add_foreshadow`]（加边并补齐两端节点）与
-/// [`Graph::memify`]（挂事件节点）；读取入口是 `ppr` / `open_foreshadows` / [`alive`]。
+/// 伏笔账本单源收归 `novel::foreshadow`；本模块仅承担图边与 PPR 检索。
+/// 字段全私有：公开建图入口为 [`Graph::add_edge`] 与 [`Graph::memify`]；读取入口是 `ppr` / [`alive`]。
 #[derive(Debug, Default)]
 pub struct Graph {
     /// 节点表（语料基数 = 去重后的节点数）。
     nodes: Vec<Id>,
     /// 边表（全部边；存活口径走 [`alive`]）。
     edges: Vec<Edge>,
-    /// 伏笔表（边 + 埋设号 + 回收位）。
-    foreshadows: Vec<Foreshadow>,
     /// 事件号 → 节点（`memify` 的幂等键是 `eid`）。
     memified: BTreeMap<i64, Id>,
 }
@@ -74,45 +58,14 @@ impl Graph {
         ppr(self, seed_nodes, alpha)
     }
 
-    /// 埋设伏笔（图边是伏笔的唯一事实源）。两端节点自动入图；埋设号取 `edge.src`，
-    /// 同一埋设号（同源事件）重复埋设只更新边本体、不新增记录。自环边（`src == dst`）
-    /// 不入图、也不入伏笔表。
+    /// 添加一条有向关系边并自动补齐两端节点；自环边（`src == dst`）忽略。
     ///
-    /// 失败面：`Error` 的两变体都是 PPR 的状态一致性闸（§11.11.3），本方法对合法输入
-    /// 恒 `Ok(())`。
-    pub fn add_foreshadow(&mut self, edge: Edge) -> Result<(), Error> {
+    /// 失败面：`Error` 的两变体都是 PPR 的状态一致性闸，本方法对合法输入恒 `Ok(())`。
+    pub fn add_edge(&mut self, edge: Edge) -> Result<(), Error> {
         if edge.src == edge.dst {
             return Ok(());
         }
-        let eid = edge.src;
-        self.push_edge(edge.clone());
-        if let Some(existing) = self.foreshadows.iter_mut().find(|f| f.eid == eid) {
-            existing.edge = edge;
-            return Ok(());
-        }
-        self.foreshadows.push(Foreshadow {
-            eid,
-            edge,
-            paid: false,
-        });
-        Ok(())
-    }
-
-    /// 未回收伏笔清单（按埋设号升序）。
-    pub fn open_foreshadows(&self) -> Vec<&Edge> {
-        let mut open: Vec<&Foreshadow> = self.foreshadows.iter().filter(|f| !f.paid).collect();
-        open.sort_by_key(|f| f.eid);
-        open.into_iter().map(|f| &f.edge).collect()
-    }
-
-    /// 回收伏笔：按埋设号（= 埋设事件的 `eid`）把对应记录置为已回收（就地改，不新增边）。
-    ///
-    /// 未知埋设号不改变图并返回 `Ok(())`：错误面只有 §11.11.3 的两条 PPR 闸，
-    /// 不为本方法新立第三变体。
-    pub fn payoff_foreshadow(&mut self, eid: i64) -> Result<(), Error> {
-        if let Some(found) = self.foreshadows.iter_mut().find(|f| f.eid == eid) {
-            found.paid = true;
-        }
+        self.push_edge(edge);
         Ok(())
     }
 
@@ -124,7 +77,7 @@ impl Graph {
         Ok(())
     }
 
-    /// 加节点（幂等；私有：公开建图入口是 `add_foreshadow` / `memify`）。
+    /// 加节点（幂等；私有：公开建图入口是 `add_edge` / `memify`）。
     fn push_node(&mut self, node: Id) {
         if !self.nodes.contains(&node) {
             self.nodes.push(node);

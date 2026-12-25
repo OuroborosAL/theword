@@ -595,7 +595,7 @@ fn ppr_graph() -> Graph {
     let mut graph = Graph::default();
     for (src, dst, conf) in [(1, 2, 1.0), (2, 3, 1.0), (3, 1, 1.0), (2, 4, 0.5)] {
         graph
-            .add_foreshadow(Edge {
+            .add_edge(Edge {
                 src,
                 dst,
                 rel: "causes".to_string(),

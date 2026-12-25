@@ -260,6 +260,16 @@ impl Reply {
         self.obj.as_deref()
     }
 
+    /// 成功轮的原始输出文本（未剥围栏、未重序列化的逐字节原文）。
+    ///
+    /// 多轮会话前缀复用要求 assistant 轮内容逐字节稳定：重序列化（`obj` 的紧凑形）
+    /// 会丢失原始空白，跨轮重放时渲染前缀与引擎已驻留的 KV 前缀字节失配，
+    /// 复用结构性永不命中。消费方需要原始字节时走这里。
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
     /// Whether the parsed object was recovered from malformed or truncated text.
     #[must_use]
     pub fn salvaged(&self) -> bool {

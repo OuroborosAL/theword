@@ -49,7 +49,6 @@ fn parts(kind: &str) -> Parts {
         user: "user".to_string(),
         schema_json: "{}".to_string(),
         temperature: 0.0,
-        max_new: 64,
     }
 }
 

@@ -18,8 +18,7 @@ use kernel_schema::consts::{Domain, Model};
 use kernel_schema::model::Digest;
 use kernel_schema::port::{Ctx, Kind as PortKind, Loud, Port, Request, Sink};
 use kernel_schema::tuning::{
-    CHAR_BUDGET, LINE_CAP, MIN_NEW, NARRATIVE_SIM_NARRATOR_CHARS_PER_TOKEN,
-    NARRATIVE_SIM_NARRATOR_MAX_NEW, NARRATIVE_SIM_NARRATOR_TEMPERATURE,
+    CHAR_BUDGET, LINE_CAP, NARRATIVE_SIM_NARRATOR_TEMPERATURE,
 };
 use llm_client::grammar::{Schema, Violation, check_closed};
 use narrative_core::adapter_worldsim::View;
@@ -223,7 +222,6 @@ pub async fn chapter<P: Port + Sync>(
         model: String::from(MODEL),
         kind: Model::NarratorChapter,
         system: String::from(SYSTEM),
-        max_new: max_new_for(&user),
         user,
         schema_json: Some(String::from(SCHEMA)),
         temperature: NARRATIVE_SIM_NARRATOR_TEMPERATURE,
@@ -650,12 +648,4 @@ fn degrade_ctx() -> Ctx<'static> {
         domain: Domain::Storygen,
         run_dir: None,
     }
-}
-
-/// `max_new` 由输入长度推导（参照实现 `max_new_for_input`）：按四字符一 token 估，夹在
-/// [`MIN_NEW`] 与 [`NARRATIVE_SIM_NARRATOR_MAX_NEW`] 之间。
-fn max_new_for(user: &str) -> u32 {
-    let estimate = u32::try_from(user.chars().count() / NARRATIVE_SIM_NARRATOR_CHARS_PER_TOKEN)
-        .unwrap_or(NARRATIVE_SIM_NARRATOR_MAX_NEW);
-    estimate.clamp(MIN_NEW, NARRATIVE_SIM_NARRATOR_MAX_NEW)
 }

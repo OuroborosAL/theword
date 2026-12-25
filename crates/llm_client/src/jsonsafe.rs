@@ -2,8 +2,7 @@
 //! 截断抢救 + 三态结果体。
 //!
 //! 自愈口径：`for attempt in 0..=retries` 是**全树唯一的重试循环**（传输层零重试、无重试
-//! 形参）；产出撞上输出预算帽（`incomplete_generation`）⇒ `max_new` 翻倍再试，翻倍发生在
-//! **请求体构造**时（`ChatBody::max_tokens`），不要求 `Request` 可克隆。
+//! 形参）；生成在协议层无帽（线上不发 `max_tokens`），不再做 `max_new` 翻倍重试。
 //!
 //! 退避：两次尝试之间等 `指数退避 + 抖动`（[`backoff_delay`]）。硬失败（传输面、状态码
 //! 面）**不重试**⇒ 不等；只有内容级失败（解析耗尽 / 撞帽 / 截断）才进入下一次尝试。
@@ -14,9 +13,11 @@
 //! schema 复核：标准 JSON Schema 校验正常与抢救结果，根级闭集违规保留 Loud 分类。
 //!
 //! 类型面：本模块**不新定义公开类型**——结果是 L1 的 `kernel_schema::chat_json::Reply`，
-//! 失败构造器唯一在 L1 的 `Reply::failed`。自有的只是局部值（尝试计数、当前 `max_new`、
+//! 失败构造器唯一在 L1 的 `Reply::failed`。自有的只是局部值（尝试计数、
 //! 抢救结果），不构成新的公开类型面。
 
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use core::fmt::Write as _;
@@ -24,8 +25,7 @@ use core::fmt::Write as _;
 use kernel_schema::chat_json::{Note, Usage};
 use kernel_schema::port::{Ctx, Kind, Loud, Request};
 use kernel_schema::tuning::{
-    BACKOFF_BASE_MS, BACKOFF_JITTER_MS, BACKOFF_MAX_SHIFT, LLM_CLIENT_TIMEOUT_SCALE_DEN,
-    LLM_CLIENT_TIMEOUT_SCALE_NUM, NEAR_CAP_DEN, NEAR_CAP_NUM, TIMEOUT_FLOOR_S,
+    BACKOFF_BASE_MS, BACKOFF_JITTER_MS, BACKOFF_MAX_SHIFT, TIMEOUT_FLOOR_S,
 };
 
 use crate::transport::{ChatBody, Message, RawReply, ResponseFormat, Transport};
@@ -73,9 +73,7 @@ pub struct Turns {
     pub schema_json: Option<String>,
     /// 采样温度。
     pub temperature: f64,
-    /// 本轮生成上限（token）；实际上限会被剩余上下文空间截断。
-    pub max_new: u32,
-    /// 本轮超时；`None` 由调用点按 `max_new` 派生。
+    /// 本轮超时；`None` 用缺省生成预算。
     pub timeout: Option<Duration>,
     /// 上下文窗口上限（token）：提示词 + 生成上限不得超过它。
     pub context_tokens: u32,
@@ -85,10 +83,8 @@ pub struct Turns {
 pub(crate) struct Call<'a> {
     model: &'a str,
     messages: Vec<Message>,
-    category: &'a str,
     schema_json: Option<&'a str>,
     temperature: f64,
-    max_new: u32,
     timeout: Option<Duration>,
     budget: Budget,
 }
@@ -115,10 +111,8 @@ impl<'a> Call<'a> {
                     content: req.user.clone(),
                 },
             ],
-            category: &req.system,
             schema_json: req.schema_json.as_deref(),
             temperature: req.temperature,
-            max_new: req.max_new,
             timeout: req.timeout,
             budget: Budget::Decon,
         }
@@ -132,16 +126,12 @@ impl<'a> Call<'a> {
         if last.role != TurnRole::User {
             return Err(invalid_turns("conversation must end with a user turn"));
         }
-        let mut category = "";
         for (index, turn) in turns.messages.iter().enumerate() {
             if turn.content.trim().is_empty() {
                 return Err(invalid_turns("conversation turn content is empty"));
             }
-            if turn.role == TurnRole::System {
-                if index != 0 {
-                    return Err(invalid_turns("system turn must be the first turn"));
-                }
-                category = turn.content.as_str();
+            if turn.role == TurnRole::System && index != 0 {
+                return Err(invalid_turns("system turn must be the first turn"));
             }
         }
         Ok(Self {
@@ -154,10 +144,8 @@ impl<'a> Call<'a> {
                     content: turn.content.clone(),
                 })
                 .collect(),
-            category,
             schema_json: turns.schema_json.as_deref(),
             temperature: turns.temperature,
-            max_new: turns.max_new,
             timeout: turns.timeout,
             budget: Budget::Context(turns.context_tokens),
         })
@@ -239,43 +227,45 @@ pub(crate) async fn run_call(
         },
         None => None,
     };
-    // 请求与校验共用同一份 schema。
-    let validator = schema_value
-        .as_ref()
-        .map(|schema| {
-            jsonschema::options()
-                .with_retriever(NoExternalRefs)
-                .build(schema)
-        })
-        .transpose()
-        .map_err(|err| Loud {
-            kind: Kind::JsonCallError,
-            note: format!("invalid JSON schema: {err}"),
-        })?;
+    // 请求与校验共用同一份 schema（经 bounded SHA-256 缓存复用已编译校验器）。
+    let validator = match (call.schema_json, schema_value.as_ref()) {
+        (Some(text), Some(schema)) => Some(cached_validator(text, schema)?),
+        _ => None,
+    };
 
-    let mut max_new = call.max_new;
-    let mut output_limit = u32::MAX;
+    // 生成无帽（2026-12-19 裁决：max_new 不是真东西——线上从不发给引擎）。
+    // 预算闸只剩输入侧：提示词必须给上下文留出生成空间；输出长度由 schema
+    // 自然终止与引擎分级 KV 吸收，不再有输出上限剪裁。
     if let Budget::Context(limit) = call.budget {
-        let prompt = transport
-            .count_chat(&build_body(&call, max_new, schema_value.as_ref()))
-            .await
-            .map_err(Loud::from)?;
-        let room = usize::try_from(limit)
-            .unwrap_or(usize::MAX)
-            .saturating_sub(prompt);
-        if room == 0 {
-            return Err(Loud {
-                kind: Kind::JsonCallError,
-                note: format!(
-                    "conversation prompt {prompt} leaves no output room in context {limit}"
-                ),
-            });
+        let total_chars: usize = call
+            .messages
+            .iter()
+            .map(|message| message.content.chars().count())
+            .fold(0usize, usize::saturating_add);
+        let messages_len = call.messages.len();
+        let estimated_upper = total_chars
+            .saturating_mul(2)
+            .saturating_add(messages_len.saturating_mul(8));
+        let limit_usize = usize::try_from(limit).unwrap_or(usize::MAX);
+        let skip_count_rpc = limit >= 65_536 && estimated_upper <= limit_usize / 2;
+        if !skip_count_rpc {
+            let prompt = transport
+                .count_chat(&build_body(transport, &call))
+                .await
+                .map_err(Loud::from)?;
+            let room = limit_usize.saturating_sub(prompt);
+            if room == 0 {
+                return Err(Loud {
+                    kind: Kind::JsonCallError,
+                    note: format!(
+                        "conversation prompt {prompt} leaves no output room in context {limit}"
+                    ),
+                });
+            }
         }
-        output_limit = u32::try_from(room).unwrap_or(u32::MAX);
-        max_new = max_new.min(output_limit);
     } else if ctx.extraction_identity_batch() {
         let (system_tokens, prompt_tokens, fits_input) =
-            decon_budget(transport, &call, schema_value.as_ref()).await?;
+            decon_budget(transport, &call).await?;
         if system_tokens > 4096 || !fits_input || prompt_tokens > 8192 {
             return Err(Loud {
                 kind: Kind::JsonCallError,
@@ -284,8 +274,31 @@ pub(crate) async fn run_call(
                 ),
             });
         }
-        output_limit = u32::try_from(16384usize.saturating_sub(prompt_tokens)).unwrap_or(0);
-        max_new = max_new.min(output_limit);
+    }
+    // 通用输入装箱契约的真 token 执法（2026-12-19）：最后一条用户消息
+    // （本轮新输入）必须 ≤ 8192 真 tokens，引擎 tokenizer 实测——字符启发式
+    // 在结构/叙事两类内容间差 2 倍，只有真测量不骗人。多轮会话的历史轮
+    // 不计入本轮输入预算（它们的成本由压实几何管理，是另一条轨）。
+    // 安全快路径：最后一条用户消息 ≤ 3500 字符时（即便按极端 2 tok/char 也远低于
+    // 8192），跳过 `/v1/tokenize/text-count` RPC。
+    // 单轮 decon 路径已在上方 decon_budget 核验，此处豁免以免重复计数。
+    if let Budget::Context(_) = call.budget
+        && let Some(last_user) = call.messages.last()
+        && last_user.content.chars().count() > 3_500
+    {
+        let input_tokens = transport
+            .count_text(call.model, &last_user.content)
+            .await
+            .map_err(Loud::from)?;
+        if input_tokens > 8192 {
+            let head: String = last_user.content.chars().take(80).collect();
+            return Err(Loud {
+                kind: Kind::JsonCallError,
+                note: format!(
+                    "input-packing contract violated: user input {input_tokens} real tokens exceeds 8192; inputs must be packed numbered units, not unbounded concatenation; input head: {head}"
+                ),
+            });
+        }
     }
     let mut notes: Vec<Note> = Vec::new();
     // 上一轮失败时的文本 / usage / 产出量（失败结果体带它们；§3.2.1 九字段表）。
@@ -296,38 +309,20 @@ pub(crate) async fn run_call(
     for attempt in 0..=retries {
         // 本轮的尝试序号（1 起）：`Reply.attempts` 的口径是「已发出几次」。
         let attempts = u32::from(attempt).saturating_add(1);
-        let body = build_body(&call, max_new, schema_value.as_ref());
-        let timeout = timeout_for(call.timeout, max_new);
+        let body = build_body(transport, &call);
+        let timeout = timeout_for(transport, call.timeout);
         let raw = match transport.chat_completions(&body, timeout).await {
             Ok(raw) => raw,
             Err(err) => {
                 // 502（服务端的结构化输出复核失败）是**软失败**（状态码映射表：502 不走
                 // `Err(Loud)`，由本模块包成 `Reply::failed`）；其余传输面一律硬失败。
                 if is_structured_output_failure(&err) {
-                    if let Ok(mut diagnostics) = transport.response_diagnostics.lock()
-                        && let Some(diagnostics) = diagnostics.as_mut()
-                        && diagnostics.len() < 16
-                    {
-                        let detail = match &err {
-                            crate::error::Error::StreamError { message, .. } => message.as_str(),
-                            crate::error::Error::BadStatus { body_head, .. } => body_head.as_str(),
-                            _ => "",
-                        };
-                        let mut chars = detail.chars();
-                        let excerpt = chars.by_ref().take(4096).collect();
-                        let category = if call.category.contains("Extract explicit person names") {
-                            "person"
-                        } else if call.category.contains("Extract explicit place names") {
-                            "place"
-                        } else {
-                            "other"
-                        };
-                        diagnostics.push(crate::transport::ResponseDiagnostic {
-                            category,
-                            excerpt,
-                            truncated: chars.next().is_some(),
-                        });
-                    }
+                    let detail = match &err {
+                        crate::error::Error::StreamError { message, .. } => message.as_str(),
+                        crate::error::Error::BadStatus { body_head, .. } => body_head.as_str(),
+                        _ => "",
+                    };
+                    record_diagnostic(transport, detail);
                     notes.push(Note::SchemaMismatch {
                         path: "structured_output_failed".to_string(),
                     });
@@ -338,6 +333,18 @@ pub(crate) async fn run_call(
                         attempts,
                         last_produced,
                     );
+                }
+                // 服务器抖动类（server_error 流错误 / 流空闲死流 / 5xx / 503 与带
+                // `Retry-After` 的 409）是可重试硬失败：优先遵循 `Retry-After`（封顶 60 s），
+                // 否则指数退避 + 抖动；连接/配置/4xx 鉴权与模型错误直接上抛。
+                if let Some(delay) = transient_retry_delay(&err, u32::from(attempt))
+                    && attempt < retries
+                {
+                    eprintln!(
+                        "transient server error (attempt {attempts}): {err}; backing off {delay:?} and retrying"
+                    );
+                    tokio::time::sleep(delay).await;
+                    continue;
                 }
                 // 硬失败：**不重试**（失败语义三分的第一分）⇒ 直接上抛。
                 return Err(Loud::from(err));
@@ -355,69 +362,45 @@ pub(crate) async fn run_call(
                 incomplete: raw.incomplete,
             });
         }
-        if let Ok(mut diagnostics) = transport.response_diagnostics.lock()
-            && let Some(diagnostics) = diagnostics.as_mut()
-            && diagnostics.len() < 16
-        {
-            let mut chars = raw.text.chars();
-            let excerpt: String = chars.by_ref().take(4096).collect();
-            let category = if call.category.contains("Extract explicit person names") {
-                "person"
-            } else if call.category.contains("Extract explicit place names") {
-                "place"
-            } else {
-                "other"
-            };
-            diagnostics.push(crate::transport::ResponseDiagnostic {
-                category,
-                excerpt,
-                truncated: chars.next().is_some(),
-            });
-        }
+        record_diagnostic(transport, &raw.text);
         let produced = produced_of(&raw);
         let incomplete = raw.incomplete;
         let usage = raw.usage;
         let text = raw.text;
 
-        // A syntactically complete object can still be a truncated generation.
-        // Retry before parsing so callers do not receive a partial result as final.
-        if incomplete
-            && attempt < retries
-            && max_new < output_limit
-            && !(ctx.deconstruction_domain() && output_limit == u32::MAX && max_new >= 8192)
-        {
-            notes.push(Note::Truncated {
-                got: u64::from(produced),
-                want: u64::from(max_new),
-            });
-            last_text = text;
-            last_usage = usage;
-            last_produced = produced;
-            max_new = max_new.saturating_mul(2).min(output_limit);
-            tokio::time::sleep(backoff_delay(u32::from(attempt))).await;
-            continue;
-        }
+        // 撞帽翻倍重试机已随 max_new 一并拆除（2026-12-19）：生成无帽 ⇒ 不存在
+        // 撞帽截断；`incomplete` 信号残留只可能来自服务端上下文耗尽，走截断抢救
+        // 而非重试——重试同一输入在同一上下文里只会再耗尽一次。
 
-        // 剥围栏 → 解析（`parse::strip_fence` 是本 crate 内唯一的文本容错实现）。
+        // 剥围栏 → 解析（`parse::strip_fence` 是本 crate 内唯一的文本容错实现；
+        // `transport` 不再重复剥除）。
         let stripped = crate::parse::strip_fence(&text);
         match parse_value(stripped) {
             Ok(obj) => {
+                // 只解析一次 `Value`，供形状判定、schema 复核与空对象判定复用。
+                let parsed = match serde_json::from_str::<serde_json::Value>(obj.get()) {
+                    Ok(value) => Some(value),
+                    Err(_) => None,
+                };
                 // 形状不符（schema 要对象、答复不是对象）⇒ 软失败（三态表）。
                 if let Some(schema_json) = schema_value.as_ref()
                     && schema_expects_object(schema_json)
-                    && !is_object(obj.as_ref())
+                    && !parsed.as_ref().is_some_and(serde_json::Value::is_object)
                 {
                     notes.push(Note::SchemaMismatch {
                         path: "$".to_string(),
                     });
                     return failed_reply(notes, text.as_str(), usage, attempts, produced);
                 }
-                if let Some(path) = schema_mismatch(validator.as_ref(), obj.as_ref())? {
+                if let Some(path) = schema_mismatch(validator.as_deref(), parsed.as_ref())? {
                     notes.push(Note::SchemaMismatch { path });
                     return failed_reply(notes, text.as_str(), usage, attempts, produced);
                 }
                 // 合法空值（`{}`）⇒ `Empty` 态（不是失败，也不与 `None` 不二义）。
-                if is_empty_object(&obj) {
+                if parsed
+                    .as_ref()
+                    .is_some_and(|value| matches!(value.as_object(), Some(map) if map.is_empty()))
+                {
                     return Ok(kernel_schema::chat_json::Reply::empty(
                         text.as_str(),
                         usage,
@@ -441,11 +424,18 @@ pub(crate) async fn run_call(
                 if let Some(salvaged) = salvaged
                     && let Ok(obj) = parse_value(&salvaged)
                 {
-                    if let Some(path) = schema_mismatch(validator.as_ref(), obj.as_ref())? {
+                    let parsed = match serde_json::from_str::<serde_json::Value>(obj.get()) {
+                        Ok(value) => Some(value),
+                        Err(_) => None,
+                    };
+                    if let Some(path) = schema_mismatch(validator.as_deref(), parsed.as_ref())? {
                         notes.push(Note::SchemaMismatch { path });
                         return failed_reply(notes, text.as_str(), usage, attempts, produced);
                     }
-                    if is_empty_object(&obj) {
+                    if parsed
+                        .as_ref()
+                        .is_some_and(|value| matches!(value.as_object(), Some(map) if map.is_empty()))
+                    {
                         return Ok(kernel_schema::chat_json::Reply::empty(
                             text.as_str(),
                             usage,
@@ -465,13 +455,13 @@ pub(crate) async fn run_call(
                     .with_salvaged()
                     .with_incomplete(incomplete));
                 }
-                // 撞帽（`incomplete_generation`）或「看着像被截断的 JSON」⇒ 记截断说明；
-                // 其余记解析说明。
+                // 生成无帽 ⇒ 截断只可能源于服务端上下文耗尽或流中断；
+                // 「看着像被截断的 JSON」记截断说明，其余记解析说明。
                 let looks_truncated = stripped.contains('{') || stripped.contains('[');
-                if near_cap(max_new, produced) || looks_truncated {
+                if looks_truncated {
                     notes.push(Note::Truncated {
                         got: u64::from(produced),
-                        want: u64::from(max_new),
+                        want: 0,
                     });
                 } else {
                     notes.push(Note::Parse {
@@ -481,27 +471,8 @@ pub(crate) async fn run_call(
                 last_text = text;
                 last_usage = usage;
                 last_produced = produced;
-                if near_cap(max_new, produced)
-                    && (max_new >= output_limit
-                        || (ctx.deconstruction_domain()
-                            && output_limit == u32::MAX
-                            && max_new >= 8192))
-                {
-                    return failed_reply(
-                        notes,
-                        last_text.as_str(),
-                        last_usage,
-                        attempts,
-                        last_produced,
-                    );
-                }
                 if attempt < retries {
-                    // 撞帽 ⇒ 翻倍 `max_new` 再试（翻倍落在下一次请求体构造上）。
-                    if near_cap(max_new, produced) {
-                        max_new = max_new.saturating_mul(2).min(output_limit);
-                    }
-                    // 两次尝试之间必须退避 + 抖动（只重试内容级失败 ⇒ 只有内容级失败走到
-                    // 这里；硬失败早已上抛）。
+                    // 内容级失败退避 + 抖动后再试（硬失败早已上抛）。
                     tokio::time::sleep(backoff_delay(u32::from(attempt))).await;
                     continue;
                 }
@@ -521,19 +492,23 @@ pub(crate) async fn run_call(
     )
 }
 
+const DECON_MAX_INPUT_BYTES: usize = 64 * 1024;
+const DECON_MAX_INPUT_TOKENS: usize = 4_096;
+const DECON_MAX_PROMPT_TOKENS: usize = 8_192;
+const MAX_RETRY_AFTER_S: u64 = 60;
+
 pub(crate) async fn decon_budget(
     transport: &Transport,
     call: &Call<'_>,
-    schema: Option<&serde_json::Value>,
 ) -> Result<(usize, usize, bool), Loud> {
     let input_text = call
         .messages
         .last()
         .map_or("", |message| message.content.as_str());
-    if input_text.len() > 65_536 {
+    if input_text.len() > DECON_MAX_INPUT_BYTES {
         return Ok((0, usize::MAX, false));
     }
-    let body = build_body(call, call.max_new, schema);
+    let body = build_body(transport, call);
     let mut system_body = body.clone();
     if system_body.messages.len() > 1 {
         let _: Option<crate::transport::Message> = system_body.messages.pop();
@@ -556,8 +531,182 @@ pub(crate) async fn decon_budget(
         }) => return Ok((system, prompt, false)),
         Err(err) => return Err(Loud::from(err)),
     };
-    eprintln!("[decon-token-budget] system={system} input={input} prompt={prompt} context=16384");
-    Ok((system, prompt, input <= 4096))
+    eprintln!(
+        "[decon-token-budget] system={system} input={input} prompt={prompt} limit={DECON_MAX_PROMPT_TOKENS}"
+    );
+    Ok((system, prompt, input <= DECON_MAX_INPUT_TOKENS))
+}
+
+fn record_diagnostic(transport: &Transport, detail: &str) {
+    if let Ok(mut diagnostics) = transport.response_diagnostics.lock()
+        && let Some(diagnostics) = diagnostics.as_mut()
+        && diagnostics.len() < 16
+    {
+        let mut chars = detail.chars();
+        let excerpt: String = chars.by_ref().take(4096).collect();
+        diagnostics.push(crate::transport::ResponseDiagnostic {
+            category: "other",
+            excerpt,
+            truncated: chars.next().is_some(),
+        });
+    }
+}
+
+fn transient_retry_delay(err: &crate::error::Error, attempt: u32) -> Option<Duration> {
+    match err {
+        crate::error::Error::BadStatusRetry {
+            status: 503 | 409,
+            retry_after_s,
+            ..
+        } => {
+            let delay = retry_after_s.map_or_else(
+                || backoff_delay(attempt),
+                |secs| Duration::from_secs(secs.min(MAX_RETRY_AFTER_S)),
+            );
+            Some(delay)
+        }
+        crate::error::Error::StreamError { kind, code, .. }
+            if kind.contains("server_error") || code == "internal_error" =>
+        {
+            Some(backoff_delay(attempt))
+        }
+        crate::error::Error::StreamIdle { .. } | crate::error::Error::Transport(_) => {
+            Some(backoff_delay(attempt))
+        }
+        crate::error::Error::BadStatus { status, .. } if *status >= 500 => {
+            Some(backoff_delay(attempt))
+        }
+        _ => None,
+    }
+}
+
+const SCHEMA_VALIDATOR_CACHE_CAP: usize = 64;
+
+const SHA256_K: [u32; 64] = [
+    0x428a_2f98, 0x7137_4491, 0xb5c0_fbcf, 0xe9b5_dba5, 0x3956_c25b, 0x59f1_11f1, 0x923f_82a4,
+    0xab1c_5ed5, 0xd807_aa98, 0x1283_5b01, 0x2431_85be, 0x550c_7dc3, 0x72be_5d74, 0x80de_b1fe,
+    0x9bdc_06a7, 0xc19b_f174, 0xe49b_69c1, 0xefbe_4786, 0x0fc1_9dc6, 0x240c_a1cc, 0x2de9_2c6f,
+    0x4a74_84aa, 0x5cb0_a9dc, 0x76f9_88da, 0x983e_5152, 0xa831_c66d, 0xb003_27c8, 0xbf59_7fc7,
+    0xc6e0_0bf3, 0xd5a7_9147, 0x06ca_6351, 0x1429_2967, 0x27b7_0a85, 0x2e1b_2138, 0x4d2c_6dfc,
+    0x5338_0d13, 0x650a_7354, 0x766a_0abb, 0x81c2_c92e, 0x9272_2c85, 0xa2bf_e8a1, 0xa81a_664b,
+    0xc24b_8b70, 0xc76c_51a3, 0xd192_e819, 0xd699_0624, 0xf40e_3585, 0x106a_a070, 0x19a4_c116,
+    0x1e37_6c08, 0x2748_774c, 0x34b0_bcb5, 0x391c_0cb3, 0x4ed8_aa4a, 0x5b9c_ca4f, 0x682e_6ff3,
+    0x748f_82ee, 0x78a5_636f, 0x84c8_7814, 0x8cc7_0208, 0x90be_fffa, 0xa450_6ceb, 0xbef9_a3f7,
+    0xc671_78f2,
+];
+
+/// Pure-Rust FIPS 180-4 SHA-256 digest used for validator cache keying
+/// (`llm_client` carries zero `sha2` dependency).
+fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
+    let mut h: [u32; 8] = [
+        0x6a09_e667,
+        0xbb67_ae85,
+        0x3c6e_f372,
+        0xa54f_f53a,
+        0x510e_527f,
+        0x9b05_688c,
+        0x1f83_d9ab,
+        0x5be0_cd19,
+    ];
+    let bit_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX).wrapping_mul(8);
+    let mut padded = Vec::with_capacity(bytes.len().saturating_add(72));
+    padded.extend_from_slice(bytes);
+    padded.push(0x80);
+    while padded.len() % 64 != 56 {
+        padded.push(0);
+    }
+    padded.extend_from_slice(&bit_len.to_be_bytes());
+    for chunk in padded.chunks_exact(64) {
+        let mut w = [0u32; 64];
+        for (dst, word_bytes) in w.iter_mut().take(16).zip(chunk.chunks_exact(4)) {
+            if let Ok(arr) = <[u8; 4]>::try_from(word_bytes) {
+                *dst = u32::from_be_bytes(arr);
+            }
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16]
+                .wrapping_add(s0)
+                .wrapping_add(w[i - 7])
+                .wrapping_add(s1);
+        }
+        let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut hh] = h;
+        for i in 0..64 {
+            let big_s1 = e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25);
+            let ch = (e & f) ^ ((!e) & g);
+            let temp1 = hh
+                .wrapping_add(big_s1)
+                .wrapping_add(ch)
+                .wrapping_add(SHA256_K[i])
+                .wrapping_add(w[i]);
+            let big_s0 = a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22);
+            let maj = (a & b) ^ (a & c) ^ (b & c);
+            let temp2 = big_s0.wrapping_add(maj);
+            hh = g;
+            g = f;
+            f = e;
+            e = d.wrapping_add(temp1);
+            d = c;
+            c = b;
+            b = a;
+            a = temp1.wrapping_add(temp2);
+        }
+        h[0] = h[0].wrapping_add(a);
+        h[1] = h[1].wrapping_add(b);
+        h[2] = h[2].wrapping_add(c);
+        h[3] = h[3].wrapping_add(d);
+        h[4] = h[4].wrapping_add(e);
+        h[5] = h[5].wrapping_add(f);
+        h[6] = h[6].wrapping_add(g);
+        h[7] = h[7].wrapping_add(hh);
+    }
+    let mut out = [0u8; 32];
+    for (word, dst) in h.iter().zip(out.chunks_exact_mut(4)) {
+        dst.copy_from_slice(&word.to_be_bytes());
+    }
+    out
+}
+
+fn validator_cache() -> &'static Mutex<HashMap<[u8; 32], Arc<jsonschema::Validator>>> {
+    static CACHE: OnceLock<Mutex<HashMap<[u8; 32], Arc<jsonschema::Validator>>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+fn cached_validator(
+    schema_text: &str,
+    schema: &serde_json::Value,
+) -> Result<Arc<jsonschema::Validator>, Loud> {
+    let key = sha256_bytes(schema_text.as_bytes());
+    let cache = validator_cache();
+    let hit = match cache.lock() {
+        Ok(guard) => guard.get(&key).cloned(),
+        Err(poisoned) => poisoned.into_inner().get(&key).cloned(),
+    };
+    if let Some(validator) = hit {
+        return Ok(validator);
+    }
+    let built = Arc::new(
+        jsonschema::options()
+            .with_retriever(NoExternalRefs)
+            .build(schema)
+            .map_err(|err| Loud {
+                kind: Kind::JsonCallError,
+                note: format!("invalid JSON schema: {err}"),
+            })?,
+    );
+    let mut guard = match cache.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    if !guard.contains_key(&key)
+        && guard.len() >= SCHEMA_VALIDATOR_CACHE_CAP
+        && let Some(evict_key) = guard.keys().next().copied()
+    {
+        guard.remove(&evict_key);
+    }
+    guard.insert(key, Arc::clone(&built));
+    Ok(built)
 }
 
 struct NoExternalRefs;
@@ -573,14 +722,13 @@ impl jsonschema::Retrieve for NoExternalRefs {
 
 fn schema_mismatch(
     validator: Option<&jsonschema::Validator>,
-    obj: &serde_json::value::RawValue,
+    parsed: Option<&serde_json::Value>,
 ) -> Result<Option<String>, Loud> {
     let Some(validator) = validator else {
         return Ok(None);
     };
-    let value: serde_json::Value = match serde_json::from_str(obj.get()) {
-        Ok(value) => value,
-        Err(_) => return Ok(Some("$".into())),
+    let Some(value) = parsed else {
+        return Ok(Some("$".into()));
     };
     let mut first = None;
     for err in validator.iter_errors(&value) {
@@ -628,38 +776,35 @@ fn jitter_millis(attempt: u32) -> u64 {
     mixed % (BACKOFF_JITTER_MS + 1)
 }
 
-/// 构造本次请求体（`max_new` 可随自愈翻倍）。
-///
-/// 翻倍落在**请求体构造**时（`ChatBody::max_tokens`）：`Request` 不需要可克隆。
-fn build_body(call: &Call<'_>, max_new: u32, schema: Option<&serde_json::Value>) -> ChatBody {
+/// 构造本次请求体。生成无帽（2026-12-19 裁决）——线上不带 `max_tokens`，
+/// schema 约束生成自然终止；长度失控由服务端上下文几何兜底。
+fn build_body(transport: &Transport, call: &Call<'_>) -> ChatBody {
     let mut body = ChatBody::streaming(
         call.model.to_string(),
         call.messages.clone(),
         call.temperature,
-        max_new,
     );
-    if let Some(schema) = schema {
+    body.reasoning_effort = transport.reasoning_effort().map(str::to_owned);
+    if let Some(raw_text) = call.schema_json
+        && let Ok(raw_schema) = serde_json::value::RawValue::from_string(raw_text.to_owned())
+    {
         body.response_format = Some(ResponseFormat {
             kind: "json_schema",
             json_schema: crate::transport::ResponseSchema {
                 name: "response",
-                schema: schema.clone(),
+                schema: raw_schema,
             },
         });
     }
     body
 }
 
-/// 本次请求的超时：显式值优先，否则按派生一档（`max(600, max_new * 1.2)` 秒）。
-fn timeout_for(timeout: Option<Duration>, max_new: u32) -> Duration {
+/// 本次请求的超时：显式值优先，否则取客户端配置的 `timeout_s` 与 `TIMEOUT_FLOOR_S` 的较大值。
+fn timeout_for(transport: &Transport, timeout: Option<Duration>) -> Duration {
     if let Some(timeout) = timeout {
         return timeout;
     }
-    // 1.2 倍按分数 6/5 做整数运算：`f64 → u64` 无 `TryFrom`，且 1.2 的二进制表示会让
-    // `floor` 在边界上偏一格；`u32 → u64` 用 `u64::from` 精确扩宽（不截断）。
-    let secs = u64::from(max_new).saturating_mul(LLM_CLIENT_TIMEOUT_SCALE_NUM)
-        / LLM_CLIENT_TIMEOUT_SCALE_DEN;
-    Duration::from_secs(secs.max(TIMEOUT_FLOOR_S))
+    Duration::from_secs(transport.timeout_s().max(TIMEOUT_FLOOR_S))
 }
 
 /// 本轮产出量：`usage` 缺席时以文本长度兜底（参照实现 `decon/jsonsafe.py:114`）。
@@ -670,33 +815,9 @@ fn produced_of(raw: &RawReply) -> u32 {
     u32::try_from(raw.text.chars().count()).unwrap_or(u32::MAX)
 }
 
-/// 产出是否撞上输出预算帽（`incomplete_generation` 的判据）。
-///
-/// 预算为零（`max_new == 0`）时不判撞帽：零预算没有可撞的帽，否则首轮就会被当成撞帽而
-/// 翻倍（翻倍零仍是零）。
-fn near_cap(max_new: u32, produced: u32) -> bool {
-    max_new > 0 && produced >= max_new.saturating_mul(NEAR_CAP_NUM) / NEAR_CAP_DEN
-}
-
 /// schema 是否声明「根是对象」（形状复核的判据；三层职责的第 ② 层）。
 fn schema_expects_object(schema: &serde_json::Value) -> bool {
     schema.get("type").and_then(serde_json::Value::as_str) == Some("object")
-}
-
-/// 载荷是不是 JSON 对象。
-fn is_object(obj: &serde_json::value::RawValue) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(obj.get()) else {
-        return false;
-    };
-    value.is_object()
-}
-
-/// 载荷是不是合法空值（空对象 `{}`；`obj == {}` ⇒ `Empty` 态）。
-fn is_empty_object(obj: &serde_json::value::RawValue) -> bool {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(obj.get()) else {
-        return false;
-    };
-    matches!(value.as_object(), Some(map) if map.is_empty())
 }
 
 /// 解析失败处的位置（`serde_json` 的报错列号换算成零基；近似字节偏移）。

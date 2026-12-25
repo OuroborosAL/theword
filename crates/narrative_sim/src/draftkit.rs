@@ -322,6 +322,5 @@ fn fingerprint(
         user,
         schema_json: String::new(),
         temperature: 0.0,
-        max_new: u32::try_from(word_budget).unwrap_or(u32::MAX),
     })
 }

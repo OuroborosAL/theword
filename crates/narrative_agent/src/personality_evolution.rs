@@ -16,7 +16,6 @@ use core::fmt::Write as _;
 use kernel_schema::consts::{Domain, Model};
 use kernel_schema::port::{Ask, Ctx, Kind, Request, Sink};
 use kernel_schema::tuning::{
-    NARRATIVE_AGENT_PERSONALITY_EVOLUTION_MAX_NEW,
     NARRATIVE_AGENT_PERSONALITY_EVOLUTION_TEMPERATURE,
 };
 use serde::Deserialize;
@@ -166,7 +165,6 @@ fn request(persona: &Persona, trigger: &str) -> Request {
         user: render(persona, trigger),
         schema_json: None,
         temperature: NARRATIVE_AGENT_PERSONALITY_EVOLUTION_TEMPERATURE,
-        max_new: NARRATIVE_AGENT_PERSONALITY_EVOLUTION_MAX_NEW,
         timeout: None,
     }
 }

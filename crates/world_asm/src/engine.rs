@@ -47,8 +47,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 // 故用单词别名 `Time` 引入。
 use kernel_engine::clock::Error as Time;
 use kernel_engine::schedule;
-use kernel_schema::consts::{Axis, MAX_FORWARD_HOURS, Type};
-use kernel_schema::model::{Atom, Class, Digest, Event, Part, Turn, When};
+use kernel_schema::consts::{Axis, Bond, MAX_FORWARD_HOURS, Type};
+use kernel_schema::model::{Atom, Class, Digest, Edge, Event, Part, Turn, When};
 use kernel_schema::port::{Ask, Pending, Request};
 use kernel_schema::tuning::HOURS_PER_ROUND;
 use kernel_schema::value::canonical_json;
@@ -354,16 +354,19 @@ impl<'a> Engine<'a> {
         if cancel.is_cancelled() {
             return Err(Aborted::interrupted(Refuse::State(Fault::NotOpen)));
         }
+        let plan_digest = Digest::of_text(plan.action());
+        let reputation = world.agent_reputation(plan.who());
         let ctx = Ctx {
             time: world.clock_mut().hour(),
-            // 声誉面：世界侧未给声誉读口（待定口径），本片取 0.0 并注明依据。
-            reputation: 0.0,
-            digest: Digest::of_text(plan.action()),
+            reputation,
+            digest: plan_digest.clone(),
             cfg: &snapshot,
             schedule: &schedule_cfg,
             cancel: cancel.clone(),
             class,
         };
+        rec.plan_digest = Some(plan_digest);
+        rec.components_ran.push(Part::Perceive);
 
         // —— T3.2 judge（唯一 LLM 位点；每回合 0–4 次出站）——
         if cancel.is_cancelled() {
@@ -388,6 +391,19 @@ impl<'a> Engine<'a> {
         } else {
             Voted::NoJudgement
         };
+        rec.components_ran.push(Part::Judge);
+        let calls_used = u64::from(usage.used());
+        let cost = world.cost_mut();
+        if calls_used > 0 {
+            let entry = cost.calls_by_task.entry("judge".to_string()).or_insert(0);
+            *entry = entry.saturating_add(calls_used);
+            cost.budget_spent = cost.budget_spent.saturating_add(calls_used);
+        }
+        if verdict.is_some() {
+            cost.judge_ok = cost.judge_ok.saturating_add(1);
+        } else {
+            cost.judge_failed = cost.judge_failed.saturating_add(1);
+        }
 
         // —— T3.3 act（写 events.jsonl 11 键行 + atoms.jsonl 事件原子）——
         if cancel.is_cancelled() {
@@ -412,6 +428,7 @@ impl<'a> Engine<'a> {
         // （诚实缺席）。行动描述是否构成移动、落点是否因此改变，当前无判定机制
         // （规格级特性，已登记）——位置在回合内是静态初始面。
         let where_ = world.agent_location(plan.who()).unwrap_or_default();
+        let dependencies = plan.cause_id().into_iter().collect();
         let event = Event {
             eid: 0,
             kind: event_kind(plan).as_str().to_string(),
@@ -421,14 +438,17 @@ impl<'a> Engine<'a> {
             text: text.clone(),
             cause_eid: plan.cause_id(),
             successors: Vec::new(),
-            dependencies: Vec::new(),
+            dependencies,
             is_major,
             death: Some(false),
         };
-        match world.store.events_mut().append(&event) {
-            Ok(eid) => rec.eids.push(eid),
+        let event_eid = match world.store.events_mut().append(&event) {
+            Ok(eid) => {
+                rec.eids.push(eid);
+                eid
+            }
             Err(_) => return Err(Aborted::rejected(Refuse::State(Fault::NotOpen))),
-        }
+        };
         let atom = Atom {
             aid: 0,
             kind: Type::Event.as_str().to_string(),
@@ -440,7 +460,40 @@ impl<'a> Engine<'a> {
             evidence: Vec::new(),
             tags: Vec::new(),
         };
-        if world.store.atoms_mut().append(&atom).is_err() {
+        let event_aid = match world.store.append_atom(&atom) {
+            Ok(aid) => i64::try_from(aid)
+                .map_err(|_| Aborted::rejected(Refuse::State(Fault::NotOpen)))?,
+            Err(_) => return Err(Aborted::rejected(Refuse::State(Fault::NotOpen))),
+        };
+        // 记录事件 `eid -> atom.aid` 映射，便于后续因果边跨回合/跨 `resume` 精准落入 `edges.jsonl`。
+        if world
+            .store
+            .write_entry(
+                &format!("event/{event_eid}/aid"),
+                &serde_json::Value::from(event_aid),
+                "engine",
+            )
+            .is_err()
+        {
+            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+        }
+        if let Some(cause_eid) = plan.cause_id()
+            && let Some(src_aid) = world
+                .store
+                .state_mut()
+                .read(&format!("event/{cause_eid}/aid"))
+                .and_then(|entry| entry.value.as_i64())
+            && src_aid != event_aid
+            && world
+                .store
+                .append_edge(&Edge {
+                    src: src_aid,
+                    dst: event_aid,
+                    rel: Bond::Causes.as_str().to_string(),
+                    conf: 1.0,
+                })
+                .is_err()
+        {
             return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
         }
 
@@ -456,8 +509,9 @@ impl<'a> Engine<'a> {
         {
             return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
         }
+        rec.components_ran.push(Part::Act);
 
-        // —— T3.4 settle（天气 tick + needs 衰减；经济交割不在本片发起）——
+        // —— T3.4 settle（天气 tick + 经济结算 + needs 衰减）——
         if cancel.is_cancelled() {
             return Err(Aborted::interrupted(Refuse::State(Fault::NotOpen)));
         }
@@ -515,6 +569,17 @@ impl<'a> Engine<'a> {
                 let _ = write!(settle_notes, " needs-skip:no-cfg");
             }
         }
+        match world.settle_economy(&when) {
+            Ok(econ_notes) => {
+                for note in econ_notes {
+                    let _ = write!(settle_notes, " econ:{note}");
+                }
+            }
+            Err(_) => {
+                let _ = write!(settle_notes, " econ:skip");
+            }
+        }
+        rec.components_ran.push(Part::Settle);
 
         // —— T3.5 reflect（零 LLM 的纯函数；产出 findings）——
         if cancel.is_cancelled() {
@@ -540,6 +605,12 @@ impl<'a> Engine<'a> {
                 Err(_) => return Err(Aborted::rejected(Refuse::State(Fault::NotOpen))),
             }
         }
+
+        rec.components_ran.push(Part::Reflect);
+        rec.llm_slots = usage.used();
+        rec.llm_slots_denied = usage.denied();
+        rec.hours_advanced = hours_advanced;
+        rec.hour_after = new_hour;
 
         // —— T4.1 提交原子 + T4.2 推进回合号（`turn` 的唯一写点在回合面）——
         let committed = match world.commit(machine, rec) {
@@ -778,14 +849,53 @@ fn cost_path(run_dir: &Path) -> PathBuf {
     run_dir.join("audit").join("cost.jsonl")
 }
 
-/// 读成本台账的最后一行（增量口径的基准）；无行 ⇒ `None`。
+/// 汇总既有成本台账各行（增量行还原为累计基准；无行 ⇒ `None`）。
 fn last_cost_row(path: &Path) -> Option<serde_json::Value> {
     let text = fs::read_to_string(path).ok()?;
-    let last = text.lines().rfind(|line| !line.trim().is_empty())?;
-    serde_json::from_str(last).ok()
+    let mut total = serde_json::Map::new();
+    let mut saw_any = false;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(line)
+        else {
+            continue;
+        };
+        saw_any = true;
+        for (key, value) in map {
+            if key == "round" {
+                continue;
+            }
+            match value {
+                serde_json::Value::Number(n) => {
+                    let prev = total
+                        .get(&key)
+                        .and_then(serde_json::Value::as_u64)
+                        .unwrap_or(0);
+                    let add = n.as_u64().unwrap_or(0);
+                    total.insert(key, serde_json::Value::from(prev.saturating_add(add)));
+                }
+                serde_json::Value::Object(sub) => {
+                    let entry = total
+                        .entry(key)
+                        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
+                    if let Some(acc) = entry.as_object_mut() {
+                        for (k, v) in sub {
+                            let prev = acc.get(&k).and_then(serde_json::Value::as_u64).unwrap_or(0);
+                            let add = v.as_u64().unwrap_or(0);
+                            acc.insert(k, serde_json::Value::from(prev.saturating_add(add)));
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    saw_any.then_some(serde_json::Value::Object(total))
 }
 
-/// 增量口径：标量键取差，映射键逐键取差。
+/// 增量口径：`round` 保持当前回合号，其余标量键/映射键对累计基准取差。
 fn delta_row(current: &serde_json::Value, previous: &serde_json::Value) -> serde_json::Value {
     let Some(current) = current.as_object() else {
         return current.clone();
@@ -794,6 +904,10 @@ fn delta_row(current: &serde_json::Value, previous: &serde_json::Value) -> serde
     let previous = previous.as_object().unwrap_or(&empty);
     let mut out = serde_json::Map::new();
     for (key, value) in current {
+        if key == "round" {
+            out.insert(key.clone(), value.clone());
+            continue;
+        }
         let prior = previous.get(key);
         let diff = match (value, prior) {
             (serde_json::Value::Object(now), Some(serde_json::Value::Object(before))) => {

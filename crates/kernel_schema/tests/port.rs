@@ -76,7 +76,6 @@ fn sample_request() -> Request {
         user: "u".to_string(),
         schema_json: Some("{}".to_string()),
         temperature: 0.2,
-        max_new: 64,
         timeout: Some(Duration::from_secs(5)),
     }
 }
@@ -102,7 +101,6 @@ fn request_has_exactly_eight_fields() {
         user,
         schema_json,
         temperature,
-        max_new,
         timeout,
     } = req;
     assert_eq!(model, "m");
@@ -113,7 +111,6 @@ fn request_has_exactly_eight_fields() {
     let schema: Option<String> = schema_json;
     assert_eq!(schema.as_deref(), Some("{}"));
     assert_eq!(temperature, 0.2);
-    assert_eq!(max_new, 64);
     assert_eq!(timeout, Some(Duration::from_secs(5)));
 }
 

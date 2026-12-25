@@ -17,9 +17,9 @@ use kernel_schema::tuning::PREALLOC_CAP;
 pub enum Scope {
     /// 显式档：请求自带超时（`req.request.timeout`），预算面不参与该档的推导。
     Explicit,
-    /// 派生一档：由输出上限派生（§6.6 派生一：`max(600, max_new * 1.2)` 秒）。
+    /// 派生一档：历史上由输出上限派生，生成无帽后由调用超时或客户端配置承载。
     Derived,
-    /// 缺省双段档：排队段 + 生成段（§6.6 缺省双段：`queue_budget + max_new / max(tps_floor, ema_tps * 0.5)`）。
+    /// 缺省双段档：排队段 + 生成段（生成无帽后以服务空闲档控制流停滞）。
     Default,
 }
 

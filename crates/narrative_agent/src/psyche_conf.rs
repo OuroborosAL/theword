@@ -19,7 +19,7 @@ use core::fmt::Write as _;
 use kernel_schema::consts::{Domain, Model};
 use kernel_schema::port::{Ask, Ctx, Kind, Request, Sink};
 use kernel_schema::tuning::{
-    NARRATIVE_AGENT_PSYCHE_CONF_MAX_NEW, NARRATIVE_AGENT_PSYCHE_CONF_TEMPERATURE,
+    NARRATIVE_AGENT_PSYCHE_CONF_TEMPERATURE,
 };
 use serde::Deserialize;
 
@@ -222,7 +222,6 @@ fn request(persona: &Persona, psyche: &narrative_primitives::models::Psyche) -> 
         user: render(persona, psyche),
         schema_json: None,
         temperature: NARRATIVE_AGENT_PSYCHE_CONF_TEMPERATURE,
-        max_new: NARRATIVE_AGENT_PSYCHE_CONF_MAX_NEW,
         timeout: None,
     }
 }

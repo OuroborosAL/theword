@@ -1,4 +1,4 @@
-//! 本文件是 crate 根：包标记 + 17 条 `pub mod` 声明，零再导出。
+//! 本文件是 crate 根：包标记 + 16 条 `pub mod` 声明，零再导出。
 
 #![forbid(unsafe_code)]
 #![warn(unreachable_pub)]
@@ -18,7 +18,6 @@ pub mod lacan;
 pub mod memscore;
 pub mod narrator;
 pub mod planning;
-pub mod psychodynamics;
 pub mod retrieval;
 pub mod story_memory;
 pub mod worldmodel;

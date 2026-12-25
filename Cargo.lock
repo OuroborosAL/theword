@@ -942,7 +942,6 @@ version = "0.1.0"
 dependencies = [
  "kernel_schema",
  "llm_client",
- "narrative_agent",
  "narrative_core",
  "narrative_primitives",
  "serde",
@@ -950,22 +949,6 @@ dependencies = [
  "smallvec",
  "support",
  "thiserror",
-]
-
-[[package]]
-name = "novel"
-version = "0.1.0"
-dependencies = [
- "kernel_schema",
- "narrative_agent",
- "narrative_core",
- "narrative_primitives",
- "narrative_sim",
- "serde",
- "serde_json",
- "support",
- "thiserror",
- "tokio",
 ]
 
 [[package]]

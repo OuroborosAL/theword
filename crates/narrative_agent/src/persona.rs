@@ -18,7 +18,7 @@ use core::fmt::Write as _;
 
 use kernel_schema::consts::{Domain, Model};
 use kernel_schema::port::{Ask, Ctx, Kind, Request, Sink};
-use kernel_schema::tuning::{NARRATIVE_AGENT_PERSONA_MAX_NEW, NARRATIVE_AGENT_PERSONA_TEMPERATURE};
+use kernel_schema::tuning::NARRATIVE_AGENT_PERSONA_TEMPERATURE;
 use serde_json::Value;
 
 use crate::error::Error;
@@ -309,7 +309,6 @@ fn request(kind: Model, system: String, persona: &Persona, input: &str) -> Reque
         user: render(persona, input),
         schema_json: None,
         temperature: NARRATIVE_AGENT_PERSONA_TEMPERATURE,
-        max_new: NARRATIVE_AGENT_PERSONA_MAX_NEW,
         timeout: None,
     }
 }

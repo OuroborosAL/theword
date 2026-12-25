@@ -180,7 +180,7 @@ fn account_leftovers(dir: &Path, sink: &mut dyn Sink) {
 /// 残 tmp 的名形状：`.+` + `.` + 数字 + `.` + 数字 + `.tmp`。
 ///
 /// 与域内门面的扫描口径同形（`^.+\.\d+\.\d+\.tmp$`），保证两处认的是同一批残 tmp。
-fn is_tmp_name(name: &str) -> bool {
+pub fn is_tmp_name(name: &str) -> bool {
     let Some(rest) = name.strip_suffix(".tmp") else {
         return false;
     };

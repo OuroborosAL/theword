@@ -124,7 +124,6 @@ fn request() -> Request {
         user: String::from("usr"),
         schema_json: None,
         temperature: 0.2,
-        max_new: 64,
         timeout: None,
     }
 }
@@ -230,7 +229,6 @@ fn cache_key_is_stable_and_sensitive_to_every_placeholder() {
         user: String::from("u"),
         schema_json: String::from("{}"),
         temperature: 0.7,
-        max_new: 128,
     };
     let key = cache_key(&parts);
     // 同输入两次逐字节相等。
@@ -258,9 +256,5 @@ fn cache_key_is_stable_and_sensitive_to_every_placeholder() {
 
     let mut changed = parts.clone();
     changed.temperature = 0.8;
-    assert_ne!(key, cache_key(&changed));
-
-    let mut changed = parts.clone();
-    changed.max_new = 129;
     assert_ne!(key, cache_key(&changed));
 }

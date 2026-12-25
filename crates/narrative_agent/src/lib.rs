@@ -27,47 +27,25 @@
 #![warn(missing_debug_implementations)]
 #![warn(missing_docs)]
 
-/// 战斗回合状态机：`Encounter` + 注入式随机端口 `Rng`；带预算闸 / 缓存键 / 降级。
-pub mod combat;
-/// Monte Carlo 战斗预演：`preview` 五形参与模块级错误闭集 `Error`。
-pub mod combat_mc;
-/// 战斗机器可算面：零 LLM、零文件写、零全局状态。
-pub mod combat_plan;
-/// 洞识判定：一个泛型 `judge` 骨架 + 一个错误枚举。
+/// 战斗模块（combat / combat_mc）已暂时归档至 `archive/cut_wave4_combat_20261226/`，待开发战斗系统时恢复。
+/// 洞识判定：一个泛型 `judge` 骨架 + crate 级错误根的 `Judge` 失败面。
 pub mod construction;
-/// 龙套微 GOAP：动作闭集 `Action` + 抢占 / 回退结果面 `Outcome`（唯一生产面）。
-pub mod mini_goap;
-/// 叙事控制 + 节拍依赖：节拍面以本 crate 内的类型接收，不 `use narrative_sim::`。
+/// 叙事控制 + 节拍依赖：按张力地板选切章点与相邻落差。
 pub mod narrative_control;
-/// 画像四件事：转发 L1 的 `Persona`，本 crate 不定义第二份。
+/// 画像四件事：转发 L1 的 `Persona`。
 pub mod persona;
-/// 人物行为模板库：数据面用 `const` / 函数返回的 owned 值，不携带动词词表。
+/// 人物行为模板库：按画像八字段索引的行为模板。
 pub mod persona_templates;
-/// 荣格四层演化：演化对象是 `Persona` 的 `jung.*` 三键。
+/// 荣格四层演化：只改画像面 `jung.*` 三键。
 pub mod personality_evolution;
-/// 画像增信：输入 `Persona`，输出回到 `Persona`（字段集恒为 8 键）。
+/// 画像增信：用心理配置补齐画像既有键。
 pub mod psyche_conf;
-/// 规则两类返回语义；失败面是 `Error::RuleKind { .. }`。
+/// 规则两类返回语义（`Verdict::Holds` / `Verdict::Fails`）。
 pub mod rules;
-/// 张力形状校验：只校验，不复制上游窗口结构、不另立第二套闸结论类型。
+/// 张力形状校验：校验值域地板/天花板与相邻落差。
 pub mod tension_shape;
 
-// 显式再导出清单（禁 `pub use <模块>::*`），只登记类型与常量：**每个业务模块一条**。
-//
-// 三个样例逐字取 `08-能力-底座与叙事侧.md:2150-2154`（`combat::{Rng, Encounter}` /
-// `mini_goap::{Outcome, Report}` / `persona::Persona`）；其余条目按同一口径把各模块的
-// `pub` 类型 / `pub` 常量逐名登记（`specs/narrative_agent.md:177`「每个业务模块配一条
-// 显式 `pub use` 清单」）。自由函数不经此处登记，经模块路径取用。
-//
-// 同名消歧：`psyche_conf::SITE`（`construction.psychoanalytic_screen`）与
-// `personality_evolution::SITE`（`personality.reflect`）是两个不同位点的同名常量，
-// 在 crate 根撞名 ⇒ 各取一个单词别名（[`SCREEN`] / [`REFLECT`]，先例
-// `novel` 的 `polish::Outcome as Polished`）；两个模块内部的 `SITE` 原名不动。
-pub use combat::{Encounter, Fighter, ROUND_BUDGET, Rng, Segment};
-pub use combat_mc::{Error, Forecast, Goal, Limits, MAX_SAMPLES, MIN_ROUNDS, MIN_SAMPLES, Step};
-pub use combat_plan::Plan;
 pub use construction::{ATTEMPTS, Profile};
-pub use mini_goap::{Action, Move, Outcome, Report};
 pub use narrative_control::{Control, Gap, Pulse};
 pub use persona::Persona;
 pub use persona_templates::{Axis, Template};

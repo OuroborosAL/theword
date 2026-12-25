@@ -28,10 +28,9 @@
 //!
 //! - `crate::client`（配置面 `Config`）、`crate::error`（错误面 `Error` / `Why`）
 //!   与 `crate::parse`（文本容错原语）都是本 crate 内的件。
-//! - `parse::strip_fence` 用在**非流式应答的文本容错**上（响应正文可能带 markdown
-//!   围栏）；**截断抢救不在本层**——抢救出不出由 `jsonsafe` 判（§11.7.10：
-//!   抢救不出 ⇒ `state = Failed` + 非空 `notes`），本层不复制第二份判断
-//!   （notes 第 9 条允许的「先留调用点」口径）。
+//! - `parse::strip_fence` 由上层自愈层（`jsonsafe`）在解析前统一剥除一次，
+//!   本层原样返回聚合文本（不重复剥围栏）；**截断抢救也不在本层**——抢救出不出由
+//!   `jsonsafe` 判（§11.7.10：抢救不出 ⇒ `state = Failed` + 非空 `notes`）。
 //!
 //! [`build_http_client`] 吃配置面，在**建 `reqwest::Client` 时**完成三步——
 //! ① 解析 `host` 的**全部**地址（IP 字面量不解析，直接用本身）；
@@ -284,6 +283,7 @@ pub struct Transport {
     pub(crate) response_diagnostics:
         std::sync::Arc<std::sync::Mutex<Option<Vec<ResponseDiagnostic>>>>,
     throttle: Throttle,
+    reasoning_effort: Option<String>,
 }
 
 /// Explicitly enabled, bounded response excerpt. It may contain sensitive model output.
@@ -411,7 +411,9 @@ fn estimated_chat_tokens(body: &ChatBody) -> u64 {
                 .unwrap_or(u64::MAX)
         })
         .fold(0u64, u64::saturating_add);
-    input.saturating_add(u64::from(body.max_tokens))
+    // Generation is uncapped on the wire (ruling 2026-12-19: max_new is not a
+    // thing) — the estimate covers input only; tiered KV absorbs output growth.
+    input
 }
 
 /// Per-generation server-reported usage and completion state; no content is retained.
@@ -532,7 +534,9 @@ pub(crate) struct ResponseFormat {
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct ResponseSchema {
     pub(crate) name: &'static str,
-    pub(crate) schema: serde_json::Value,
+    /// Raw JSON schema text preserving author key order (so `llguidance` never
+    /// alphabetizes `aliases` ahead of `awareness` via `serde_json::Value`'s `BTreeMap`).
+    pub(crate) schema: Box<serde_json::value::RawValue>,
 }
 
 /// 生成请求体（序列化方向；无 `grammar` / `gbnf` / 任何路径类字段，§6.5）。
@@ -550,8 +554,6 @@ pub(crate) struct ChatBody {
     /// 采样 `top_k`（`None` ⇒ **整个键不出现** ⇒ 服务端缺省 20）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) top_k: Option<u32>,
-    /// 输出上限（token）。
-    pub(crate) max_tokens: u32,
     /// 是否流式（必填字段，不 derive `Default`）。
     pub(crate) stream: bool,
     /// 流式选项（`None` 时整个键不出现）。
@@ -560,6 +562,10 @@ pub(crate) struct ChatBody {
     /// 结构化输出格式（`None` 时整个键不出现）。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) response_format: Option<ResponseFormat>,
+    /// 思考档控制（`None` 时整个键不出现 ⇒ 服务端缺省）。
+    /// 由 `Client::with_reasoning_effort` 配置；未配置时默认 `"none"`。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) reasoning_effort: Option<String>,
 }
 
 impl ChatBody {
@@ -571,7 +577,6 @@ impl ChatBody {
         model: String,
         messages: Vec<Message>,
         temperature: f64,
-        max_tokens: u32,
     ) -> ChatBody {
         ChatBody {
             model,
@@ -579,12 +584,12 @@ impl ChatBody {
             temperature,
             top_p: None,
             top_k: None,
-            max_tokens,
             stream: true,
             stream_options: Some(StreamOptions {
                 include_usage: true,
             }),
             response_format: None,
+            reasoning_effort: Some("none".to_owned()),
         }
     }
 
@@ -597,7 +602,6 @@ impl ChatBody {
         model: String,
         messages: Vec<Message>,
         temperature: f64,
-        max_tokens: u32,
     ) -> ChatBody {
         ChatBody {
             model,
@@ -605,10 +609,10 @@ impl ChatBody {
             temperature,
             top_p: None,
             top_k: None,
-            max_tokens,
             stream: false,
             stream_options: None,
             response_format: None,
+            reasoning_effort: Some("none".to_owned()),
         }
     }
 }
@@ -911,11 +915,25 @@ impl Transport {
             usage_events: std::sync::Arc::new(std::sync::Mutex::new(None)),
             response_diagnostics: std::sync::Arc::new(std::sync::Mutex::new(None)),
             throttle: Throttle::disabled(),
+            reasoning_effort: Some("none".to_owned()),
         })
     }
 
     pub(crate) fn set_throttle(&mut self, config: crate::client::ThrottleConfig) {
         self.throttle = Throttle::new(config);
+    }
+
+    pub(crate) fn set_reasoning_effort(&mut self, effort: Option<String>) {
+        self.reasoning_effort = effort.filter(|value| !value.trim().is_empty());
+    }
+
+    pub(crate) fn reasoning_effort(&self) -> Option<&str> {
+        self.reasoning_effort.as_deref()
+    }
+
+    /// Configured request timeout in seconds.
+    pub(crate) fn timeout_s(&self) -> u64 {
+        self.cfg.timeout_s
     }
 
     /// 启动探活（`GET /health`，§11.7.7）。
@@ -1026,10 +1044,11 @@ impl Transport {
             .map_err(|_elapsed| Error::QueueBudget {
                 waited_ms: millis(timeout),
             })??;
-        let timeout = timeout.saturating_sub(acquire_started.elapsed());
+        let waited = acquire_started.elapsed();
+        let timeout = timeout.saturating_sub(waited);
         if timeout.is_zero() {
             return Err(Error::QueueBudget {
-                waited_ms: millis(timeout),
+                waited_ms: millis(waited),
             });
         }
         let url = self.join(CHAT_PATH)?;
@@ -1061,8 +1080,7 @@ impl Transport {
                 .bytes_stream()
                 .map(|item| item.map(|bytes| bytes.to_vec()).map_err(Error::Transport));
             let payloads = read_sse(chunks, remaining, IDLE_TIMEOUT).await?;
-            let mut reply = aggregate(payloads);
-            reply.text = crate::parse::strip_fence(&reply.text).to_string();
+            let reply = aggregate(payloads);
             tracing::debug!(
                 saw_done = reply.saw_done,
                 chars = reply.text.chars().count(),
@@ -1086,7 +1104,6 @@ impl Transport {
             let reasoning_chars = reasoning_chars_of_message(&raw);
             let incomplete = finish_reason_is_length(raw.as_bytes());
             let text = content_of(&raw).unwrap_or(raw);
-            let text = crate::parse::strip_fence(&text).to_string();
             let reply = RawReply {
                 text,
                 usage,
@@ -1807,7 +1824,6 @@ mod throttle_tests {
                 content: "x".into(),
             }],
             0.0,
-            8,
         );
         transport
             .chat_completions(&body, std::time::Duration::from_secs(2))
@@ -1841,11 +1857,11 @@ mod throttle_tests {
                 },
             ],
             0.0,
-            100,
         );
+        // 生成无帽后估值只含输入（输出不再预留）。
         assert_eq!(
             estimated_chat_tokens(&body),
-            100 + (6 + 4 + 4) + (4 + 2 + 4)
+            (6 + 4 + 4) + (4 + 2 + 4)
         );
     }
 }

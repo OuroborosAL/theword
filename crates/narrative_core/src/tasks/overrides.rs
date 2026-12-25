@@ -25,7 +25,7 @@ use kernel_schema::chat_json::{Reply, State};
 use kernel_schema::consts::OWNED_BY_CORE;
 use kernel_schema::port::{Ctx, Kind, Loud, Port, Request as PortRequest};
 use kernel_schema::tuning::{
-    NARRATIVE_CORE_OVERRIDES_MAX_NEW, NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
+    NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
 };
 use kernel_schema::{Domain, Model};
 
@@ -354,7 +354,6 @@ pub async fn run_task<P: Port + Sync>(
         user: prepared.text,
         schema_json: Some(String::from(TASK_SCHEMA)),
         temperature: NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
-        max_new: NARRATIVE_CORE_OVERRIDES_MAX_NEW,
         timeout: None,
     };
     let ctx = Ctx {
@@ -394,7 +393,6 @@ pub async fn attribute_speakers_batch<P: Port + Sync>(
             user: speaker_input(item, persons, rel_ctx),
             schema_json: Some(String::from(SPEAKER_SCHEMA)),
             temperature: NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
-            max_new: NARRATIVE_CORE_OVERRIDES_MAX_NEW,
             timeout: None,
         };
         let ctx = Ctx {

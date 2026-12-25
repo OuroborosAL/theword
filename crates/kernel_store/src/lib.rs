@@ -69,7 +69,6 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 // pack_export / state）；依赖方向另见规格 §2 表：`fsio` 是最低模块（00:439），下层模块
 // 不得反向 `use` 上层。
 pub mod atomlog;
-pub mod bridge;
 pub mod checkpoint;
 pub mod diagnostics;
 pub mod eventlog;
@@ -82,7 +81,6 @@ pub mod state;
 // 带写方法（或与本文件 [`Store`] 同名）的组件**不在根上再导出**，它们只走模块路径
 // `kernel_store::<module>::<name>`（判据见 `tests/store_ports_visibility.rs`）。
 pub use crate::atomlog::{Digest, Row, Stored};
-pub use crate::bridge::Bridge;
 pub use crate::diagnostics::scan_run_dir;
 pub use crate::eventlog::{Null, is_null_event};
 pub use crate::fsio::{contained, safe_dir, safe_name, safe_path, write_text};

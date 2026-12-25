@@ -11,7 +11,6 @@ use std::net::TcpListener;
 use std::time::Duration;
 
 use common::{Mock, Response};
-use kernel_schema::chat_json::Error as Rejection;
 use kernel_schema::chat_json::State;
 use kernel_schema::consts::{Domain, Model};
 use kernel_schema::port::{Ctx, Kind, Request};
@@ -79,7 +78,6 @@ fn request() -> Request {
         user: "user".to_string(),
         schema_json: Some("{\"type\":\"object\"}".to_string()),
         temperature: 0.0,
-        max_new: 64,
         timeout: Some(Duration::from_secs(10)),
     }
 }
@@ -370,59 +368,70 @@ async fn length_finish_reason_is_marked_even_when_json_is_complete() {
 }
 
 #[tokio::test]
-async fn complete_json_with_length_finish_retries_with_larger_budget() {
+async fn complete_json_with_length_finish_parses_without_cap_or_retry() {
+    // 2026-12-19 ruling: generation is uncapped - requests never carry max_tokens;
+    // a complete JSON with finish=length parses fine, no budget-doubling retry.
     let mock = Mock::start();
-    mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"));
-    mock.enqueue(sse(SSE_OK));
+    mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}
+
+data: [DONE]
+
+"));
     let reply =
         llm_client::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 1)
             .await
             .expect("response");
-    assert!(!reply.incomplete());
+    assert!(reply.incomplete());
     assert_matches!(reply.state(), State::Ok);
     let recorded = mock.recorded();
-    assert_eq!(recorded.len(), 2);
-    assert_eq!(max_tokens_of(&recorded[0]), 64);
-    assert_eq!(max_tokens_of(&recorded[1]), 128);
+    assert_eq!(recorded.len(), 1);
+    let body = String::from_utf8_lossy(&recorded[0].body);
+    assert!(!body.contains("max_tokens"));
 }
 
 #[tokio::test]
-async fn length_finish_stops_at_retry_budget_and_remains_incomplete() {
+async fn length_finish_with_complete_json_never_triggers_retry() {
+    // After the cap machinery removal: length finish is not a failure class that
+    // needs rescue - one request, done.
     let mock = Mock::start();
-    let truncated = "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n";
-    for _ in 0..3 {
-        mock.enqueue(sse(truncated));
-    }
+    mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}
+
+data: [DONE]
+
+"));
     let reply =
         llm_client::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 2)
             .await
             .expect("response");
     assert!(reply.incomplete());
-    let recorded = mock.recorded();
-    assert_eq!(recorded.len(), 3);
-    assert_eq!(
-        recorded.iter().map(max_tokens_of).collect::<Vec<_>>(),
-        vec![64, 128, 256]
-    );
+    assert_eq!(mock.recorded().len(), 1);
 }
 
 #[tokio::test]
-async fn decon_length_at_output_ceiling_does_not_expand_or_repeat() {
+async fn decon_length_finish_sends_no_cap_and_does_not_repeat() {
+    // decon domain same rule: uncapped single shot; the 8192 death-zone gate is
+    // gone with max_new (engine 14k defect closed by b605bcd - double reason).
     let mock = Mock::start();
-    mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"));
-    let mut req = request();
-    req.max_new = 8192;
+    mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}
+
+data: [DONE]
+
+"));
+    let req = request();
     let reply = llm_client::jsonsafe::chat_json(&common::transport(&mock), &req, &context(), 2)
         .await
         .expect("response");
     assert!(reply.incomplete());
     let recorded = mock.recorded();
     assert_eq!(recorded.len(), 1);
-    assert_eq!(max_tokens_of(&recorded[0]), 8192);
+    let body = String::from_utf8_lossy(&recorded[0].body);
+    assert!(!body.contains("max_tokens"));
 }
 
 #[tokio::test]
-async fn decon_counts_full_prompt_and_bounds_length_retry() {
+async fn decon_counts_full_prompt_without_cap_arithmetic() {
+    // Input-side budget validation stays (system/prompt token bounds); output-side
+    // cap arithmetic is gone - no max_tokens, length finish completes in one shot.
     let mock = Mock::start();
     mock.enqueue(Response::json(
         "{\"model\":\"test-model\",\"prompt_tokens\":2000}",
@@ -431,21 +440,24 @@ async fn decon_counts_full_prompt_and_bounds_length_retry() {
         "{\"model\":\"test-model\",\"prompt_tokens\":6000}",
     ));
     mock.enqueue(Response::json("{\"model\":\"test-model\",\"tokens\":4}"));
-    mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"));
-    mock.enqueue(sse(SSE_OK));
+    mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}
+
+data: [DONE]
+
+"));
     let mut req = request();
     req.kind = Model::ConstructionIdentityBatch;
-    req.max_new = 8192;
     let mut ctx = context();
     ctx.kind = req.kind;
     let reply = llm_client::jsonsafe::chat_json(&common::transport(&mock), &req, &ctx, 1)
         .await
         .expect("response");
-    assert!(!reply.incomplete());
+    assert!(reply.incomplete());
+    assert_matches!(reply.state(), State::Ok);
     let recorded = mock.recorded();
-    assert_eq!(recorded.len(), 5);
-    assert_eq!(max_tokens_of(&recorded[3]), 8192);
-    assert_eq!(max_tokens_of(&recorded[4]), 10384);
+    assert_eq!(recorded.len(), 4);
+    let body = String::from_utf8_lossy(&recorded[3].body);
+    assert!(!body.contains("max_tokens"));
     let counted: serde_json::Value =
         serde_json::from_slice(&recorded[1].body).expect("count request json");
     assert!(counted.get("response_format").is_some());
@@ -463,7 +475,6 @@ async fn decon_rejects_over_budget_before_generation() {
     mock.enqueue(Response::json("{\"model\":\"test-model\",\"tokens\":4}"));
     let mut req = request();
     req.kind = Model::ConstructionIdentityBatch;
-    req.max_new = 8192;
     let mut ctx = context();
     ctx.kind = req.kind;
     assert!(
@@ -611,7 +622,9 @@ async fn status_401_and_404_are_hard_failures() {
 async fn other_non_2xx_statuses_are_hard_failures() {
     for status in [400u16, 409, 503] {
         let mock = Mock::start();
-        mock.enqueue(error(status));
+        for _ in 0..=llm_client::jsonsafe::DEFAULT_RETRIES {
+            mock.enqueue(error(status));
+        }
         let transport = common::transport(&mock);
         let err = llm_client::jsonsafe::chat_json(
             &transport,
@@ -721,55 +734,22 @@ async fn attempts_increase_across_the_retry_budget() {
 
 /// 撞帽（`incomplete_generation`）⇒ `max_new` 翻倍再试（翻倍落在请求体构造上）。
 #[tokio::test]
-async fn incomplete_generation_doubles_max_new_on_the_next_request() {
-    // 产出 token 数达到 `max_new` ⇒ 判为撞帽 ⇒ 下一发的 `max_tokens` 翻倍。
-    let capped = concat!(
-        "data: {\"choices\":[{\"delta\":{\"content\":\"not-json\"}}]}\n\n",
-        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":64,\"total_tokens\":67}}\n\n",
-        "data: [DONE]\n\n",
-    );
+async fn uncapped_requests_never_carry_max_tokens() {
+    // Sentinel pinning the 2026-12-19 ruling across the single-turn path:
+    // no max_tokens key in the wire body, whatever the outcome.
     let mock = Mock::start();
-    for _ in 0..3 {
-        mock.enqueue(sse(capped));
-    }
-    let transport = common::transport(&mock);
-    let reply = llm_client::jsonsafe::chat_json(
-        &transport,
-        &request(),
-        &context(),
-        llm_client::jsonsafe::DEFAULT_RETRIES,
-    )
-    .await
-    .expect("软失败不是错误面");
-    assert_matches!(reply.state(), State::Failed);
-
+    mock.enqueue(sse(SSE_OK));
+    let reply =
+        llm_client::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 1)
+            .await
+            .expect("response");
+    assert_matches!(reply.state(), State::Ok);
     let recorded = mock.recorded();
-    assert!(recorded.len() >= 2, "至少发了两次");
-    let first = recorded.first().expect("第一发");
-    let second = recorded.get(1).expect("第二发");
-    assert_eq!(
-        max_tokens_of(first),
-        64,
-        "第一发的 max_tokens 等于请求的 max_new"
-    );
-    assert_eq!(max_tokens_of(second), 128, "撞帽后第二发的 max_tokens 翻倍");
+    assert_eq!(recorded.len(), 1);
+    let body = String::from_utf8_lossy(&recorded[0].body);
+    assert!(!body.contains("max_tokens"));
 }
 
-/// 构造 `failed(vec![], ..)` ⇒ `Err(Error::FailedWithoutNotes)`（L1 的唯一失败构造器口径）。
-#[test]
-fn failed_with_empty_notes_is_rejected() {
-    let err = kernel_schema::chat_json::Reply::failed(
-        Vec::new(),
-        "",
-        kernel_schema::chat_json::Usage::default(),
-        0,
-        0,
-    )
-    .expect_err("空 notes 必须被拒");
-    assert_matches!(err, Rejection::FailedWithoutNotes);
-}
-
-/// `state` 的落盘字面量是 `ok` / `empty` / `failed`（`snake_case`，§3.2.1）。
 #[tokio::test]
 async fn state_wire_literals_are_snake_case() {
     let mock = Mock::start();
@@ -831,12 +811,4 @@ fn transport_for(port: u16) -> Transport {
     let cfg = common::config(port);
     let client = build_http_client(&cfg).expect("建 HTTP 客户端");
     Transport::new(&client, cfg).expect("装配传输对象")
-}
-
-/// 从 mock 记录的请求体里读出 `max_tokens`；读不出 ⇒ `0`（与期望值不等即失败）。
-fn max_tokens_of(recorded: &common::Recorded) -> u64 {
-    serde_json::from_slice::<serde_json::Value>(&recorded.body)
-        .ok()
-        .and_then(|value| value.get("max_tokens").and_then(serde_json::Value::as_u64))
-        .unwrap_or(0)
 }

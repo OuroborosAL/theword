@@ -24,9 +24,6 @@ pub mod textsets;
 /// 统一数据模型（14 型 + 三个摘要型）。
 pub mod models;
 
-/// 实体类型本体（编译期 `const` 表 + 规范化函数；零 IO）。
-pub mod ontology;
-
 /// 比例帽公式（全仓唯一出处；纯函数）。
 pub mod caps;
 
@@ -42,11 +39,11 @@ pub mod guard;
 /// 常态基线派生核 + 并发宽度纯派生（纯函数）。
 pub mod baseline;
 
-/// 批窗分组纯核 / 出站 schema / 回包行对齐（纯函数；派发与降级不落本 crate）。
-pub mod batchwin;
-
 /// 任务级保序并发映射（首错 + 尾取消 + 显式归因）。
 pub mod runtime_utils;
+
+/// 引语归属三件套 + 同一说话人判定（纯函数、零 LLM；`Method` 全仓唯一定义点）。
+pub mod quote_attr;
 
 // —— 显式再导出清单（禁通配再导出：`pub use <模块>::*` 命中 = 0，02-crate与目标文件.md:15）——
 //

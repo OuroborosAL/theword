@@ -12,7 +12,6 @@ use kernel_schema::chat_json::{Note, Reply, State, Usage};
 use kernel_schema::consts::OWNED_BY_CORE;
 use kernel_schema::material_pack::Persona;
 use kernel_schema::port::{Ctx, Kind, Loud, Port, Request as PortRequest};
-use narrative_core::minigen_example::Fake;
 use narrative_core::tasks::batched::Fail;
 use narrative_core::tasks::overrides::{self, Args, ENTRIES, Utterance};
 use narrative_core::tasks::psyche::{self, Category, Request as PsycheRequest};
@@ -160,11 +159,13 @@ async fn psyche_run_reports_parse_failure_instead_of_empty_outcome() {
     assert_matches!(result, Err(psyche::Error::Loud(_)));
 }
 
-/// 人格核验：走工作区夹具 `minigen_example::Fake`（零 HTTP）。
+/// 人格核验：走本地 `Scripted` 假端口（零 HTTP；`minigen_example` 已归档）。
 #[tokio::test]
 async fn psyche_run_with_minigen_fake() {
     let persona = sample_persona();
-    let fake = Fake::new(json!({ "consistent": true, "violations": [] }));
+    let fake = Scripted::new(vec![Ok(ok_reply(
+        json!({ "consistent": true, "violations": [] }),
+    ))]);
     let req = PsycheRequest {
         name: "赵生",
         psyche: &persona,

@@ -477,7 +477,7 @@ mod tests {
         }
     }
 
-    /// 体长帽 2..=500（同旧件体长帽）：体过短或过长都不命中。
+    /// 体长帽 1..=500：放行单字对白（如“好”“嗯”“滚”），空体或超长不命中。
     #[test]
     fn dialogue_spans_respect_body_length_cap() {
         let build = |body: usize| {
@@ -486,9 +486,10 @@ mod tests {
             text.push('"');
             text
         };
+        assert!(dialogue_spans(&build(0)).is_empty());
+        assert_eq!(dialogue_spans(&build(1)).len(), 1);
         assert_eq!(dialogue_spans(&build(2)).len(), 1);
         assert_eq!(dialogue_spans(&build(500)).len(), 1);
-        assert!(dialogue_spans(&build(1)).is_empty());
         assert!(dialogue_spans(&build(501)).is_empty());
     }
 

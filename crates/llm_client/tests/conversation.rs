@@ -86,6 +86,12 @@ fn spawn_mock(tokens: usize) -> (u16, Recorded) {
                     "application/json",
                     format!("{{\"prompt_tokens\":{tokens}}}"),
                 )
+            } else if path == "/v1/tokenize/text-count" {
+                // 输入闸实测：mock 返回小计数（远低于 8192）让合规输入通过。
+                (
+                    "application/json",
+                    "{\"tokens\":100}".to_string(),
+                )
             } else {
                 sink.lock()
                     .unwrap()
@@ -136,7 +142,6 @@ fn turns(messages: Vec<Turn>, context_tokens: u32) -> Turns {
         messages,
         schema_json: Some("{\"type\":\"object\"}".to_string()),
         temperature: 0.0,
-        max_new: 64,
         timeout: Some(Duration::from_secs(10)),
         context_tokens,
     }
@@ -222,12 +227,34 @@ async fn turns_prompt_without_output_room_fails_closed() {
 }
 
 #[tokio::test]
-async fn turns_clamp_generation_limit_to_remaining_context() {
+async fn turns_never_send_a_generation_cap() {
+    // 2026-12-19 裁决：max_new 不是真东西——线上请求体永不带 max_tokens，
+    // 生成由 schema 自然终止。本哨兵钉死这条线：请求体里出现 max_tokens 键即失败。
     let (port, recorded) = spawn_mock(100);
     let client = client_for(port);
-    let mut request = turns(ordered_messages(), 1_000);
-    request.max_new = 5_000;
+    let request = turns(ordered_messages(), 1_000);
     client.chat_turns_audit(&request, &context()).await.unwrap();
     let requests = recorded.lock().unwrap();
-    assert_eq!(requests[0]["max_tokens"], 900);
+    assert!(requests[0].get("max_tokens").is_none());
+    assert_eq!(requests[0]["reasoning_effort"], "none");
+}
+
+#[tokio::test]
+async fn turns_reasoning_effort_is_configurable() {
+    let (port, recorded) = spawn_mock(100);
+    let client = client_for(port).with_reasoning_effort(Some("low".to_owned()));
+    let request = turns(ordered_messages(), 1_000);
+    client.chat_turns_audit(&request, &context()).await.unwrap();
+    let requests = recorded.lock().unwrap();
+    assert_eq!(requests[0]["reasoning_effort"], "low");
+    drop(requests);
+
+    let (port_omit, recorded_omit) = spawn_mock(100);
+    let client_omit = client_for(port_omit).with_reasoning_effort(None);
+    client_omit
+        .chat_turns_audit(&request, &context())
+        .await
+        .unwrap();
+    let requests_omit = recorded_omit.lock().unwrap();
+    assert!(requests_omit[0].get("reasoning_effort").is_none());
 }

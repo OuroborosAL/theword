@@ -25,7 +25,7 @@
 use kernel_schema::chat_json::{Reply, State};
 use kernel_schema::port::{Ctx, Loud, Port, Request as PortRequest};
 use kernel_schema::tuning::{
-    NARRATIVE_CORE_OVERRIDES_MAX_NEW, NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
+    NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
 };
 use kernel_schema::{Domain, Model};
 
@@ -141,7 +141,6 @@ async fn revise_one<P: Port + Sync>(
         user: String::from(chunk),
         schema_json: Some(String::from(PROSE_SCHEMA)),
         temperature: NARRATIVE_CORE_OVERRIDES_TEMPERATURE,
-        max_new: NARRATIVE_CORE_OVERRIDES_MAX_NEW,
         timeout: None,
     };
     let ctx = Ctx {

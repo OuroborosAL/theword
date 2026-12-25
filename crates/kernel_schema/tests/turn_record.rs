@@ -64,6 +64,17 @@ fn hour_after_equal_to_sum_is_ok() {
 }
 
 #[test]
+fn hour_after_midnight_wrap_is_ok_and_bad_wrap_is_err() {
+    let mut record = sample();
+    record.hour_before = Some(22.0);
+    record.hours_advanced = 4.0;
+    record.hour_after = Some(2.0);
+    assert!(validate_turn_record(&record).is_ok());
+    record.hour_after = Some(3.0);
+    assert!(validate_turn_record(&record).is_err());
+}
+
+#[test]
 fn aborted_record_carries_reason() {
     let mut record = sample();
     record.state = State::Aborted {

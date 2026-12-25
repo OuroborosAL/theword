@@ -22,7 +22,6 @@
 //! | `--system <text>` | 空 | system 段 |
 //! | `--user <text>` | `ping` | user 段 |
 //! | `--schema <json>` | 不发 | 结构化输出 schema 文本（`Request::schema_json`） |
-//! | `--max-new <n>` | `128` | 生成上限（token） |
 //! | `--temperature <t>` | `0.6` | 采样温度（服务端采样缺省口径见 `arch-flint.md` D11 锚点） |
 //! | `--timeout-s <n>` | `300` | 本次请求的总预算（显式档） |
 //! | `--allow <cidr>` | `127.0.0.1/32` + `::1/128` | 白名单项（可重复；§6.8 双栈须同时列两条） |
@@ -58,8 +57,6 @@ struct Args {
     user: String,
     /// 结构化输出 schema 文本（`None` = 不发 `response_format`）。
     schema: Option<String>,
-    /// 生成上限（token）。
-    max_new: u32,
     /// 采样温度。
     temperature: f64,
     /// 本次请求总预算（秒）。
@@ -78,7 +75,6 @@ impl Default for Args {
             system: String::new(),
             user: "ping".to_string(),
             schema: None,
-            max_new: 128,
             temperature: 0.6,
             timeout_s: 300,
             allow_hosts: vec!["127.0.0.1/32".to_string(), "::1/128".to_string()],
@@ -103,11 +99,6 @@ fn parse_args() -> Result<Args, String> {
             "--system" => args.system = take("text")?,
             "--user" => args.user = take("text")?,
             "--schema" => args.schema = Some(take("json")?),
-            "--max-new" => {
-                args.max_new = take("n")?
-                    .parse()
-                    .map_err(|err| format!("--max-new 不是整数：{err}"))?;
-            }
             "--temperature" => {
                 args.temperature = take("t")?
                     .parse()
@@ -204,7 +195,6 @@ async fn run(args: Args) -> Result<(), String> {
         user: args.user.clone(),
         schema_json: args.schema.clone(),
         temperature: args.temperature,
-        max_new: args.max_new,
         timeout: Some(Duration::from_secs(args.timeout_s)),
     };
     let ctx = Ctx {

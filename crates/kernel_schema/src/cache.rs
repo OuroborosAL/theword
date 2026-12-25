@@ -1,7 +1,7 @@
 //! 缓存键算法单源：七占位符闭集。
 //!
 //! ```text
-//! sha256("llmcache|2|<model>|<kind>|sha256(system)|sha256(user)|sha256(schema_json)|<temperature:.6>|<max_new>")
+//! sha256("llmcache|3|<model>|<kind>|sha256(system)|sha256(user)|sha256(schema_json)|<temperature:.6>")
 //! ```
 //!
 //! 三个内层 `sha256(...)` 是对应文本的摘要 hex（64 位小写、无 `sha256:` 前缀），
@@ -31,8 +31,6 @@ pub struct Parts {
     pub schema_json: String,
     /// 采样温度。
     pub temperature: f64,
-    /// 单次回复的最大产出 token 数。
-    pub max_new: u32,
 }
 
 /// 缓存键：七占位符闭集串的 sha256 摘要。
@@ -46,14 +44,13 @@ pub fn cache_key(parts: &Parts) -> Digest {
     // `String` 的 `fmt::Write` 实现不会失败，故此处显式丢弃 `Result`——不用 `unwrap`/`expect`，
     let _ = write!(
         key,
-        "llmcache|2|{}|{}|{}|{}|{}|{:.6}|{}",
+        "llmcache|3|{}|{}|{}|{}|{}|{:.6}",
         parts.model,
         parts.kind,
         Digest::of_text(&parts.system).to_hex(),
         Digest::of_text(&parts.user).to_hex(),
         Digest::of_text(&parts.schema_json).to_hex(),
         parts.temperature,
-        parts.max_new,
     );
     Digest::of_text(&key)
 }

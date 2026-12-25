@@ -579,7 +579,8 @@ pub struct Turn {
     pub wall_iso: String,
 }
 
-/// 回合记录的唯一不变式校验器：`hour_after == hour_before + hours_advanced`。
+/// 回合记录的唯一不变式校验器：`hour_after == hour_before + hours_advanced`
+/// （含跨午夜 24 小时取模推进）。
 ///
 /// 浮点口径：用 `1e-9` 的绝对容差比对（小时尺度上的浮点加法误差远小于此；`NaN` 一律拒收）。
 /// 「中止原因与状态不匹配」由类型排除——原因在 [`State::Aborted`] 的载荷里。
@@ -588,8 +589,12 @@ pub fn validate_turn_record(r: &Turn) -> Result<(), Error> {
     match (r.hour_before, r.hour_after) {
         (None, None) => Ok(()),
         (Some(before), Some(after)) => {
-            let diff = (after - (before + r.hours_advanced)).abs();
-            if diff <= EPS {
+            let direct = (after - (before + r.hours_advanced)).abs();
+            let wrapped_ok = r.hours_advanced >= 0.0
+                && (0.0..24.0).contains(&before)
+                && (0.0..24.0).contains(&after)
+                && ((before + r.hours_advanced).rem_euclid(24.0) - after).abs() <= EPS;
+            if direct <= EPS || wrapped_ok {
                 Ok(())
             } else {
                 Err(Error(format!(

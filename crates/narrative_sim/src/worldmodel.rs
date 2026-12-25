@@ -20,7 +20,7 @@ use kernel_schema::consts::{Domain, Model};
 use kernel_schema::port::{Ask, Ctx, Kind, Request, Sink};
 use kernel_schema::tuning::{
     HOURS_PER_DAY, MAX_POLLS, NARRATIVE_SIM_WORLDMODEL_DAY_END_HOUR,
-    NARRATIVE_SIM_WORLDMODEL_DAY_START_HOUR, NARRATIVE_SIM_WORLDMODEL_MAX_NEW,
+    NARRATIVE_SIM_WORLDMODEL_DAY_START_HOUR,
     NARRATIVE_SIM_WORLDMODEL_TEMPERATURE, NEUTRAL,
 };
 use narrative_primitives::temporal;
@@ -392,7 +392,6 @@ fn ask_reply(port: &dyn Ask, era: &str) -> Answer {
         user: format!("时代与地点: {era}"),
         schema_json: Some(String::from(SCHEMA)),
         temperature: NARRATIVE_SIM_WORLDMODEL_TEMPERATURE,
-        max_new: NARRATIVE_SIM_WORLDMODEL_MAX_NEW,
         timeout: None,
     };
     let Some(reply) = settle(port.ask(&request)) else {

@@ -11,7 +11,7 @@ use kernel_schema::consts::Model;
 use kernel_schema::model::{Class, Digest};
 use kernel_schema::port::{Ask, Cancel, Request};
 use kernel_schema::schema_actor::Need;
-use kernel_schema::tuning::{WORLD_MECH_JUDGE_MAX_NEW, WORLD_MECH_JUDGE_TEMPERATURE};
+use kernel_schema::tuning::WORLD_MECH_JUDGE_TEMPERATURE;
 use serde::{Deserialize, Serialize};
 
 use crate::config::{Error as Flaw, Snapshot};
@@ -678,7 +678,6 @@ fn build_request(step: Step, ctx: &Ctx<'_>, plan: &Plan) -> Request {
         user: user_of(step, ctx, plan),
         schema_json: Some(schema_of(step).to_string()),
         temperature: WORLD_MECH_JUDGE_TEMPERATURE,
-        max_new: WORLD_MECH_JUDGE_MAX_NEW,
         timeout: None,
     }
 }

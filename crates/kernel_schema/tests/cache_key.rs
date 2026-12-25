@@ -12,7 +12,6 @@ fn parts() -> Parts {
         user: "user prompt".to_string(),
         schema_json: "{\"type\":\"object\"}".to_string(),
         temperature: 0.7,
-        max_new: 512,
     }
 }
 
@@ -25,17 +24,16 @@ fn same_input_gives_byte_equal_key() {
 }
 
 #[test]
-fn key_is_sha256_of_the_seven_placeholder_string() {
+fn key_is_sha256_of_the_six_placeholder_string() {
     let p = parts();
     let expected = format!(
-        "llmcache|2|{}|{}|{}|{}|{}|{:.6}|{}",
+        "llmcache|3|{}|{}|{}|{}|{}|{:.6}",
         p.model,
         p.kind,
         Digest::of_text(&p.system).to_hex(),
         Digest::of_text(&p.user).to_hex(),
         Digest::of_text(&p.schema_json).to_hex(),
         p.temperature,
-        p.max_new,
     );
     assert_eq!(cache_key(&p), Digest::of_text(&expected));
 }
@@ -70,11 +68,7 @@ fn each_of_the_seven_placeholders_changes_the_key() {
     v.temperature = 0.8;
     variants.push(v);
 
-    let mut v = parts();
-    v.max_new = 1024;
-    variants.push(v);
-
-    assert_eq!(variants.len(), 7);
+    assert_eq!(variants.len(), 6);
     for variant in &variants {
         assert_ne!(cache_key(variant).as_bytes(), base.as_bytes());
     }
@@ -122,10 +116,6 @@ fn the_seven_variants_are_pairwise_distinct() {
 
     let mut v = parts();
     v.temperature = 0.8;
-    variants.push(v);
-
-    let mut v = parts();
-    v.max_new = 1024;
     variants.push(v);
 
     let keys: Vec<Vec<u8>> = variants

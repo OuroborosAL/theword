@@ -37,7 +37,7 @@ use kernel_store::Store;
 use kernel_store::checkpoint::{Checkpointer, Registry, Spec as CheckpointSpec};
 use world_mech::audit::Counters;
 use world_mech::config::{Snapshot, Tier};
-use world_mech::economy::Economy;
+use world_mech::economy::{Deps as EconomyDeps, Economy};
 use world_mech::weather::Weather;
 
 // `Root` 是 crate 级错误根（`crate::turn::Error`）：台账旧名（复合名）不再出现，
@@ -119,6 +119,8 @@ pub struct World {
     pub(crate) sink: Ledger,
     /// 空间几何。
     pub(crate) space: Space,
+    /// 地点表长度（随断点档持久化，恢复时据此重建 `space`）。
+    pub(crate) place_count: usize,
     /// 天气。
     pub(crate) weather: Weather,
     /// 角色状态。
@@ -315,17 +317,27 @@ impl World {
     /// 档内无 `cfg` 分区或分区形状不合 ⇒ `Err(Error::Config)`——**不兜底**：
     /// 兜底配置会让恢复出的世界带着空配置继续跑，是假恢复。
     pub fn apply_checkpoint_cfg(&mut self, d: &serde_json::Value) -> Result<(), Error> {
-        // `seed` 键剥离后才是 Snapshot 三表形（`deny_unknown_fields` 契约）。
+        // `seed` 与 `place_count` 剥离后才是 Snapshot 三表形（`deny_unknown_fields` 契约）。
         let mut stripped = d.clone();
         let seed = stripped
             .as_object_mut()
             .and_then(|object| object.remove("seed"))
             .and_then(|v| v.as_i64())
             .unwrap_or(0);
+        let place_count = stripped
+            .as_object_mut()
+            .and_then(|object| object.remove("place_count"))
+            .and_then(|v| v.as_u64())
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(1)
+            .max(1);
         let snapshot: Snapshot = serde_json::from_value(stripped).map_err(|_| Error::Config)?;
         // `agents` 段随档重解析（装配期解析的派生面不进档，恢复后重建；
         // 缺段即配置不合，不兜底——与 cfg 分区自身的 fail-closed 同口径）。
         self.agents_cfg = Some(snapshot.agents().map_err(|_| Error::Config)?);
+        // 空间网格随档重建：避免恢复后静默退化为 1×1 单格。
+        self.space = build_space(place_count)?;
+        self.place_count = place_count;
         // 天气随档重建（2026-12-15）：恢复面的占位天气是 `enabled = false` 的最小件，
         // 不重建即「恢复后天气静默关停」的假恢复。相位按档内 `seed` 键同路径重算
         // （纯函数派生，结果与装配期一致）；本轮之前的旧档无 `seed` 键 ⇒ 相位 0.0
@@ -337,6 +349,17 @@ impl World {
             weather_phase0(seed),
         )
         .map_err(|_| Error::Config)?;
+        // 恢复面补齐（2026-12-26 架构审计）：种子随机账、调度预算表、经济参数与在册名册
+        // 按档/状态仓真实重建，避免续跑静默退回零值或兜底表。
+        self.rng = Book::new(seed);
+        self.schedule = schedule_of(&snapshot);
+        if let Ok(economy_params) = snapshot.economy() {
+            self.economy = Economy::new(economy_params);
+        }
+        let registry = self.agent_registry();
+        if let Ok(roster) = Roster::new(registry) {
+            self.roster = Some(roster);
+        }
         self.cfg = snapshot;
         Ok(())
     }
@@ -373,6 +396,12 @@ impl World {
             })
     }
 
+    /// 当前回合号（只读出口，供续跑计划轮转等外部只读查询使用）。
+    #[must_use]
+    pub fn turn(&self) -> i64 {
+        self.clock.turn()
+    }
+
     /// 装配日志（八步序标记）的只读出口。
     #[must_use]
     pub fn assembly_log(&self) -> &[&'static str] {
@@ -400,6 +429,7 @@ impl World {
             cfg: empty_snapshot(), // 由调用方经 apply_checkpoint_cfg 从档内 cfg 分区回填
             sink,
             space,
+            place_count: 1,
             weather,
             agents: Agent::default(),
             agents_cfg: None,
@@ -475,6 +505,7 @@ impl World {
             cfg: spec.cfg.clone(),
             sink,
             space,
+            place_count: spec.places.len().max(1),
             weather,
             agents,
             agents_cfg: Some(agents_params.clone()),
@@ -529,6 +560,28 @@ impl World {
             .read(&format!("agent/{name}/location"))
             .and_then(|entry| entry.value.as_str().map(str::to_string))
             .filter(|location| !location.is_empty())
+    }
+
+    /// 角色声誉（状态仓 `agent/<名>/reputation`）：缺键或非有限数按 `0.0` 处理。
+    pub(crate) fn agent_reputation(&mut self, name: &str) -> f64 {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{name}/reputation"))
+            .and_then(|entry| entry.value.as_f64())
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0)
+    }
+
+    /// 经济回合结算：驱动 `world_mech::economy::Deps::settle` 结算口粮、维持费与存贷息。
+    pub(crate) fn settle_economy(&mut self, when: &When) -> Result<Vec<String>, Error> {
+        let mut deps = EconomyDeps {
+            sink: &mut self.sink,
+            store: &mut self.store,
+            economy: &mut self.economy,
+            space: Some(&self.space),
+            worldview: None,
+        };
+        deps.settle(when).map_err(|_| Error::Config)
     }
 
     pub(crate) fn load_agent_cursor(&mut self, name: &str) {
@@ -619,6 +672,11 @@ impl World {
     /// 成本累计面（T4.4 成本落账）。
     pub(crate) fn cost(&self) -> &Counters {
         &self.cost
+    }
+
+    /// 成本累计面（可变；供判定步记录出站调用与票数结果）。
+    pub(crate) fn cost_mut(&mut self) -> &mut Counters {
+        &mut self.cost
     }
 
     /// 世界域降级账本（`degrade_n` 的来源）。
@@ -770,6 +828,9 @@ fn class_of(tier: Tier) -> Class {
 fn build_components(run_dir: &Path) -> Result<Store<Aggregate>, Error> {
     let mut registry = Registry::new();
     registry
+        .register(clock_partition())
+        .map_err(|_| Error::Config)?;
+    registry
         .register(cfg_partition())
         .map_err(|_| Error::Config)?;
     let checkpoint = Checkpointer::new(registry, snapshot_dir(run_dir)).map_err(store_error)?;
@@ -779,23 +840,68 @@ fn build_components(run_dir: &Path) -> Result<Store<Aggregate>, Error> {
 
 /// 世界的**可快照面投影**（`kernel_store::Store<S>` 的型参 `S`）。
 ///
-/// 当前唯一的分区是 `cfg`（八段业务配置随断点档走，见规格断点恢复口径条）。
+/// 注册两个分区：`clock`（钟面 `hour`/`turn`/`day`）与 `cfg`（八段配置 + `seed` + `place_count`）。
 #[derive(Debug)]
 pub struct Aggregate {
+    /// 权威钟小时（未知时 `None`）。
+    clock_hour: Option<f64>,
+    /// 权威钟回合号。
+    clock_turn: i64,
+    /// 权威钟日序。
+    clock_day: u32,
     /// 八段业务配置的装配期不可变快照（`cfg` 分区的载荷）。
     cfg: Snapshot,
     /// 世界种子（`cfg` 分区的附带键）：恢复面重建天气相位偏移的输入——
     /// `Book` 状态不进档（既有口径），种子是唯一跨档续存的随机源事实。
     seed: i64,
+    /// 地点表长度（`cfg` 分区的附带键）：恢复面据此重建 `Space` 网格宽。
+    place_count: usize,
 }
 
 impl Aggregate {
     /// 从世界取可快照面投影（写档前的投影取态）。
     fn from_world(world: &World) -> Self {
         Self {
+            clock_hour: world.clock.hour(),
+            clock_turn: world.clock.turn(),
+            clock_day: world.clock.day(),
             cfg: world.cfg.clone(),
             seed: world.rng.seed(),
+            place_count: world.place_count.max(1),
         }
+    }
+}
+
+/// `clock` 分区的取态 / 回填两面：确保 `save_checkpoint -> resume` 真实续接 `turn`/`hour`/`day`。
+fn clock_partition() -> CheckpointSpec<Aggregate> {
+    CheckpointSpec {
+        name: "clock",
+        to_state: Box::new(|aggregate: &Aggregate| {
+            Ok(serde_json::json!({
+                "hour": aggregate.clock_hour,
+                "turn": aggregate.clock_turn,
+                "day": aggregate.clock_day,
+            }))
+        }),
+        from_state: Box::new(|aggregate: &mut Aggregate, value: serde_json::Value| {
+            let Some(obj) = value.as_object() else {
+                return Err(kernel_store::Error::Fs(kernel_schema::fsio::Error::Io {
+                    path: PathBuf::new(),
+                    source: std::io::Error::other("clock 分区不是对象"),
+                }));
+            };
+            aggregate.clock_hour = obj.get("hour").and_then(serde_json::Value::as_f64);
+            aggregate.clock_turn = obj
+                .get("turn")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            aggregate.clock_day = obj
+                .get("day")
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+                .unwrap_or(0);
+            Ok(())
+        }),
     }
 }
 
@@ -828,17 +934,27 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
             out.insert("numbers".to_string(), serde_json::Value::Object(numbers));
             out.insert("flags".to_string(), serde_json::Value::Object(flags));
             out.insert("seed".to_string(), serde_json::Value::from(aggregate.seed));
+            out.insert(
+                "place_count".to_string(),
+                serde_json::Value::from(u64::try_from(aggregate.place_count.max(1)).unwrap_or(1)),
+            );
             Ok(serde_json::Value::Object(out))
         }),
         from_state: Box::new(|aggregate: &mut Aggregate, mut value: serde_json::Value| {
-            // `seed` 键是分区的附带面（不是 Snapshot 的三表形）——先剥离再解析，
-            // `deny_unknown_fields` 的 Snapshot 契约不受触碰。缺键即 0（本轮之前的
-            // 旧档：确定性缺席，不编造）。
+            // `seed` 与 `place_count` 是分区的附带面（不是 Snapshot 的三表形）——先剥离再解析，
+            // `deny_unknown_fields` 的 Snapshot 契约不受触碰。缺键即 0/1（旧档兼容）。
             let seed = value
                 .as_object_mut()
                 .and_then(|object| object.remove("seed"))
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
+            let place_count = value
+                .as_object_mut()
+                .and_then(|object| object.remove("place_count"))
+                .and_then(|v| v.as_u64())
+                .and_then(|v| usize::try_from(v).ok())
+                .unwrap_or(1)
+                .max(1);
             let snapshot: Snapshot = serde_json::from_value(value).map_err(|err| {
                 kernel_store::Error::Fs(kernel_schema::fsio::Error::Io {
                     path: PathBuf::new(),
@@ -847,21 +963,29 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
             })?;
             aggregate.cfg = snapshot;
             aggregate.seed = seed;
+            aggregate.place_count = place_count;
             Ok(())
         }),
     }
 }
 
-/// 快照器目录名（**当前工作目录下的相对名**）：L1 路径闸要求相对路径。
+/// 快照器目录名（**当前工作目录下的单段相对名**）：L1 路径闸要求相对路径。
 ///
-/// 写侧（`Checkpointer::new`）与读侧（`engine::read_checkpoint`）必须取**同一个**目录
-/// ——否则写出的档读不回来（E24 写读不闭合）。
-pub(crate) fn snapshot_dir(run_dir: &Path) -> PathBuf {
+/// 附加 `run_dir` 全路径的确定性 64-bit FNV-1a 摘要，避免不同父目录但同名 basename 的
+/// `run_dir` 发生快照目录碰撞；写侧（`Checkpointer::new`）、读侧（`engine::read_checkpoint`）
+/// 与测试共用本单一定义点。
+#[must_use]
+pub fn snapshot_dir(run_dir: &Path) -> PathBuf {
     let name = run_dir
         .file_name()
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| "world".to_string());
-    PathBuf::from(format!("{name}_snapshot"))
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in run_dir.to_string_lossy().as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    PathBuf::from(format!("{name}_{hash:016x}_snapshot"))
 }
 
 /// `kernel_store` 错误面到本 crate 错误面的收口：IO 类落 `Io`，其余落 `Config`。
@@ -1038,7 +1162,12 @@ fn empty_snapshot() -> Snapshot {
 fn bind_ledger(sink: &mut Ledger, run_dir: &Path) -> Result<(), Error> {
     let dir = run_dir.join("audit");
     fs::create_dir_all(&dir).map_err(|_| Error::Io)?;
-    let file = fs::File::create(dir.join("degrade.jsonl")).map_err(|_| Error::Io)?;
+    // 追加模式打开：确保 `resume` 续跑不会覆盖截断既有 `degrade.jsonl` 审计历史。
+    let file = fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(dir.join("degrade.jsonl"))
+        .map_err(|_| Error::Io)?;
     sink.set_mirror(Box::new(file));
     Ok(())
 }

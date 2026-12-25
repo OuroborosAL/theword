@@ -32,8 +32,6 @@ pub struct Request {
     pub schema_json: Option<String>,
     /// 采样温度。
     pub temperature: f64,
-    /// 本次请求的生成上限（token）。
-    pub max_new: u32,
     /// 本次请求的超时；`None` 表示由调用点自定。
     pub timeout: Option<Duration>,
 }

@@ -32,7 +32,6 @@ kernel_schema = { workspace = true }
 llm_client = { workspace = true }
 narrative_primitives = { workspace = true }
 narrative_core = { workspace = true }
-narrative_agent = { workspace = true }
 serde = { workspace = true }
 # `raw_value` 特性：`kernel_schema::chat_json::Reply` 的 `obj` 字段是
 # `Option<Box<RawValue>>`，本 crate 的成文路径（`narrator::chapter`）读它的投影、测试里的

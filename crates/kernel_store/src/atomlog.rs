@@ -535,6 +535,12 @@ impl Log {
         Ok(())
     }
 
+    /// 只读边表（文件序；供 `export_material_pack` 等只读导出消费）。
+    #[must_use]
+    pub fn edges(&self) -> &[Edge] {
+        &self.edges
+    }
+
     /// 零拷贝行迭代：坏行即 `Err`，`byte_offset` 指回原位置（§11.4.9）。
     ///
     /// 严格口 fail-closed：首个坏行即产出 `Err`，迭代随即结束。头行不是数据行（跳过）。
