@@ -207,6 +207,11 @@ impl Weather {
         self.level
     }
 
+    /// 当前五档天况文案（基于当前尘强派生）。
+    pub fn text(&self) -> String {
+        tier_text(tier_of(self.level, &self.tier_bounds))
+    }
+
     /// 当前回合号（`tick` 后可读）。
     pub fn round_no(&self) -> u64 {
         self.round_no

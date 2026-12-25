@@ -275,8 +275,12 @@ async fn step_turn(
     if let Some(dest) = proposal.target_location.as_deref() {
         match world.move_agent(&actor, dest) {
             Ok(steps) if steps > 0 => {
-                // 跨格移动按步数推进权威逻辑钟（每步 0.25h，上限 6h），避免零成本瞬移。
-                let travel_h = (f64::from(u32::try_from(steps).unwrap_or(u32::MAX)) * 0.25).min(6.0);
+                // 跨格移动按步数及当前天气强度推进权威逻辑钟（上限 6h），避免零成本瞬移。
+                let weather_mult = 1.0 + world.weather_level().clamp(0.0, 1.0) * 0.75;
+                let travel_h = (f64::from(u32::try_from(steps).unwrap_or(u32::MAX))
+                    * 0.25
+                    * weather_mult)
+                    .min(6.0);
                 if world.advance(Some(travel_h)).is_err() {
                     world.record_degrade(
                         kernel::schema::port::Kind::StoreCorruptRow,

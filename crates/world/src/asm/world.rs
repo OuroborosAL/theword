@@ -69,6 +69,10 @@ pub struct Perception {
     pub memories: Vec<String>,
     /// 世界观约束规则（来自 `af_world`）。
     pub world_rules: Vec<String>,
+    /// 当前天况强度（0.0–1.0+，来自 `weather`）。
+    pub weather_level: f64,
+    /// 当前五档天况文案（如 `无风` / `扬沙` / `沙尘暴`）。
+    pub weather_text: String,
     /// 当前回合号。
     pub turn: i64,
     /// 当前日内小时（未知时 `None`）。
@@ -671,7 +675,210 @@ impl World {
             .unwrap_or(0.0)
     }
 
-    /// 根据本回合判定结果更新行动者声誉与对在场/目击者的双向关系信任度（钳制至 `[-1.0, 1.0]`）。
+    /// 当前天况强度（供主干与规划器感知恶劣天气阻力）。
+    #[must_use]
+    pub fn weather_level(&self) -> f64 {
+        self.weather.level()
+    }
+
+    /// 当前五档天况文案。
+    #[must_use]
+    pub fn weather_text(&self) -> String {
+        self.weather.text()
+    }
+
+    /// 角色阵营（状态仓 `agent/<名>/faction`；缺键或空串即 `None`）。
+    pub fn agent_faction(&mut self, name: &str) -> Option<String> {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{name}/faction"))
+            .and_then(|entry| entry.value.as_str().map(str::to_string))
+            .filter(|f| !f.trim().is_empty())
+    }
+
+    /// 设置角色阵营（写穿状态仓 `agent/<名>/faction`）。
+    pub fn set_agent_faction(&mut self, name: &str, faction: &str) {
+        let trimmed = faction.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        if self
+            .store
+            .write_entry(
+                &format!("agent/{name}/faction"),
+                &serde_json::Value::from(trimmed),
+                "engine",
+            )
+            .is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                &format!("faction write failed ({name})"),
+            );
+        }
+    }
+
+    /// 记录一条债务（写穿状态仓 `agent/<债务人>/debts`，供素材包与规划器读取）。
+    pub fn record_debt(&mut self, debtor: &str, creditor: &str, good: &str, qty: i64) {
+        if qty <= 0 || debtor.trim().is_empty() || creditor.trim().is_empty() {
+            return;
+        }
+        let mut debts = self.agent_debts(debtor);
+        debts.push(serde_json::json!({
+            "creditor": creditor,
+            "good": good,
+            "qty": qty,
+            "turn": self.clock.turn(),
+        }));
+        if self
+            .store
+            .write_entry(
+                &format!("agent/{debtor}/debts"),
+                &serde_json::Value::Array(debts),
+                "engine",
+            )
+            .is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                &format!("debt write failed ({debtor} -> {creditor})"),
+            );
+        }
+    }
+
+    /// 读取角色当前债务列表（`agent/<名>/debts`）。
+    pub fn agent_debts(&mut self, name: &str) -> Vec<serde_json::Value> {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{name}/debts"))
+            .and_then(|entry| entry.value.as_array().cloned())
+            .unwrap_or_default()
+    }
+
+    /// 谣言 / 耳闻 2 跳信息传播：发言者把亲眼目击过的最近 `seen_eids`（最多 `limit` 条）
+    /// 转述给同场听众（写入 `agent/<听众>/heard_eids` 上限 64 与 `agent/<听众>/whispers` 上限 32）。
+    /// 返回新增传播总条数（严守信息来源边界：只传播发言者自己真正见过或听过的 eid）。
+    pub fn propagate_rumor(&mut self, speaker: &str, listeners: &[String], limit: usize) -> usize {
+        if limit == 0 || listeners.is_empty() {
+            return 0;
+        }
+        let speaker_seen = self.read_eid_list(&format!("agent/{speaker}/seen_eids"));
+        let speaker_heard = self.read_eid_list(&format!("agent/{speaker}/heard_eids"));
+        let mut share_ids: Vec<i64> = speaker_seen.into_iter().rev().take(limit).collect();
+        if share_ids.len() < limit {
+            for eid in speaker_heard.into_iter().rev() {
+                if !share_ids.contains(&eid) {
+                    share_ids.push(eid);
+                }
+                if share_ids.len() >= limit {
+                    break;
+                }
+            }
+        }
+        if share_ids.is_empty() {
+            return 0;
+        }
+        let wanted: std::collections::BTreeSet<i64> = share_ids.iter().copied().collect();
+        let (events, _report) = self.store.events_mut().scan_lenient();
+        let mut text_by_eid: std::collections::BTreeMap<i64, String> =
+            std::collections::BTreeMap::new();
+        for ev in events {
+            if wanted.contains(&ev.eid) {
+                text_by_eid.insert(ev.eid, ev.text);
+            }
+        }
+        let mut propagated = 0usize;
+        for listener in listeners {
+            if listener == speaker || !self.agent_alive(listener) {
+                continue;
+            }
+            let heard_key = format!("agent/{listener}/heard_eids");
+            let mut heard = self.read_eid_list(&heard_key);
+            let seen = self.read_eid_list(&format!("agent/{listener}/seen_eids"));
+            let whispers_key = format!("agent/{listener}/whispers");
+            let mut whispers: Vec<String> = self
+                .store
+                .state_mut()
+                .read(&whispers_key)
+                .and_then(|entry| entry.value.as_array().cloned())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|v| v.as_str().map(str::to_string))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut changed = false;
+            for eid in &share_ids {
+                if seen.contains(eid) || heard.contains(eid) {
+                    continue;
+                }
+                heard.push(*eid);
+                if heard.len() > 64 {
+                    let drop_n = heard.len().saturating_sub(64);
+                    heard.drain(0..drop_n);
+                }
+                if let Some(ev_text) = text_by_eid.get(eid) {
+                    whispers.push(format!("{speaker} 转述：{ev_text}"));
+                    if whispers.len() > 32 {
+                        let drop_n = whispers.len().saturating_sub(32);
+                        whispers.drain(0..drop_n);
+                    }
+                }
+                changed = true;
+                propagated = propagated.saturating_add(1);
+            }
+            if changed {
+                let encoded_ids: Vec<serde_json::Value> =
+                    heard.into_iter().map(serde_json::Value::from).collect();
+                if self
+                    .store
+                    .write_entry(&heard_key, &serde_json::Value::Array(encoded_ids), "engine")
+                    .is_err()
+                {
+                    self.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        &format!("heard_eids write failed ({listener})"),
+                    );
+                }
+                let encoded_w: Vec<serde_json::Value> = whispers
+                    .into_iter()
+                    .map(serde_json::Value::from)
+                    .collect();
+                if self
+                    .store
+                    .write_entry(
+                        &whispers_key,
+                        &serde_json::Value::Array(encoded_w),
+                        "engine",
+                    )
+                    .is_err()
+                {
+                    self.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        &format!("whispers write failed ({listener})"),
+                    );
+                }
+            }
+        }
+        propagated
+    }
+
+    fn read_eid_list(&mut self, key: &str) -> Vec<i64> {
+        self.store
+            .state_mut()
+            .read(key)
+            .and_then(|entry| entry.value.as_array().cloned())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(serde_json::Value::as_i64)
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// 根据本回合判定结果更新行动者声誉与对在场/目击者的信任度（含同/异阵营修正，钳制至 `[-1.0, 1.0]`）。
     pub(crate) fn update_reputation_and_social(
         &mut self,
         actor: &str,
@@ -698,21 +905,29 @@ impl World {
         {
             // 单次声誉落盘失败不阻断回合提交。
         }
-        let trust_delta = if superego_violation {
+        let base_trust_delta = if superego_violation {
             -0.20
         } else if verdict_ok {
             0.05
         } else {
             0.0
         };
-        if trust_delta == 0.0 {
-            return;
-        }
+        let actor_faction = self.agent_faction(actor);
         for other in targets {
             if other == actor {
                 continue;
             }
-            let next_trust = (self.agent_trust(actor, other) + trust_delta).clamp(-1.0, 1.0);
+            let other_faction = self.agent_faction(other);
+            let faction_bonus = match (actor_faction.as_deref(), other_faction.as_deref()) {
+                (Some(a), Some(b)) if a == b => 0.03,
+                (Some(_), Some(_)) => -0.02,
+                _ => 0.0,
+            };
+            let delta = base_trust_delta + faction_bonus;
+            if delta == 0.0 {
+                continue;
+            }
+            let next_trust = (self.agent_trust(actor, other) + delta).clamp(-1.0, 1.0);
             if self
                 .store
                 .write_entry(
@@ -795,34 +1010,38 @@ impl World {
         None
     }
 
-    /// 基于 `agent/<名>/seen_eids` 检索该角色亲眼目击过的历史事件摘要（严格信息不对称）。
+    /// 基于 `agent/<名>/seen_eids`（亲历）与 `agent/<名>/heard_eids`（耳闻）检索角色私有记忆摘要。
     pub fn recall_agent_memory(&mut self, name: &str, limit: usize) -> Vec<String> {
         if limit == 0 {
             return Vec::new();
         }
-        let seen_ids: Vec<i64> = self
-            .store
-            .state_mut()
-            .read(&format!("agent/{name}/seen_eids"))
-            .and_then(|entry| entry.value.as_array().cloned())
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(serde_json::Value::as_i64)
-                    .collect()
-            })
-            .unwrap_or_default();
-        if seen_ids.is_empty() {
+        let seen_ids = self.read_eid_list(&format!("agent/{name}/seen_eids"));
+        let heard_ids = self.read_eid_list(&format!("agent/{name}/heard_eids"));
+        if seen_ids.is_empty() && heard_ids.is_empty() {
             return Vec::new();
         }
-        let wanted: std::collections::BTreeSet<i64> =
+        let seen_set: std::collections::BTreeSet<i64> =
             seen_ids.into_iter().rev().take(limit).collect();
-        let (events, _report) = self.store.events_mut().scan_lenient();
-        events
+        let heard_set: std::collections::BTreeSet<i64> = heard_ids
             .into_iter()
-            .filter(|ev| wanted.contains(&ev.eid))
-            .map(|ev| ev.text)
-            .collect()
+            .rev()
+            .filter(|id| !seen_set.contains(id))
+            .take(limit)
+            .collect();
+        let (events, _report) = self.store.events_mut().scan_lenient();
+        let mut out = Vec::new();
+        for ev in events {
+            if seen_set.contains(&ev.eid) {
+                out.push(ev.text);
+            } else if heard_set.contains(&ev.eid) {
+                out.push(format!("[耳闻] {}", ev.text));
+            }
+        }
+        if out.len() > limit {
+            let drop_n = out.len().saturating_sub(limit);
+            out.drain(0..drop_n);
+        }
+        out
     }
 
     /// 读取持久化反应队列 `schedule/reactions`。
@@ -1116,6 +1335,8 @@ impl World {
             reputation,
             memories,
             world_rules,
+            weather_level: self.weather.level(),
+            weather_text: self.weather.text(),
             turn: self.clock.turn(),
             hour: self.clock.hour(),
         }

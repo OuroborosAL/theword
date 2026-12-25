@@ -830,6 +830,114 @@ async fn phase_c_planner_llm_fallback_move_and_trade_roundtrip() {
     let _ = fs::remove_dir_all(&dir);
 }
 
+#[tokio::test]
+async fn phase_p1_rumor_faction_debt_weather_and_resume_roundtrip() {
+    let dir = temp_dir("p1-rumor-faction-debt-resume");
+    fs::create_dir_all(&dir).expect("create p1 dir");
+    let mut places_yaml = String::from("- 茶馆\n");
+    for i in 1..=60 {
+        places_yaml.push_str(&format!("- 路{i}\n"));
+    }
+    places_yaml.push_str("- 城外\n");
+    fs::write(dir.join("places.yaml"), places_yaml).expect("write places");
+    fs::write(
+        dir.join("cards.yaml"),
+        "- name: 甲\n  location: 茶馆\n  faction: 青帮\n  assets:\n    money: 100\n    food: 10\n    material: 5\n  persona:\n    freud.id: 保守\n    freud.core_conflict: 生存\n    freud.defenses: []\n    jung.archetype: 守望者\n    jung.individuation_stage: 初期\n    consistency_rules: []\n- name: 乙\n  location: 茶馆\n  faction: 青帮\n  persona:\n    freud.id: 急躁\n    freud.core_conflict: 秩序\n    freud.defenses: []\n    jung.archetype: 探索者\n    jung.individuation_stage: 初期\n    consistency_rules: []\n- name: 丙\n  location: 城外\n  faction: 漕帮\n  persona:\n    freud.id: 谨慎\n    freud.core_conflict: 利益\n    freud.defenses: []\n    jung.archetype: 谋士\n    jung.individuation_stage: 初期\n    consistency_rules: []\n",
+    )
+    .expect("write cards");
+    fs::write(
+        dir.join("af_world.yaml"),
+        "world_class:\n  era: 民国十三年\nworld_rules:\n  - 夜间禁止私斗\n",
+    )
+    .expect("write af_world");
+
+    let fake = Fake {
+        asked: AtomicU64::new(0),
+    };
+    let mut world = build_world(&args(dir.clone(), 77), &fake).expect("build world");
+    assert_eq!(world.agent_faction("甲").as_deref(), Some("青帮"));
+    assert_eq!(world.agent_faction("乙").as_deref(), Some("青帮"));
+    assert_eq!(world.agent_faction("丙").as_deref(), Some("漕帮"));
+
+    // 1. 回合 1：甲在茶馆行动，同格的乙目击并写入 seen_eids；丙在后巷未目击。
+    let p1 = world::asm::turn::Plan::new("甲", world::asm::turn::Kind::Act, "茶馆密谈", vec![], None);
+    let _s1 = world::asm::engine::run_round(&mut world, &p1, None, &fake)
+        .await
+        .expect("round 1");
+    assert!(!world.recall_agent_memory("乙", 5).is_empty());
+    assert!(world.recall_agent_memory("丙", 5).is_empty());
+
+    // 2. 乙移动到城外并向丙言说 → 触发 2 跳谣言传播，丙记忆出现 `[耳闻]`。
+    world.move_agent("乙", "城外").expect("乙 moves to 城外");
+    let p2 = world::asm::turn::Plan::new(
+        "乙",
+        world::asm::turn::Kind::Speech,
+        "小声提起方才茶馆之事",
+        vec!["丙".to_string()],
+        None,
+    );
+    let s2 = world::asm::engine::run_round(&mut world, &p2, None, &fake)
+        .await
+        .expect("round 2");
+    assert!(s2.settle_notes.contains("rumor="), "notes: {}", s2.settle_notes);
+    let c_mem = world.recall_agent_memory("丙", 5);
+    assert!(
+        c_mem.iter().any(|m| m.starts_with("[耳闻]") && m.contains("茶馆密谈")),
+        "丙应听到耳闻：{c_mem:?}"
+    );
+
+    // 3. 债务落账 + 感知含天气 + 真实 era 读取 + 守恒对账 + 检查点恢复余额。
+    world.record_debt("丙", "甲", "钱", 30);
+    assert_eq!(world.agent_debts("丙").len(), 1);
+    let snap = world.perceive_snapshot("丙", 5);
+    assert!(!snap.weather_text.is_empty());
+    assert_eq!(app::pipeline::read_world_era(&dir), "民国十三年");
+    world.check_conservation().expect("conservation holds");
+    world.save_checkpoint(s2.turn).expect("save ckpt");
+    drop(world);
+
+    // 4. 导出 material_pack 确认 whispers 与 debts 真实落包（不再恒空）。
+    let mut ledger = kernel::schema::port::Ledger::new();
+    let pack_path = app::wiring::export_material_pack(&dir, &mut ledger)
+        .expect("export pack")
+        .expect("pack path");
+    let pack_text = fs::read_to_string(&pack_path).expect("read pack");
+    let pack: serde_json::Value = serde_json::from_str(&pack_text).expect("parse pack");
+    let agents = pack.get("agents").and_then(serde_json::Value::as_array).expect("agents");
+    let c_row = agents
+        .iter()
+        .find(|row| row.get("name").and_then(serde_json::Value::as_str) == Some("丙"))
+        .expect("丙 row");
+    assert!(
+        !c_row
+            .get("whispers")
+            .and_then(serde_json::Value::as_array)
+            .expect("whispers")
+            .is_empty()
+    );
+    assert!(
+        !c_row
+            .get("debts")
+            .and_then(serde_json::Value::as_array)
+            .expect("debts")
+            .is_empty()
+    );
+
+    // 5. 续跑恢复后，甲仍保留开局资产余额，可成功发起合法转账交易。
+    let mut resumed = world::asm::engine::resume(&dir, &fake)
+        .await
+        .expect("resume");
+    assert_eq!(resumed.turn(), s2.turn);
+    resumed
+        .apply_trade("transfer", "甲", "乙", "钱", 20)
+        .expect("resumed economy balance replayed");
+    resumed.check_conservation().expect("conservation after resume");
+
+    drop(resumed);
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// 本 crate 的 manifest 目录（`rewrite/crates/app`）。
 fn manifest() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))

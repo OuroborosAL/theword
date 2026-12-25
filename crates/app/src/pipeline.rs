@@ -237,6 +237,29 @@ pub fn plan_for_turn(
     ))
 }
 
+/// 读取 `af_world.{yaml,json}` 中的时代标签 `world_class.era`（不存在或形状不符时返回空串）。
+#[must_use]
+pub fn read_world_era(run_dir: &Path) -> String {
+    for name in ["af_world.yaml", "af_world.json"] {
+        let Ok(raw) = std::fs::read_to_string(run_dir.join(name)) else {
+            continue;
+        };
+        let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&raw) else {
+            continue;
+        };
+        if let Some(era) = val
+            .get("world_class")
+            .and_then(|wc| wc.get("era"))
+            .and_then(serde_yaml::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            return era.to_string();
+        }
+    }
+    String::new()
+}
+
 /// `chain` 与 `resume` 共用的收尾导出：
 /// `material_pack.json` → `world_baseline.json` → `agent_eval.json`（确保两入口产物始终一致）。
 ///
@@ -262,7 +285,8 @@ pub fn finalize_worldsim_artifacts(
         },
     )
     .map_err(|err| format!("load exported material_pack: {err}"))?;
-    let baseline = derive_world_baseline(asker, "", ledger);
+    let era = read_world_era(run_dir);
+    let baseline = derive_world_baseline(asker, &era, ledger);
     save_world_baseline(run_dir, &baseline, ledger)?;
     let mut intent_book = mind::sim::intents::Book::default();
     let evals = project_agent_eval(&view, &mut intent_book);

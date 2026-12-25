@@ -68,6 +68,8 @@ pub async fn propose_action(
         "reputation": perception.reputation,
         "memories": perception.memories,
         "world_rules": perception.world_rules,
+        "weather_level": perception.weather_level,
+        "weather_text": perception.weather_text,
         "goals": goals,
         "turn": perception.turn,
         "hour": perception.hour,

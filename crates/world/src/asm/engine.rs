@@ -551,12 +551,27 @@ impl<'a> Engine<'a> {
         let superego_violation = verdict
             .as_ref()
             .is_some_and(|v| v.superego_violation);
+        if matches!(plan.kind(), crate::asm::turn::Kind::Speech) && !social_targets.is_empty() {
+            let rumor_n = world.propagate_rumor(plan.who(), &social_targets, 3);
+            if rumor_n > 0 {
+                let _ = write!(settle_notes, " rumor={rumor_n}");
+            }
+        }
         world.update_reputation_and_social(
             plan.who(),
             &social_targets,
             verdict.is_some(),
             superego_violation,
         );
+        // 仅在极端风暴（强沙尘暴，tier >= 5）放大生理衰减并记入 settle_notes，常规天况保持 1.0× 基线。
+        let weather_decay_mult = if sky.tier >= 5 {
+            let mult = 1.0 + sky.level.clamp(0.0, 1.0) * 0.25;
+            let _ = write!(settle_notes, " storm_decay={mult:.2}");
+            mult
+        } else {
+            1.0
+        };
+        let effective_decay_hours = hours_advanced * weather_decay_mult;
         // needs 衰减（`04-世界推演.md:251`）：**全体在册存活角色**（物理口径：时间对
         // 所有人流逝；规格单 `&mut Agent` 是逐次输入型，衰减范围按注册表迭代——2026-12-15
         // 裁定）。死者不衰减（`alive` 显式 false）。注册表缺键（旧档）⇒ 退化到只衰减行动者
@@ -581,7 +596,7 @@ impl<'a> Engine<'a> {
                         let _ = write!(settle_notes, " {name}:needs-skip:unbuilt");
                         continue;
                     }
-                    match world.tick_acting_needs(hours_advanced, &agents_cfg) {
+                    match world.tick_acting_needs(effective_decay_hours, &agents_cfg) {
                         Ok(notes) => {
                             for note in notes {
                                 let _ = write!(settle_notes, " {name}:{note}");

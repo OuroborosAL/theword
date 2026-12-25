@@ -338,7 +338,7 @@ pub fn build_world_with_registry<'a>(
     registry.register(args.seed, SITE)?;
 
     let places = load_places(&args.run_dir)?;
-    let (cards, opening_assets) = load_cards_with_assets(&args.run_dir)?;
+    let (cards, opening_assets, opening_factions) = load_cards_with_extras(&args.run_dir)?;
     let light = load_light(&args.run_dir)?;
     let af_world_path = args.run_dir.join(AF_WORLD_FILE);
 
@@ -357,6 +357,9 @@ pub fn build_world_with_registry<'a>(
         world
             .credit_opening_assets(&name, assets.money, assets.food, assets.material)
             .map_err(Error::Assemble)?;
+    }
+    for (name, faction) in opening_factions {
+        world.set_agent_faction(&name, &faction);
     }
     Ok(world)
 }
@@ -380,23 +383,31 @@ fn load_places(dir: &Path) -> Result<Vec<String>, Error> {
 
 /// 角色卡表：缺档 ⇒ 空表（交给装配入口以 `NoCards` 拒收）。
 fn load_cards(dir: &Path) -> Result<Vec<Card>, Error> {
-    Ok(load_cards_with_assets(dir)?.0)
+    Ok(load_cards_with_extras(dir)?.0)
 }
 
-/// 读取角色卡表及可选开局资产（`cards.yaml` 的 `assets: { money, food, material }`）。
-fn load_cards_with_assets(dir: &Path) -> Result<(Vec<Card>, Vec<(String, OpeningAssets)>), Error> {
+/// 读取角色卡表及可选开局资产与阵营（`cards.yaml` 的 `assets` / `faction`）。
+fn load_cards_with_extras(
+    dir: &Path,
+) -> Result<(Vec<Card>, Vec<(String, OpeningAssets)>, Vec<(String, String)>), Error> {
     let Some(raw) = read_optional(dir, CARDS_FILE)? else {
-        return Ok((Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new()));
     };
     let actors: Vec<Actor> = serde_yaml::from_str(&raw)
         .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))?;
     let mut cards = Vec::with_capacity(actors.len());
     let mut opening = Vec::new();
+    let mut factions = Vec::new();
     for actor in actors {
         if let Some(assets) = actor.assets
             && (assets.money > 0 || assets.food > 0 || assets.material > 0)
         {
             opening.push((actor.name.clone(), assets));
+        }
+        if let Some(faction) = actor.faction
+            && !faction.trim().is_empty()
+        {
+            factions.push((actor.name.clone(), faction));
         }
         cards.push(Card {
             name: actor.name,
@@ -404,7 +415,7 @@ fn load_cards_with_assets(dir: &Path) -> Result<(Vec<Card>, Vec<(String, Opening
             location: actor.location,
         });
     }
-    Ok((cards, opening))
+    Ok((cards, opening, factions))
 }
 
 /// 书载光线观察行表：缺档 ⇒ `None`（= 零行）；在档则整表交出，逐行校验由装配入口做。
@@ -448,6 +459,9 @@ struct Actor {
     /// 开局资产（可选）：`{ money, food, material }`，建档后经 `economy::Deps::transact("import", ...)` 入账。
     #[serde(default)]
     assets: Option<OpeningAssets>,
+    /// 所属阵营（可选）：用于社交信任度同阵营加成/异阵营摩擦。
+    #[serde(default)]
+    faction: Option<String>,
 }
 
 /// 角色卡可选开局资产配置。
@@ -748,6 +762,43 @@ fn build_agent_rows(
                 || !card.persona.freud_core_conflict.is_empty()
                 || !card.persona.jung_archetype.is_empty()
                 || !card.persona.consistency_rules.is_empty();
+            let read_strings = |s: &kernel::store::state::Store, key: &str| -> Vec<String> {
+                s.read(key)
+                    .and_then(|entry| entry.value.as_array().cloned())
+                    .map(|items| {
+                        items
+                            .into_iter()
+                            .filter_map(|v| {
+                                v.as_str()
+                                    .map(str::to_string)
+                                    .or_else(|| serde_json::to_string(&v).ok())
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default()
+            };
+            let debts: Vec<kernel::schema::material_pack::Debt> = state
+                .read(&format!("agent/{name}/debts"))
+                .and_then(|entry| entry.value.as_array().cloned())
+                .map(|items| {
+                    items
+                        .into_iter()
+                        .filter_map(|v| {
+                            let creditor = v.get("creditor").and_then(serde_json::Value::as_str)?;
+                            let qty = v.get("qty").and_then(serde_json::Value::as_f64)?;
+                            let good = v
+                                .get("good")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or("钱");
+                            Some(kernel::schema::material_pack::Debt {
+                                who: creditor.to_string(),
+                                amount: qty,
+                                reason: good.to_string(),
+                            })
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
             PackRow {
                 name: name.clone(),
                 alive,
@@ -756,13 +807,13 @@ fn build_agent_rows(
                 anxiety,
                 aggression,
                 persona: has_persona.then(|| card.persona.clone()),
-                goals: Vec::new(),
+                goals: read_strings(state, &format!("agent/{name}/goals")),
                 psyche: serde_json::Value::Object(serde_json::Map::new()),
-                orders: Vec::new(),
+                orders: read_strings(state, &format!("agent/{name}/orders")),
                 reflections: Vec::new(),
                 trajectory: Vec::new(),
-                debts: Vec::new(),
-                whispers: Vec::new(),
+                debts,
+                whispers: read_strings(state, &format!("agent/{name}/whispers")),
                 state_authority: Authority::Simulation,
                 psyche_authority: if has_persona {
                     Authority::Simulation
