@@ -170,7 +170,7 @@ async fn main() -> ExitCode {
             if let Err(err) = asker.attach_judge_cache(&run_dir.join("judge_cache.jsonl")) {
                 eprintln!("app: wiring: 判定缓存打开失败（继续无缓存）：{err}");
             }
-            resume(run_dir, &asker, &gate, &mut ledger).await
+            resume(run_dir, &cfg.model_name, &asker, &gate, &mut ledger).await
         }
         // 上面已早退；保留本臂使 `Command` 新增变体时仍在编译期报错。
         Command::CheckRunDir { .. } => finish(Exit::Ok),
@@ -243,6 +243,88 @@ fn unused_lease() -> app::roundlock::Lock {
     }
 }
 
+/// `chain` 与 `resume` 共用的单回合闭环：
+/// 调度（Reaction → Queue → 轮转）→ 感知快照 → 自主规划 → 移动与耗时推进 → 回合引擎 → 交易执行 → 断点落盘。
+async fn step_turn(
+    world: &mut world::World,
+    run_dir: &Path,
+    turn_idx: usize,
+    prior_evals: &[app::pipeline::AgentEval],
+    model_name: &str,
+    asker: &Asker,
+) -> Result<world::Summary, ExitCode> {
+    let scheduled = world.next_scheduled_turn();
+    let (actor, turn_class, cause_eid) = match scheduled {
+        Some((actor, class, cause_eid)) => (actor, Some(class), cause_eid),
+        None => {
+            let Some(fallback_plan) = app::pipeline::plan_for_turn(run_dir, turn_idx, prior_evals)
+            else {
+                return Err(finish(Exit::Failure));
+            };
+            (fallback_plan.who().to_string(), None, None)
+        }
+    };
+    let goals: Vec<String> = prior_evals
+        .iter()
+        .find(|e| e.agent == actor)
+        .map(|e| e.spawned_goals.clone())
+        .unwrap_or_default();
+    let perception = world.perceive_snapshot(&actor, 5);
+    let (proposal, source) =
+        app::planner::propose_action(&perception, &goals, asker, model_name).await;
+    if let Some(dest) = proposal.target_location.as_deref() {
+        match world.move_agent(&actor, dest) {
+            Ok(steps) if steps > 0 => {
+                // 跨格移动按步数推进权威逻辑钟（每步 0.25h，上限 6h），避免零成本瞬移。
+                let travel_h = (f64::from(u32::try_from(steps).unwrap_or(u32::MAX)) * 0.25).min(6.0);
+                if world.advance(Some(travel_h)).is_err() {
+                    world.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        "planner: move clock advance failed",
+                    );
+                }
+            }
+            Ok(_) => {}
+            Err(_) => {
+                world.record_degrade(
+                    kernel::schema::port::Kind::StoreCorruptRow,
+                    &format!("planner: move rejected ({actor} -> {dest})"),
+                );
+            }
+        }
+    }
+    let plan = app::planner::to_plan(&actor, &proposal, cause_eid);
+    tracing::debug!(?source, actor, "planned turn");
+    match world::asm::engine::run_round(world, &plan, turn_class, asker).await {
+        Ok(summary) => {
+            if let Some(trade) = proposal.trade.as_ref()
+                && summary.judge_state == world::mech::judge::Voted::Ok
+                && world
+                    .apply_trade(&trade.mode, &actor, &trade.dst, &trade.good, trade.qty)
+                    .is_err()
+            {
+                world.record_degrade(
+                    kernel::schema::port::Kind::StoreCorruptRow,
+                    &format!("planner: trade rejected ({actor} -> {})", trade.dst),
+                );
+            }
+            if let Err(err) = world.save_checkpoint(summary.turn) {
+                eprintln!("app: wiring: 第 {} 回合后写断点档失败（中止）：{err}", summary.turn);
+                return Err(finish(Exit::Failure));
+            }
+            Ok(summary)
+        }
+        Err(Refuse::State(fault)) => {
+            eprintln!("app: wiring: 第 {turn_idx} 回合被中止：{fault}");
+            Err(finish(exit_code(&fault)))
+        }
+        Err(err) => {
+            eprintln!("app: wiring: 第 {turn_idx} 回合失败：{err}");
+            Err(finish(Exit::Failure))
+        }
+    }
+}
+
 /// ⑥ `chain`：装配世界 → 轮转推进 `turns` 回合并每回合落断点档 → 导出 `material_pack.json` / `world_baseline.json` / `agent_eval.json`。
 ///
 /// 停机接线（第 ⑧ 步）是「`ctrl_c` ⇒ `Cancel::cancel()`」，这里把同一取消令牌交给监听任务。
@@ -279,64 +361,20 @@ async fn chain(
     let stop = spawn_stop(world.cancel_handle());
     for turn in 0..turns {
         let idx = usize::try_from(turn).unwrap_or(0);
-        let scheduled = world.next_scheduled_turn();
-        let (actor, turn_class, cause_eid) = match scheduled {
-            Some((actor, class, cause_eid)) => (actor, Some(class), cause_eid),
-            None => {
-                let Some(fallback_plan) =
-                    app::pipeline::plan_for_turn(run_dir, idx, &prior_evals)
-                else {
-                    stop.abort();
-                    return finish(Exit::Failure);
-                };
-                (fallback_plan.who().to_string(), None, None)
-            }
-        };
-        let goals: Vec<String> = prior_evals
-            .iter()
-            .find(|e| e.agent == actor)
-            .map(|e| e.spawned_goals.clone())
-            .unwrap_or_default();
-        let perception = world.perceive_snapshot(&actor, 5);
-        let (proposal, source) =
-            app::planner::propose_action(&perception, &goals, asker, &cfg.model_name).await;
-        if let Some(dest) = proposal.target_location.as_deref()
-            && world.move_agent(&actor, dest).is_err()
+        if let Err(code) =
+            step_turn(&mut world, run_dir, idx, &prior_evals, &cfg.model_name, asker).await
         {
-            eprintln!("app: planner: 移动跳过（{actor} -> {dest}）");
-        }
-        let plan = app::planner::to_plan(&actor, &proposal, cause_eid);
-        tracing::debug!(?source, actor, "planned turn");
-        match world::asm::engine::run_round(&mut world, &plan, turn_class, asker).await {
-            Ok(summary) => {
-                if let Some(trade) = proposal.trade.as_ref()
-                    && summary.judge_state == world::mech::judge::Voted::Ok
-                    && world
-                        .apply_trade(&trade.mode, &actor, &trade.dst, &trade.good, trade.qty)
-                        .is_err()
-                {
-                    eprintln!("app: planner: 交易提案被拒（{actor} -> {}）", trade.dst);
-                }
-                // 使用引擎真实提交回合号写断点档，保证 `resume` 读面与提交点精确一致。
-                if let Err(err) = world.save_checkpoint(summary.turn) {
-                    eprintln!("app: wiring: 第 {} 回合后写断点档失败（中止）：{err}", summary.turn);
-                    stop.abort();
-                    return finish(Exit::Failure);
-                }
-            }
-            Err(Refuse::State(fault)) => {
-                eprintln!("app: wiring: 第 {turn} 回合被中止：{fault}");
-                stop.abort();
-                return finish(exit_code(&fault));
-            }
-            Err(err) => {
-                eprintln!("app: wiring: 第 {turn} 回合失败：{err}");
-                stop.abort();
-                return finish(Exit::Failure);
-            }
+            stop.abort();
+            return code;
         }
     }
     stop.abort();
+    if world.check_conservation().is_err() {
+        world.record_degrade(
+            kernel::schema::port::Kind::StoreCorruptRow,
+            "audit: conservation mismatch at chain end",
+        );
+    }
     // 释放世界句柄后再打开流件导出素材包与评估快照，确保单写者边界清晰。
     drop(world);
     match app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger) {
@@ -356,12 +394,13 @@ async fn chain(
     finish(Exit::Ok)
 }
 
-/// ⑦ `resume`：从既有 `run_dir` 的 checkpoint 恢复出世界并推进一回合，随后落新断点档并刷新导出物。
+/// ⑦ `resume`：从既有 `run_dir` 的 checkpoint 恢复出世界并走统一 `step_turn` 闭环推进一回合。
 ///
 /// 无 checkpoint ⇒ `world::asm::engine::resume` 的 `Rewind::MissingCheckpoint`，退出码非 0，
 /// **不静默新建世界**。
 async fn resume(
     run_dir: &Path,
+    model_name: &str,
     asker: &Asker,
     gate: &app::wiring::Gate,
     ledger: &mut Ledger,
@@ -378,33 +417,19 @@ async fn resume(
     };
     let turn_idx = usize::try_from(world.turn()).unwrap_or(0);
     let prior_evals = app::pipeline::load_agent_eval(run_dir);
-    let Some(plan) = app::pipeline::plan_for_turn(run_dir, turn_idx, &prior_evals) else {
-        eprintln!(
-            "app: wiring: 续跑缺回合计划输入（{}cards.yaml 的角色卡）",
-            run_dir.display()
-        );
-        return finish(Exit::Failure);
-    };
     let stop = spawn_stop(world.cancel_handle());
-    let summary = match world::asm::engine::run_round(&mut world, &plan, None, asker).await {
-        Ok(summary) => summary,
-        Err(Refuse::State(fault)) => {
-            stop.abort();
-            return finish(exit_code(&fault));
-        }
-        Err(err) => {
-            eprintln!("app: wiring: 续跑回合失败：{err}");
-            stop.abort();
-            return finish(Exit::Failure);
-        }
-    };
+    if let Err(code) =
+        step_turn(&mut world, run_dir, turn_idx, &prior_evals, model_name, asker).await
+    {
+        stop.abort();
+        return code;
+    }
     stop.abort();
-    if let Err(err) = world.save_checkpoint(summary.turn) {
-        eprintln!(
-            "app: wiring: 续跑第 {} 回合后写断点档失败：{err}",
-            summary.turn
+    if world.check_conservation().is_err() {
+        world.record_degrade(
+            kernel::schema::port::Kind::StoreCorruptRow,
+            "audit: conservation mismatch at resume end",
         );
-        return finish(Exit::Failure);
     }
     drop(world);
     if let Err(err) =

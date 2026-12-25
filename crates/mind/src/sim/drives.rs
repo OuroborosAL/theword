@@ -29,7 +29,24 @@ use kernel::schema::tuning::{NARRATIVE_SIM_DRIVES_MAG_SCALE, RELIEF};
 use serde::{Deserialize, Serialize};
 
 use crate::sim::agent_state::{Key, States};
-use crate::sim::director::{Kind, Verdict};
+
+/// 判定结果的叙事侧只读投影（自原 `director.rs` 迁入，避免为两个类型保留整文件）。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// 判「败」。
+    Defeat,
+    /// 维持（未判败）。
+    Hold,
+}
+
+/// 判定结果的叙事侧只读投影（字段面见 [`Kind`] 的说明）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verdict {
+    /// 判定结论。
+    pub kind: Kind,
+    /// 是否越过超我约束。
+    pub superego_violation: bool,
+}
 
 // 情绪闭集（八变体；变体名用中文词面是既有契约，落盘串与词面同源）。
 //

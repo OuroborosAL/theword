@@ -362,6 +362,15 @@ impl World {
             .and_then(|object| object.remove("seed"))
             .and_then(|v| v.as_i64())
             .unwrap_or(0);
+        let rng_state: Option<kernel::engine::rng_book::State> = stripped
+            .as_object_mut()
+            .and_then(|object| object.remove("rng_state"))
+            .and_then(|v| serde_json::from_value(v).ok());
+        let light_obs: Vec<Row> = stripped
+            .as_object_mut()
+            .and_then(|object| object.remove("light_obs"))
+            .and_then(|v| serde_json::from_value(v).ok())
+            .unwrap_or_default();
         let place_count = stripped
             .as_object_mut()
             .and_then(|object| object.remove("place_count"))
@@ -387,12 +396,31 @@ impl World {
             weather_phase0(seed),
         )
         .map_err(|_| Error::Config)?;
-        // 恢复面补齐（2026-12-26 架构审计）：种子随机账、调度预算表、经济参数与在册名册
-        // 按档/状态仓真实重建，避免续跑静默退回零值或兜底表。
+        // 恢复面补齐（2026-12-26 架构审计）：种子随机账（优先恢复游标）、书载光线、
+        // 调度预算表、经济参数 + 历史流水余额回放、以及在册名册。
         self.rng = Book::new(seed);
+        if let Some(state) = rng_state.as_ref()
+            && self.rng.set_state(state).is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                "resume: rng_state rejected, fell back to seed",
+            );
+        }
+        self.light_obs = light_obs;
         self.schedule = schedule_of(&snapshot);
         if let Ok(economy_params) = snapshot.economy() {
-            self.economy = Economy::new(economy_params);
+            let mut economy = Economy::new(economy_params);
+            let (events, _report) = self.store.events_mut().scan_lenient();
+            let ledger_texts: Vec<String> = events
+                .into_iter()
+                .filter(|ev| ev.kind == kernel::schema::consts::Axis::Ledger.as_str())
+                .map(|ev| ev.text)
+                .collect();
+            if !ledger_texts.is_empty() {
+                economy.replay_from_ledger_texts(&ledger_texts);
+            }
+            self.economy = economy;
         }
         let registry = self.agent_registry();
         if let Ok(roster) = Roster::new(registry.clone()) {
@@ -1120,6 +1148,24 @@ impl World {
         Ok(())
     }
 
+    /// 经济守恒对账（委托 `world::mech::audit::Audit::check_conservation` 唯一口径）。
+    pub fn check_conservation(&self) -> Result<(), Error> {
+        let hi_round = u64::try_from(self.clock.turn().max(0)).unwrap_or(0);
+        crate::mech::audit::Audit::new(&self.run_dir)
+            .check_conservation(0, hi_round)
+            .map_err(|_| Error::Config)
+    }
+
+    /// 将主干运行期可恢复拒绝/异常显式记入本世界降级账本（避免仅 `eprintln!` 留盲区）。
+    pub fn record_degrade(&mut self, kind: kernel::schema::port::Kind, note: &str) {
+        let ctx = kernel::schema::port::Ctx {
+            kind: kernel::schema::consts::Model::JudgeAgency,
+            domain: kernel::schema::consts::Domain::Storygen,
+            run_dir: Some(&self.run_dir),
+        };
+        kernel::schema::port::Sink::degrade(&mut self.sink, kind, ctx, note);
+    }
+
     pub(crate) fn load_agent_cursor(&mut self, name: &str) {
         let mut cursor = Agent {
             name: name.to_string(),
@@ -1387,9 +1433,12 @@ pub struct Aggregate {
     clock_day: u32,
     /// 八段业务配置的装配期不可变快照（`cfg` 分区的载荷）。
     cfg: Snapshot,
-    /// 世界种子（`cfg` 分区的附带键）：恢复面重建天气相位偏移的输入——
-    /// `Book` 状态不进档（既有口径），种子是唯一跨档续存的随机源事实。
+    /// 世界种子（`cfg` 分区的附带键）：恢复面重建天气相位偏移的输入。
     seed: i64,
+    /// 随机总账完整游标状态（随 `cfg` 分区持久化，保证续跑随机序列不断裂）。
+    rng_state: Option<kernel::engine::rng_book::State>,
+    /// 书载光线观察行表（随 `cfg` 分区持久化，保证续跑不丢天光观察）。
+    light_obs: Vec<Row>,
     /// 地点表长度（`cfg` 分区的附带键）：恢复面据此重建 `Space` 网格宽。
     place_count: usize,
 }
@@ -1403,6 +1452,8 @@ impl Aggregate {
             clock_day: world.clock.day(),
             cfg: world.cfg.clone(),
             seed: world.rng.seed(),
+            rng_state: Some(world.rng.get_state()),
+            light_obs: world.light_obs.clone(),
             place_count: world.place_count.max(1),
         }
     }
@@ -1470,6 +1521,16 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
             out.insert("numbers".to_string(), serde_json::Value::Object(numbers));
             out.insert("flags".to_string(), serde_json::Value::Object(flags));
             out.insert("seed".to_string(), serde_json::Value::from(aggregate.seed));
+            if let Some(rng_state) = aggregate.rng_state.as_ref()
+                && let Ok(encoded) = serde_json::to_value(rng_state)
+            {
+                out.insert("rng_state".to_string(), encoded);
+            }
+            if !aggregate.light_obs.is_empty()
+                && let Ok(encoded) = serde_json::to_value(&aggregate.light_obs)
+            {
+                out.insert("light_obs".to_string(), encoded);
+            }
             out.insert(
                 "place_count".to_string(),
                 serde_json::Value::from(u64::try_from(aggregate.place_count.max(1)).unwrap_or(1)),
@@ -1484,6 +1545,15 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
                 .and_then(|object| object.remove("seed"))
                 .and_then(|v| v.as_i64())
                 .unwrap_or(0);
+            let rng_state: Option<kernel::engine::rng_book::State> = value
+                .as_object_mut()
+                .and_then(|object| object.remove("rng_state"))
+                .and_then(|v| serde_json::from_value(v).ok());
+            let light_obs: Vec<Row> = value
+                .as_object_mut()
+                .and_then(|object| object.remove("light_obs"))
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
             let place_count = value
                 .as_object_mut()
                 .and_then(|object| object.remove("place_count"))
@@ -1499,6 +1569,8 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
             })?;
             aggregate.cfg = snapshot;
             aggregate.seed = seed;
+            aggregate.rng_state = rng_state;
+            aggregate.light_obs = light_obs;
             aggregate.place_count = place_count;
             Ok(())
         }),

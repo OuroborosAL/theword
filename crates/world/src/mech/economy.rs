@@ -261,6 +261,62 @@ impl Economy {
         self.installed
     }
 
+    /// 从持久化的 `Axis::Ledger` 事件文本回放内存账户余额（供断点恢复重建 `money`/`holdings`/`bank`）。
+    ///
+    /// 只读历史已落盘且通过两闸验证的账行；坏行跳过并返回已成功回放的条数。
+    pub fn replay_from_ledger_texts(&mut self, texts: &[String]) -> usize {
+        self.money.clear();
+        self.holdings.clear();
+        self.bank.clear();
+        let mut applied = 0usize;
+        for text in texts {
+            let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+                continue;
+            };
+            let Some(obj) = value.as_object() else {
+                continue;
+            };
+            let Some(cat) = obj.get("cat").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(good) = obj.get("good").and_then(serde_json::Value::as_str) else {
+                continue;
+            };
+            let Some(qty) = obj.get("qty").and_then(serde_json::Value::as_i64) else {
+                continue;
+            };
+            if qty <= 0 {
+                continue;
+            }
+            let src_acct = obj
+                .get("src_acct")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let dst_acct = obj
+                .get("dst_acct")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let ok = match cat {
+                "produce" => {
+                    dst_acct.is_empty() || self.apply(dst_acct, good, qty, 1).is_ok()
+                }
+                "destroy" => {
+                    src_acct.is_empty() || self.apply(src_acct, good, qty, -1).is_ok()
+                }
+                "transfer" => {
+                    let s_ok = src_acct.is_empty() || self.apply(src_acct, good, qty, -1).is_ok();
+                    let d_ok = dst_acct.is_empty() || self.apply(dst_acct, good, qty, 1).is_ok();
+                    s_ok && d_ok
+                }
+                _ => false,
+            };
+            if ok {
+                applied = applied.saturating_add(1);
+            }
+        }
+        applied
+    }
+
     /// 账目余额（真源面）：缺账目读作 0。
     fn balance(&self, acct: &str, good: &str) -> i64 {
         let Some((kind, rest)) = acct.split_once(':') else {

@@ -538,8 +538,8 @@ impl<'a> Engine<'a> {
         }
         if !witnesses.is_empty() {
             let _ = write!(settle_notes, " witnesses={}", witnesses.len());
-            if let Some(first_witness) = witnesses.first() {
-                world.enqueue_reaction(first_witness, event_eid);
+            for witness in &witnesses {
+                world.enqueue_reaction(witness, event_eid);
             }
         }
         let mut social_targets: Vec<String> = plan.others().to_vec();

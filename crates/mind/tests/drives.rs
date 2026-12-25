@@ -7,10 +7,9 @@
 )]
 
 use mind::sim::agent_state::{Key, States};
-use mind::sim::director::{Kind, Verdict};
 use mind::sim::drives::{
-    Aim, Drive, Emotion, Needs, Pad, Plan, apply_insight, attitude_note, attitude_update,
-    disposition_update, plan_tick, self_report_stall, spawn_goals_if_threshold,
+    Aim, Drive, Emotion, Kind, Needs, Pad, Plan, Verdict, apply_insight, attitude_note,
+    attitude_update, disposition_update, plan_tick, self_report_stall, spawn_goals_if_threshold,
     stall_sources_disagree,
 };
 use support::assert_matches;

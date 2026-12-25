@@ -9,7 +9,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 futures-util = { workspace = true }
-jsonschema = "0.60"
+jsonschema = { version = "0.60", default-features = false }
 kernel = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }

@@ -35,7 +35,7 @@ kernel::wire_closed_set!(Light {
 ///
 /// 字段面逐字两字段（`00-实施总纲.md`:542-543）：`text`（取值闭集
 /// `{"天黑", "天亮"}`）与 `char_start`（该行在原文中的起始字符位）。
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Row {
     /// 书载光线观察文本；取值是闭集 `{"天黑", "天亮"}`。
     pub text: String,

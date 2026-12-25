@@ -128,8 +128,7 @@ fn table_two_types_are_errors() {
     // narrative_agent：战斗面已暂时归档至 `archive/cut_wave4_combat_20261226/`，开发战斗系统时恢复。
     // assert_error::<mind::persona::combat_mc::Error>();
 
-    // narrative_sim：导演（因 drives.rs 引用 director::{Kind, Verdict} 保留）
-    assert_error::<mind::sim::director::Error>();
+    // narrative_sim：原 director.rs 的 Kind/Verdict 已内聚至 drives.rs 并清理冗余模块
 
     // novel：已移交他方并移出本仓
 
