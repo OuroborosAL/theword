@@ -20,13 +20,11 @@ crate-type = ["rlib"]
 # （`02-crate与目标文件.md:22`）；`combat_mc::preview` 由调用方放进 `spawn_blocking`。
 [dependencies]
 kernel_schema = { workspace = true }
-llm_client = { workspace = true }
 narrative_core = { workspace = true }
 narrative_primitives = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
-rayon = { workspace = true }
 
 [dev-dependencies]
 # 测试断言宏 `support::assert_matches`（`std::assert_matches` 在 1.99 仍未稳定）。

@@ -356,6 +356,7 @@ impl<'a> Engine<'a> {
         }
         let plan_digest = Digest::of_text(plan.action());
         let reputation = world.agent_reputation(plan.who());
+        let recalled_count = world.recall_agent_memory(plan.who(), 5).len();
         let ctx = Ctx {
             time: world.clock_mut().hour(),
             reputation,
@@ -511,10 +512,12 @@ impl<'a> Engine<'a> {
         }
         rec.components_ran.push(Part::Act);
 
-        // —— T3.4 settle（天气 tick + 经济结算 + needs 衰减）——
+        // —— T3.4 settle（天气 tick + 经济结算 + 天光/目击者记录 + needs 衰减 + 死亡判定）——
         if cancel.is_cancelled() {
             return Err(Aborted::interrupted(Refuse::State(Fault::NotOpen)));
         }
+        let ambient_light = world.ambient_light();
+        let witnesses = world.record_witnesses(event_eid, plan.who(), &where_, ambient_light);
         let Ok(round_no) = u64::try_from(rec.turn) else {
             return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
         };
@@ -526,6 +529,33 @@ impl<'a> Engine<'a> {
             settle_notes,
             "settle hours={hours_advanced} sky={}",
             sky.text
+        );
+        if let Some(light) = ambient_light {
+            let _ = write!(settle_notes, " light={light:.2}");
+        }
+        if recalled_count > 0 {
+            let _ = write!(settle_notes, " mem={recalled_count}");
+        }
+        if !witnesses.is_empty() {
+            let _ = write!(settle_notes, " witnesses={}", witnesses.len());
+            if let Some(first_witness) = witnesses.first() {
+                world.enqueue_reaction(first_witness, event_eid);
+            }
+        }
+        let mut social_targets: Vec<String> = plan.others().to_vec();
+        for w in &witnesses {
+            if !social_targets.contains(w) {
+                social_targets.push(w.clone());
+            }
+        }
+        let superego_violation = verdict
+            .as_ref()
+            .is_some_and(|v| v.superego_violation);
+        world.update_reputation_and_social(
+            plan.who(),
+            &social_targets,
+            verdict.is_some(),
+            superego_violation,
         );
         // needs 衰减（`04-世界推演.md:251`）：**全体在册存活角色**（物理口径：时间对
         // 所有人流逝；规格单 `&mut Agent` 是逐次输入型，衰减范围按注册表迭代——2026-12-15
@@ -560,6 +590,9 @@ impl<'a> Engine<'a> {
                         Err(_) => {
                             return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
                         }
+                    }
+                    if matches!(world.check_and_apply_death(name, &when, &where_), Ok(true)) {
+                        let _ = write!(settle_notes, " {name}:dead");
                     }
                 }
                 // 衰减迭代结束时游标停在注册表末位；reflect 步判的是行动者，载回。
@@ -778,7 +811,7 @@ fn reflect(world: &mut World, snapshot: &Snapshot, turn_text: &str) -> Vec<Findi
         cfg: &cfg,
         state: world.store.state_mut(),
         space: &world.space,
-        worldview: None,
+        worldview: world.worldview.as_ref(),
         clock: Some(&world.clock),
     };
     consistency::check_turn(&world.agents, turn_text, &ctx)

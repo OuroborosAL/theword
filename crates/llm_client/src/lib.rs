@@ -38,9 +38,6 @@ pub mod client;
 /// 自愈重试循环（目标树里唯一重试循环）+ 截断抢救 + 三态结果体（§3.2.1）。
 pub mod jsonsafe;
 
-/// 任务型输出预算：`Quota` / `Ticket` / `Scope` 与装箱原语（§6.6）。
-pub mod budget;
-
 /// 闭集复核：`Violation` 类型化出声、位点闭集别名与装配期注入的注册表（§11.7.11）。
 pub mod grammar;
 

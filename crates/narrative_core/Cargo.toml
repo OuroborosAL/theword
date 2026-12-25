@@ -14,16 +14,12 @@ crate-type = ["rlib"]
 # `serde_json` / `thiserror` / `tokio` / `indexmap`。版本一律取 workspace 清单，不写版本号。
 [dependencies]
 kernel_schema = { workspace = true }
-llm_client = { workspace = true }
-narrative_primitives = { workspace = true }
 serde = { workspace = true }
 # `raw_value` 特性：`kernel_schema::chat_json::Reply` 的 `obj` 字段是
 # `Option<Box<RawValue>>`，本 crate 的门面读它的投影需要该特性（在成员 crate 补 feature，
 # 不动 workspace 根清单）。
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
-tokio = { workspace = true }
-indexmap = { workspace = true }
 # `tracing`：`degrade::strict` 的出声面 `tracing::warn!`（本 crate 唯一的 `warn!` 调用点，
 # `11-验收判据.md:142` 的命中集合 ⊆ 具名文件清单，`degrade.rs` 在白名单内）。
 tracing = { workspace = true }

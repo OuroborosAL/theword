@@ -1,0 +1,234 @@
+//! 轮锁：带 owner 与有效期的租约锁（跨轮互斥）。
+//!
+//! 租约语义（逐项写死）：持有者 = 锁文件里存 `Lease { owner, expires_at_ms, ttl_ms }`，
+//! owner 含 pid + owner token（pid 会被复用，单靠 pid 判不出原主）；有效期 = 租约有到期
+//! 时刻，到期后锁视为陈旧；接管 = acquire 遇陈旧锁改写为新租约并取得锁（**不**报 `Held`）；
+//! 续租 = 到期时刻后推，锁已被接管则 `Err(Lost)`；释放 = 只删「owner 仍是本 owner」的
+//! 锁文件（不误删别人的锁），重复释放幂等。
+//!
+//! 锁文件首次取得用 `OpenOptions::new().create_new(true)` 独占创建（并发同抢只一方成功）。
+
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+use kernel_schema::port::Ledger;
+
+/// 默认租约期限（毫秒）：取得锁时的默认期限。
+pub use kernel_schema::tuning::DEFAULT_TTL_MS;
+
+/// 轮锁的持有者身份：进程 pid + owner token（pid 会被复用，单靠 pid 判不出原主）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owner {
+    /// 进程号。
+    pub pid: u32,
+    /// owner token（区分同 pid 的两次运行与不同进程）。
+    pub token: String,
+}
+
+/// 轮锁的租约：owner + 到期时刻 + 期限。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lease {
+    /// 持有者。
+    pub owner: Owner,
+    /// 租约到期时刻（UNIX 毫秒）。
+    pub expires_at_ms: u64,
+    /// 租约期限（毫秒）。
+    pub ttl_ms: u64,
+}
+
+/// 轮锁句柄：持有一个已取得的租约；`Drop` 时幂等释放。
+#[derive(Debug)]
+pub struct Lock {
+    /// 锁文件路径。
+    pub path: PathBuf,
+    /// 本句柄持有的租约。
+    pub lease: Lease,
+    /// 是否已释放。
+    pub released: bool,
+}
+
+/// 轮锁错误面（三变体，按 §11.13.21 签名块）。
+///
+/// 口径：IO 面（读 / 写 / 解析）统一落 `Unreadable`——本件只有三个变体，不另立 IO 变体。
+#[derive(Debug, thiserror::Error)]
+#[non_exhaustive]
+pub enum Error {
+    /// 锁被他人持有且租约未过期。
+    #[error("round lock held by {holder} at {path}")]
+    Held {
+        /// 持有者进程号。
+        holder: u32,
+        /// 锁文件路径。
+        path: PathBuf,
+    },
+    /// 锁文件不可读 / 不可写 / 不可解析。
+    #[error("round lock unreadable: {path}")]
+    Unreadable {
+        /// 锁文件路径。
+        path: PathBuf,
+    },
+    /// 租约已被别人接管或已过期（续租时）。
+    #[error("round lock lease lost at {path}")]
+    Lost {
+        /// 锁文件路径。
+        path: PathBuf,
+    },
+}
+
+/// 取得轮锁：不存在 → 独占创建并写入本进程租约；存在且未过期 → `Err(Held)`；
+/// 存在但已过期 → 接管（不报 `Held`）。
+pub fn acquire_round_lock(path: &Path) -> Result<Lock, Error> {
+    let lease = Lease {
+        owner: current_owner(),
+        expires_at_ms: now_ms().saturating_add(DEFAULT_TTL_MS),
+        ttl_ms: DEFAULT_TTL_MS,
+    };
+    match OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut file) => {
+            let text = lease_text(path, &lease)?;
+            file.write_all(text.as_bytes())
+                .map_err(|_| Error::Unreadable {
+                    path: path.to_path_buf(),
+                })?;
+            Ok(Lock {
+                path: path.to_path_buf(),
+                lease,
+                released: false,
+            })
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
+            let existing = read_lease(path)?;
+            if existing.expires_at_ms > now_ms() {
+                return Err(Error::Held {
+                    holder: existing.owner.pid,
+                    path: path.to_path_buf(),
+                });
+            }
+            write_lease(path, &lease)?;
+            Ok(Lock {
+                path: path.to_path_buf(),
+                lease,
+                released: false,
+            })
+        }
+        Err(_) => Err(Error::Unreadable {
+            path: path.to_path_buf(),
+        }),
+    }
+}
+
+/// 续租：仅当 owner 仍是本 owner 且租约未过期时成功；已被接管 → `Err(Lost)`。
+pub fn renew_round_lock(lock: &mut Lock) -> Result<(), Error> {
+    if lock.released {
+        return Err(Error::Lost {
+            path: lock.path.clone(),
+        });
+    }
+    let current = read_lease(&lock.path)?;
+    if current.owner != lock.lease.owner || current.expires_at_ms <= now_ms() {
+        return Err(Error::Lost {
+            path: lock.path.clone(),
+        });
+    }
+    let mut lease = lock.lease.clone();
+    lease.expires_at_ms = now_ms().saturating_add(lock.lease.ttl_ms);
+    write_lease(&lock.path, &lease)?;
+    lock.lease = lease;
+    Ok(())
+}
+
+/// 主动释放：仅当锁文件当前 owner 是本 owner 时删锁文件；重复释放幂等。
+///
+/// 锁已被别人接管时不删别人的锁文件（本进程此时已不持有锁，按幂等成功收口）。
+pub fn release_round_lock(lock: &mut Lock) -> Result<(), Error> {
+    if lock.released {
+        return Ok(());
+    }
+    lock.released = true;
+    match read_lease(&lock.path) {
+        Ok(current) if current.owner == lock.lease.owner => {
+            fs::remove_file(&lock.path).map_err(|_| Error::Unreadable {
+                path: lock.path.clone(),
+            })?;
+            Ok(())
+        }
+        Ok(_) => Ok(()),
+        Err(Error::Unreadable { .. }) => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+impl Drop for Lock {
+    /// 幂等释放：仅当 `lease.owner` 仍是本 owner 时才删锁文件。
+    fn drop(&mut self) {
+        match release_round_lock(self) {
+            Ok(()) => {}
+            Err(_) => {
+                // 释放失败（锁文件不可读）不在 Drop 里上报：Drop 无返回面；
+                // 「不误删别人的锁文件」已由 release 内部保证。
+            }
+        }
+    }
+}
+
+/// 本进程的 owner 身份：pid + owner token（token 含取时刻的纳秒数，同 pid 两次运行可区分）。
+fn current_owner() -> Owner {
+    let pid = std::process::id();
+    let token = format!("{pid}-{:x}", now_nanos());
+    Owner { pid, token }
+}
+
+/// 当前时刻（UNIX 毫秒）。
+fn now_ms() -> u64 {
+    let dur = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO);
+    u64::try_from(dur.as_millis()).unwrap_or(u64::MAX)
+}
+
+/// 当前时刻（UNIX 纳秒）。
+fn now_nanos() -> u128 {
+    let dur = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or(Duration::ZERO);
+    dur.as_nanos()
+}
+
+/// 读盘上的租约。
+fn read_lease(path: &Path) -> Result<Lease, Error> {
+    let raw = fs::read_to_string(path).map_err(|_| Error::Unreadable {
+        path: path.to_path_buf(),
+    })?;
+    serde_json::from_str(&raw).map_err(|_| Error::Unreadable {
+        path: path.to_path_buf(),
+    })
+}
+
+/// 把租约写成 canonical JSON 文本。
+fn lease_text(path: &Path, lease: &Lease) -> Result<String, Error> {
+    let value = serde_json::to_value(lease).map_err(|_| Error::Unreadable {
+        path: path.to_path_buf(),
+    })?;
+    kernel_schema::value::canonical_json(&value).map_err(|_| Error::Unreadable {
+        path: path.to_path_buf(),
+    })
+}
+
+/// 改写锁文件里的租约（接管 / 续租走这条）。
+///
+/// 走 L1 唯一原子写原语（`kernel_schema::fsio::atomic_write_text`），本件不造第二份原子写；
+/// 残 tmp 的记账落本函数内的一份临时账本（decon 域的常设账本实例由编排层持有）。
+fn write_lease(path: &Path, lease: &Lease) -> Result<(), Error> {
+    let text = lease_text(path, lease)?;
+    let mut sink = Ledger::new();
+    kernel_schema::fsio::atomic_write_text(path, &text, true, &mut sink).map_err(|_| {
+        Error::Unreadable {
+            path: path.to_path_buf(),
+        }
+    })?;
+    Ok(())
+}

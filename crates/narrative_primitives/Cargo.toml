@@ -16,14 +16,9 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 sha2 = { workspace = true }
-# `runtime_utils::map_concurrent` 的并发面（`specs/narrative_primitives.md` §1.4：
-# tokio 的 `sync` 给 `Semaphore`）。workspace 清单已含 `rt-multi-thread` / `macros` /
-# `sync` / `time`；本 crate 不创建 runtime（`02-crate与目标文件.md:22`）。
-tokio = { workspace = true }
 
 [dev-dependencies]
 support = { workspace = true }
-tokio = { workspace = true }
 
 [lints]
 rust.missing_docs = "warn"

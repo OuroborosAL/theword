@@ -30,8 +30,6 @@
 /// 战斗模块（combat / combat_mc）已暂时归档至 `archive/cut_wave4_combat_20261226/`，待开发战斗系统时恢复。
 /// 洞识判定：一个泛型 `judge` 骨架 + crate 级错误根的 `Judge` 失败面。
 pub mod construction;
-/// 叙事控制 + 节拍依赖：按张力地板选切章点与相邻落差。
-pub mod narrative_control;
 /// 画像四件事：转发 L1 的 `Persona`。
 pub mod persona;
 /// 人物行为模板库：按画像八字段索引的行为模板。
@@ -40,19 +38,12 @@ pub mod persona_templates;
 pub mod personality_evolution;
 /// 画像增信：用心理配置补齐画像既有键。
 pub mod psyche_conf;
-/// 规则两类返回语义（`Verdict::Holds` / `Verdict::Fails`）。
-pub mod rules;
-/// 张力形状校验：校验值域地板/天花板与相邻落差。
-pub mod tension_shape;
 
 pub use construction::{ATTEMPTS, Profile};
-pub use narrative_control::{Control, Gap, Pulse};
 pub use persona::Persona;
 pub use persona_templates::{Axis, Template};
 pub use personality_evolution::{SITE as REFLECT, Shift};
 pub use psyche_conf::SITE as SCREEN;
-pub use rules::{Body, Registry, Rule, Verdict};
-pub use tension_shape::Shape;
 
 /// 本 crate 的错误面：crate 级错误根 + 两个载荷闭集。
 ///

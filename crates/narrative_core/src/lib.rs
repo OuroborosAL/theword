@@ -25,14 +25,5 @@ pub mod config;
 /// 创作侧降级适配层：不持账本，只转发注入的 `Sink`（S0）。
 pub mod degrade;
 
-/// LLM 门面：叙事侧 LLM 调用的单一出口（S1）。
-pub mod llm;
-
 /// 只读视图适配层：素材包 → 叙事侧只读世界视图（S10；零 crate 内同胞依赖）。
 pub mod adapter_worldsim;
-
-/// 叙事任务面：人格核验、分块修订、意象任务注册与说话人批判（S2）。
-pub mod tasks;
-
-/// 认知三件：行动概率查询表、判定台账、运行模式单源（S2）。
-pub mod cognition;

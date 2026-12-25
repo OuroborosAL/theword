@@ -1,4 +1,5 @@
-//! 本文件是 crate 根：包标记 + 16 条 `pub mod` 声明，零再导出。
+//! 本文件是 crate 根：包标记 + `worldsim` 所需 6 条 `pub mod` 声明，零再导出。
+//! 注：`director` 仅因 `drives.rs` 引用 `director::{Kind, Verdict}` 而保留。
 
 #![forbid(unsafe_code)]
 #![warn(unreachable_pub)]
@@ -6,18 +7,8 @@
 #![warn(missing_docs)]
 
 pub mod agent_state;
-pub mod chapters;
-pub mod dialogue;
 pub mod director;
-pub mod draftkit;
 pub mod drives;
-pub mod graphops;
 pub mod intents;
-pub mod knowledge;
-pub mod lacan;
-pub mod memscore;
-pub mod narrator;
 pub mod planning;
-pub mod retrieval;
-pub mod story_memory;
 pub mod worldmodel;

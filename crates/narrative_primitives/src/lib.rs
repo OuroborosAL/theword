@@ -33,17 +33,8 @@ pub mod textnorm;
 /// 创作链时序适配；时序解析（纯函数）。
 pub mod temporal;
 
-/// 载荷闸（纯函数、零 IO）；本 crate 唯一的错误面在这里。
-pub mod guard;
-
 /// 常态基线派生核 + 并发宽度纯派生（纯函数）。
 pub mod baseline;
-
-/// 任务级保序并发映射（首错 + 尾取消 + 显式归因）。
-pub mod runtime_utils;
-
-/// 引语归属三件套 + 同一说话人判定（纯函数、零 LLM；`Method` 全仓唯一定义点）。
-pub mod quote_attr;
 
 // —— 显式再导出清单（禁通配再导出：`pub use <模块>::*` 命中 = 0，02-crate与目标文件.md:15）——
 //

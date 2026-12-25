@@ -29,16 +29,13 @@ crate-type = ["rlib"]
 # 集成阶段该 crate 落码后即解析成功。
 [dependencies]
 kernel_schema = { workspace = true }
-llm_client = { workspace = true }
 narrative_primitives = { workspace = true }
-narrative_core = { workspace = true }
 serde = { workspace = true }
 # `raw_value` 特性：`kernel_schema::chat_json::Reply` 的 `obj` 字段是
 # `Option<Box<RawValue>>`，本 crate 的成文路径（`narrator::chapter`）读它的投影、测试里的
 # Fake 端口造它的载荷（在成员 crate 补 feature，不动 workspace 根清单）。
 serde_json = { workspace = true, features = ["raw_value"] }
 thiserror = { workspace = true }
-smallvec = { workspace = true }
 
 # support::assert_matches 是本工作区唯一的模式断言宏（标准库 std::assert_matches 在 1.99
 # 仍 unstable；禁第三方 assert_matches crate）。
@@ -50,12 +47,3 @@ support = { workspace = true }
 # unreachable_pub）。
 [lints]
 workspace = true
-
-# BM25 性能门 bench：10k 文档建索引 + 单查询的墙钟基线。workspace 依赖清单里没有
-# criterion（禁自加版本号、禁第三方 bench 框架），故用 `harness = false` 的自定义 main
-# 计时（`specs/narrative_sim.md` §3 `memscore.rs` 测试清单末行、§4.1 出口命令表末行；
-# 阈值唯一数据源 `rewrite/perf/thresholds.json` 的 `bm25_build_10k_ms` / `bm25_query_ms`）。
-[[bench]]
-name = "bm25"
-path = "benches/bm25.rs"
-harness = false
