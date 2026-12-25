@@ -15,10 +15,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use kernel_schema::port::Ledger;
+use kernel::schema::port::Ledger;
 
 /// 默认租约期限（毫秒）：取得锁时的默认期限。
-pub use kernel_schema::tuning::DEFAULT_TTL_MS;
+pub use kernel::schema::tuning::DEFAULT_TTL_MS;
 
 /// 轮锁的持有者身份：进程 pid + owner token（pid 会被复用，单靠 pid 判不出原主）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -213,19 +213,19 @@ fn lease_text(path: &Path, lease: &Lease) -> Result<String, Error> {
     let value = serde_json::to_value(lease).map_err(|_| Error::Unreadable {
         path: path.to_path_buf(),
     })?;
-    kernel_schema::value::canonical_json(&value).map_err(|_| Error::Unreadable {
+    kernel::schema::value::canonical_json(&value).map_err(|_| Error::Unreadable {
         path: path.to_path_buf(),
     })
 }
 
 /// 改写锁文件里的租约（接管 / 续租走这条）。
 ///
-/// 走 L1 唯一原子写原语（`kernel_schema::fsio::atomic_write_text`），本件不造第二份原子写；
+/// 走 L1 唯一原子写原语（`kernel::schema::fsio::atomic_write_text`），本件不造第二份原子写；
 /// 残 tmp 的记账落本函数内的一份临时账本（decon 域的常设账本实例由编排层持有）。
 fn write_lease(path: &Path, lease: &Lease) -> Result<(), Error> {
     let text = lease_text(path, lease)?;
     let mut sink = Ledger::new();
-    kernel_schema::fsio::atomic_write_text(path, &text, true, &mut sink).map_err(|_| {
+    kernel::schema::fsio::atomic_write_text(path, &text, true, &mut sink).map_err(|_| {
         Error::Unreadable {
             path: path.to_path_buf(),
         }

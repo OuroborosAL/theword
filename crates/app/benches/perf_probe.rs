@@ -9,7 +9,7 @@
 //!
 //! - **M1** 单回合推演延迟（机械段，LLM 走本地假端口、零网络）：`run_round` 的墙钟均值 / p95。
 //! - **M2** 推演吞吐：由 M1 派生（`turns_per_s = 1000 / mean_ms`，阈值文件无独立键）。
-//! - **M3** 单章素材投影（10k 事件）：`narrative_core::adapter_worldsim::project_log_tail` 的均值。
+//! - **M3** 单章素材投影（10k 事件）：`mind::adapter::adapter_worldsim::project_log_tail` 的均值。
 //! - **M4** 配置解析调用数 / 回合：回合窗口内配置解析计数器的增量（绑定证据见 [`snapshot`]）。
 //! - **M5** 世界常驻内存增长：进程工作集（`GetProcessMemoryInfo` 的 `WorkingSetSize`）的每回合增量。
 //!
@@ -33,13 +33,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use app::wiring::Args;
-use kernel_schema::consts::Axis;
-use kernel_schema::model::{Event, When};
-use kernel_schema::port::{Ask, Pending, Reply, Request};
-use narrative_core::adapter_worldsim::project_log_tail;
-use world_asm::engine::run_round;
-use world_asm::turn::{Kind, Plan};
-use world_mech::config::Snapshot;
+use kernel::schema::consts::Axis;
+use kernel::schema::model::{Event, When};
+use kernel::schema::port::{Ask, Pending, Reply, Request};
+use mind::adapter::adapter_worldsim::project_log_tail;
+use world::asm::engine::run_round;
+use world::asm::turn::{Kind, Plan};
+use world::mech::config::Snapshot;
 
 /// 采样回合数（计入统计的回合）。
 const ROUNDS: usize = 120;

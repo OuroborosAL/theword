@@ -1,0 +1,25 @@
+[package]
+name = "llm"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+futures-util = { workspace = true }
+jsonschema = "0.60"
+kernel = { workspace = true }
+reqwest = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+support = { workspace = true }
+
+[lints]
+workspace = true

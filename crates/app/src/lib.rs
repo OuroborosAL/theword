@@ -14,4 +14,4 @@ pub mod planner;
 pub mod roundlock;
 pub mod wiring;
 /// 项目 1：世界推演管线（`worldsim`）门面（小说生成 `novel` / `storygen` 已移出本仓）。
-pub mod worldsim_pipe;
+pub mod pipeline;

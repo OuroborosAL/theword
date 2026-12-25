@@ -11,13 +11,13 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process};
 use std::time::Duration;
 
-use kernel_schema::consts::Domain;
-use kernel_schema::material_pack::Persona;
-use kernel_schema::port::{Ask, Ctx, Kind, Loud, Pending, Port, Request, Sink};
-use llm_client::client::{Client, Config, Health};
-use llm_client::transport::Transport;
-use world_asm::world::{Card, Row, Spec, World};
-use world_mech::config::Snapshot;
+use kernel::schema::consts::Domain;
+use kernel::schema::material_pack::Persona;
+use kernel::schema::port::{Ask, Ctx, Kind, Loud, Pending, Port, Request, Sink};
+use llm::client::{Client, Config, Health};
+use llm::transport::Transport;
+use world::asm::world::{Card, Row, Spec, World};
+use world::mech::config::Snapshot;
 
 use crate::config::Inference;
 
@@ -46,8 +46,8 @@ pub struct Asker {
     inner: Client,
     /// Optional wire model id mirrored from `with_model` for cache-key fidelity.
     model_override: Option<String>,
-    /// Optional JSONL judge cache (`world_mech::llmcache::Cache`), locked only around sync ops.
-    cache: Option<std::sync::Arc<std::sync::Mutex<world_mech::llmcache::Cache>>>,
+    /// Optional JSONL judge cache (`world::mech::llmcache::Cache`), locked only around sync ops.
+    cache: Option<std::sync::Arc<std::sync::Mutex<world::mech::llmcache::Cache>>>,
 }
 
 impl Asker {
@@ -72,12 +72,12 @@ impl Asker {
         self
     }
 
-    /// Attach a persistent JSONL judge cache (`world_mech::llmcache::Cache`) to avoid repeat calls.
+    /// Attach a persistent JSONL judge cache (`world::mech::llmcache::Cache`) to avoid repeat calls.
     ///
     /// # Errors
     ///
-    /// Returns `world_mech::Error` if the cache file header is corrupt or cannot be opened.
-    pub fn with_judge_cache(mut self, path: &Path) -> Result<Self, world_mech::Error> {
+    /// Returns `world::mech::Error` if the cache file header is corrupt or cannot be opened.
+    pub fn with_judge_cache(mut self, path: &Path) -> Result<Self, world::mech::Error> {
         self.attach_judge_cache(path)?;
         Ok(self)
     }
@@ -86,9 +86,9 @@ impl Asker {
     ///
     /// # Errors
     ///
-    /// Returns `world_mech::Error` if the cache file header is corrupt or cannot be opened.
-    pub fn attach_judge_cache(&mut self, path: &Path) -> Result<(), world_mech::Error> {
-        let mut cache = world_mech::llmcache::Cache::open(path)?;
+    /// Returns `world::mech::Error` if the cache file header is corrupt or cannot be opened.
+    pub fn attach_judge_cache(&mut self, path: &Path) -> Result<(), world::mech::Error> {
+        let mut cache = world::mech::llmcache::Cache::open(path)?;
         let corrupt = cache.drain_corrupt();
         if !corrupt.is_empty() {
             tracing::debug!(path = %path.display(), lines = ?corrupt, "skipped corrupt judge cache lines");
@@ -97,14 +97,14 @@ impl Asker {
         Ok(())
     }
 
-    /// Build canonical `kernel_schema::cache::Parts` matching the wire request.
-    fn cache_parts(&self, req: &Request) -> kernel_schema::cache::Parts {
+    /// Build canonical `kernel::schema::cache::Parts` matching the wire request.
+    fn cache_parts(&self, req: &Request) -> kernel::schema::cache::Parts {
         let model = self
             .model_override
             .as_deref()
             .unwrap_or(&req.model)
             .to_string();
-        kernel_schema::cache::Parts {
+        kernel::schema::cache::Parts {
             model,
             kind: req.kind.as_str().to_string(),
             system: req.system.clone(),
@@ -141,7 +141,7 @@ impl Ask for Asker {
                     Err(poisoned) => poisoned.into_inner(),
                 };
                 if let Some(cached) = guard.lookup(parts) {
-                    return Ok(kernel_schema::port::Reply { text: cached });
+                    return Ok(kernel::schema::port::Reply { text: cached });
                 }
             }
             match Port::chat_json(&self.inner, req, &ctx).await {
@@ -173,7 +173,7 @@ impl Ask for Asker {
                             eprintln!("app: wiring: judge cache ok write failed: {err}");
                         }
                     }
-                    Ok(kernel_schema::port::Reply { text })
+                    Ok(kernel::schema::port::Reply { text })
                 }
                 Err(loud) => {
                     if let (Some(cache), Some(parts)) = (&self.cache, &parts) {
@@ -193,7 +193,7 @@ impl Ask for Asker {
 }
 
 /// 构造判定端口。
-pub fn llm_ask_port(cfg: &Config) -> Result<Asker, llm_client::error::Error> {
+pub fn llm_ask_port(cfg: &Config) -> Result<Asker, llm::error::Error> {
     Client::new(cfg.clone()).map(|inner| Asker {
         inner,
         model_override: None,
@@ -203,8 +203,8 @@ pub fn llm_ask_port(cfg: &Config) -> Result<Asker, llm_client::error::Error> {
 
 /// decon 域那本降级账（cap 缺省 `LEDGER_TAIL_CAP`）。
 #[must_use]
-pub fn decon_ledger() -> kernel_schema::port::Ledger {
-    kernel_schema::port::Ledger::new()
+pub fn decon_ledger() -> kernel::schema::port::Ledger {
+    kernel::schema::port::Ledger::new()
 }
 
 /// 降级出口的严格度开关：`DEGRADE_STRICT` 的**唯一注入点**。
@@ -213,7 +213,7 @@ pub fn decon_ledger() -> kernel_schema::port::Ledger {
 /// [`decon_ledger`] 造），故「一次调用只写一本账」的口径不受影响，也不构造第三本账。
 #[derive(Debug)]
 pub struct Gate {
-    /// 严格模式：`true` ⇒ 走 `narrative_core::degrade::strict`。
+    /// 严格模式：`true` ⇒ 走 `mind::adapter::degrade::strict`。
     strict: bool,
 }
 
@@ -232,8 +232,8 @@ impl Gate {
 
     /// 按注入的严格度选出口：两态都把 `kind` / `ctx` / `note` 三键记进同一本账。
     ///
-    /// - `strict == false` ⇒ `narrative_core::degrade::degrade_with`：记一笔、恒 `Ok(())`。
-    /// - `strict == true` ⇒ `narrative_core::degrade::strict`：先出声再 `Sink::fail`，
+    /// - `strict == false` ⇒ `mind::adapter::degrade::degrade_with`：记一笔、恒 `Ok(())`。
+    /// - `strict == true` ⇒ `mind::adapter::degrade::strict`：先出声再 `Sink::fail`，
     ///   把该笔 [`Loud`] 原样上抛。
     ///
     /// 两态记账的三键逐字相同，差别只在返回型——故调用方按 `Err` 是否出现判别。
@@ -249,9 +249,9 @@ impl Gate {
         note: &str,
     ) -> Result<(), Loud> {
         if self.strict {
-            narrative_core::degrade::strict(sink, kind, ctx, note)
+            mind::adapter::degrade::strict(sink, kind, ctx, note)
         } else {
-            narrative_core::degrade::degrade_with(sink, kind, ctx, note)
+            mind::adapter::degrade::degrade_with(sink, kind, ctx, note)
         }
     }
 }
@@ -261,25 +261,25 @@ impl Gate {
 /// 返回 `(清洗后文本, 命中的复读尾窗)`；`None` 表示未触发复读熔断。
 #[must_use]
 pub fn sanitize_reply_text(text: &str) -> (String, Option<String>) {
-    let cleaned = llm_client::rep::strip_think(text);
+    let cleaned = llm::rep::strip_think(text);
     // 完整应答按尾窗长度立即检测（流式缺省 1500 字会放过短复读死循环）。
-    let mut guard = llm_client::rep::Guard::new(Some(kernel_schema::tuning::REP_WINDOW));
+    let mut guard = llm::rep::Guard::new(Some(kernel::schema::tuning::REP_WINDOW));
     let tripped = guard.check(&cleaned);
     (cleaned, tripped)
 }
 
-pub use crate::worldsim_pipe::{
+pub use crate::pipeline::{
     AgentEval, augment_persona_from_psyche, evolve_persona_jung, persona_axis_templates,
     project_agent_eval,
 };
 
-/// 建卡期世界观常态基线推导（`Model::BaselineDerive`；结果由 `worldsim_pipe::save_world_baseline` 持久化）。
+/// 建卡期世界观常态基线推导（`Model::BaselineDerive`；结果由 `pipeline::save_world_baseline` 持久化）。
 pub fn derive_world_baseline(
     port: &dyn Ask,
     era: &str,
     sink: &mut dyn Sink,
-) -> narrative_sim::worldmodel::Baseline {
-    narrative_sim::worldmodel::adapt_baseline(port, era, sink)
+) -> mind::sim::worldmodel::Baseline {
+    mind::sim::worldmodel::adapt_baseline(port, era, sink)
 }
 
 /// 多世界并存的构造面：三字段固定（§11.15.8 签名块，
@@ -299,15 +299,15 @@ pub struct Args {
 ///
 /// - `af_world_path` = `run_dir/af_world.yaml`；缺档由 `World::new` 以 `Worldview` 拒收。
 /// - `run_dir` = `&args.run_dir`（不存在则先 `create_dir_all`；建不出 ⇒ `Io`）。
-/// - `seed` = `args.seed` 转 `u64`；负数 ⇒ `Error::Config(world_mech::config::Error::BadValue
-///   { key: "seed", why: world_mech::Config::OutOfRange { key: "seed" } })`。
+/// - `seed` = `args.seed` 转 `u64`；负数 ⇒ `Error::Config(world::mech::config::Error::BadValue
+///   { key: "seed", why: world::mech::Config::OutOfRange { key: "seed" } })`。
 /// - `llm` = 形参（无内置假 LLM）。
 /// - `places` / `cards` / `light_obs` = 由 `run_dir` 下的装配件读出（文件名口径见模块头注）；
 ///   空表由 `World::new` 的 `EmptyPlaces` / `NoCards` 拒收（`TooManyCards` 已于 2026-12-15 撤销）。
 /// - `cfg` = `args.config.clone()`（`Snapshot: Clone`，按值传入）。
 ///
 /// 随机源登记：先以 `Registry::register(args.seed, SITE)` 登记一次，失败面折 `Error::Seed`
-/// （`SeedReuse` 的归属是 `kernel_engine::rng_book::Error`，不在本枚举新增变体）。
+/// （`SeedReuse` 的归属是 `kernel::engine::rng_book::Error`，不在本枚举新增变体）。
 ///
 /// 生命周期口径：规格签名块逐字写 `<'a>` + `llm: &'a dyn Ask`（`'a` 只出现在这一个入参上，
 /// 语义上与省略等价）；保留字面形式以免与规格签名块失配，故就地豁免 `needless_lifetimes`。
@@ -316,19 +316,19 @@ pub struct Args {
     reason = "specs/app.md §3 逐字写 build_world<'a>(args: &Args, llm: &'a dyn Ask)"
 )]
 pub fn build_world<'a>(args: &Args, llm: &'a dyn Ask) -> Result<World, Error> {
-    let mut registry = kernel_engine::rng_book::Registry::default();
+    let mut registry = kernel::engine::rng_book::Registry::default();
     build_world_with_registry(args, llm, &mut registry)
 }
 
-/// 装配一个 owned `World`，并使用调用方持有的共享 [`Registry`](kernel_engine::rng_book::Registry)
+/// 装配一个 owned `World`，并使用调用方持有的共享 [`Registry`](kernel::engine::rng_book::Registry)
 /// 拦截跨世界同 `seed` 复用。
 pub fn build_world_with_registry<'a>(
     args: &Args,
     llm: &'a dyn Ask,
-    registry: &mut kernel_engine::rng_book::Registry,
+    registry: &mut kernel::engine::rng_book::Registry,
 ) -> Result<World, Error> {
     std::fs::create_dir_all(&args.run_dir)
-        .map_err(|_| Error::Assemble(world_asm::world::Error::Io))?;
+        .map_err(|_| Error::Assemble(world::asm::world::Error::Io))?;
     // let-else：负数种子不是合法 u64（不用 `as` 截断，`rewrite/RUST-FEATURES.md:171`）。
     let Ok(seed) = u64::try_from(args.seed) else {
         return Err(seed_out_of_range());
@@ -363,9 +363,9 @@ pub fn build_world_with_registry<'a>(
 
 /// 负数种子的失败面。
 fn seed_out_of_range() -> Error {
-    Error::Config(world_mech::config::Error::BadValue {
+    Error::Config(world::mech::config::Error::BadValue {
         key: "seed",
-        why: world_mech::Config::OutOfRange { key: "seed" },
+        why: world::mech::Config::OutOfRange { key: "seed" },
     })
 }
 
@@ -375,7 +375,7 @@ fn load_places(dir: &Path) -> Result<Vec<String>, Error> {
         return Ok(Vec::new());
     };
     serde_yaml::from_str::<Vec<String>>(&raw)
-        .map_err(|_| Error::Assemble(world_asm::world::Error::Worldview))
+        .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))
 }
 
 /// 角色卡表：缺档 ⇒ 空表（交给装配入口以 `NoCards` 拒收）。
@@ -389,7 +389,7 @@ fn load_cards_with_assets(dir: &Path) -> Result<(Vec<Card>, Vec<(String, Opening
         return Ok((Vec::new(), Vec::new()));
     };
     let actors: Vec<Actor> = serde_yaml::from_str(&raw)
-        .map_err(|_| Error::Assemble(world_asm::world::Error::Worldview))?;
+        .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))?;
     let mut cards = Vec::with_capacity(actors.len());
     let mut opening = Vec::new();
     for actor in actors {
@@ -413,7 +413,7 @@ fn load_light(dir: &Path) -> Result<Option<Vec<Row>>, Error> {
         return Ok(None);
     };
     let rows: Vec<Light> = serde_yaml::from_str(&raw)
-        .map_err(|_| Error::Assemble(world_asm::world::Error::Worldview))?;
+        .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))?;
     Ok(Some(
         rows.into_iter()
             .map(|row| Row {
@@ -432,7 +432,7 @@ fn read_optional(dir: &Path, name: &str) -> Result<Option<String>, Error> {
     }
     std::fs::read_to_string(&path)
         .map(Some)
-        .map_err(|_| Error::Assemble(world_asm::world::Error::Io))
+        .map_err(|_| Error::Assemble(world::asm::world::Error::Io))
 }
 
 /// 角色卡装配件的行形（`{name, persona, location?}`；待定口径见模块头注第 1 条）。
@@ -464,7 +464,7 @@ struct OpeningAssets {
     material: i64,
 }
 
-/// 光线观察装配件的行形（`{text, char_start}`；`world_asm::world::Row` 自身不带
+/// 光线观察装配件的行形（`{text, char_start}`；`world::asm::world::Row` 自身不带
 /// `Deserialize`，故本件做一层投影，不另立跨 crate 的第二份行型）。
 #[derive(Debug, serde::Deserialize)]
 struct Light {
@@ -479,27 +479,27 @@ struct Light {
 /// `support::assert_matches!` 断言 `Spawn` / `NotReady` / `Stop`）。
 ///
 /// 三个既有变体各自承载一个真实因果：装配面失败（`world_asm`）、随机源登记失败
-/// （`kernel_engine::rng_book`）、配置面失败（`world_mech::config`）。**既有三变体一字不改**，
+/// （`kernel::engine::rng_book`）、配置面失败（`world::mech::config`）。**既有三变体一字不改**，
 /// 也不塞入 novel / kernel_store 的错误（它们由被调 crate 的类型直接承载）。禁 `Other(String)`
 /// 兜底。
 ///
 /// 增补的三个进程面变体：`Spawn`（拉起阶段 IO 失败）、`NotReady`（就绪预算耗尽）、`Stop`
 /// （终止阶段 IO 失败）。三者都是**启动期 / 关闭期**的失败 ⇒ 退出码走 `Exit::Failure`
 /// （`Class::Runtime` ⇒ 1），不进 `Exit::Config`。它们与「把 `llm_client` 传输失败塞进本
-/// 枚举」是两件事——控制面卸载的失败由被调 crate 的 `llm_client::error::Error` 直接承载
+/// 枚举」是两件事——控制面卸载的失败由被调 crate 的 `llm::error::Error` 直接承载
 /// （见 [`unload_models`]）。
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum Error {
-    /// 世界装配面失败（`world_asm::world::Error` 的八个单元变体原样承载）。
+    /// 世界装配面失败（`world::asm::world::Error` 的八个单元变体原样承载）。
     #[error("world assembly failed: {0}")]
-    Assemble(#[from] world_asm::world::Error),
+    Assemble(#[from] world::asm::world::Error),
     /// 随机源登记失败（同 seed 二次登记 ⇒ `SeedReuse { seed, first_site }`）。
     #[error("random source registration failed: {0}")]
-    Seed(#[from] kernel_engine::rng_book::Error),
+    Seed(#[from] kernel::engine::rng_book::Error),
     /// 配置面失败（负数种子也折进这里，见 [`build_world`]）。
     #[error("config face rejected: {0}")]
-    Config(#[from] world_mech::config::Error),
+    Config(#[from] world::mech::config::Error),
     /// 拉起推理服务进程失败（程序不存在 / 不可执行 / 无权限）。
     #[error("spawn inference service failed: {source}")]
     Spawn {
@@ -524,15 +524,15 @@ pub enum Error {
 
 /// 探针节奏常量（健康探针采样间隔 / 连续失败阈值 / 显存采样间隔）、**两档预算**
 /// （启动期就绪预算 / 运行期单次探针预算）与**控制面卸载预算**的定义点都在
-/// `kernel_schema::tuning`（`refactor-spec-v2/02-crate与目标文件.md:17`「数值可调项单源」）。
+/// `kernel::schema::tuning`（`refactor-spec-v2/02-crate与目标文件.md:17`「数值可调项单源」）。
 ///
 /// 本处只做**路径再导出**：既有引用路径 `app::wiring::HEALTH_PROBE_INTERVAL_S` 等不变，
-/// 定义点与文档正文见 [`kernel_schema::tuning`]。
+/// 定义点与文档正文见 [`kernel::schema::tuning`]。
 ///
 /// 三档预算**不得互相顶替**（`arch-flint.md` **R11** 锚点）：[`LLM_CLIENT_READY_BUDGET_S`] 是
 /// **启动期就绪预算**（等 `/health` 首次应答），[`LLM_CLIENT_PROBE_BUDGET_S`] 是**运行期单次
 /// 健康探针**的预算（客户端侧），[`UNLOAD_BUDGET`] 是**控制面卸载**的等待上限。
-pub use kernel_schema::tuning::{
+pub use kernel::schema::tuning::{
     HEALTH_FAIL_STREAK, HEALTH_PROBE_INTERVAL_S, LLM_CLIENT_PROBE_BUDGET_S,
     LLM_CLIENT_READY_BUDGET_S, UNLOAD_BUDGET, VRAM_PROBE_INTERVAL_S,
 };
@@ -590,7 +590,7 @@ pub fn stop_inference(child: &mut Child) -> Result<(), Error> {
 
 /// 控制面卸载（M9 · 关闭序第①段）：`POST <control>/models/unload`，等 `Ok`。
 ///
-/// **失败面**：本函数的失败由被调 crate 的 `llm_client::error::Error` **直接承载**，**不**塞进
+/// **失败面**：本函数的失败由被调 crate 的 `llm::error::Error` **直接承载**，**不**塞进
 /// 本模块的 [`Error`]（本模块的 `Error` 只承载装配 / 随机源 / 配置 / 三个进程面变体）。
 /// 调用点据此**打印后继续**关闭序的后两段（drop 客户端 → 终止进程）——卸载失败不应让
 /// 子进程泄漏。
@@ -601,7 +601,7 @@ pub fn stop_inference(child: &mut Child) -> Result<(), Error> {
 pub async fn unload_models(
     t: &Transport,
     instance_id: &str,
-) -> Result<(), llm_client::error::Error> {
+) -> Result<(), llm::error::Error> {
     t.model_unload(instance_id).await.map(|_health| ())
 }
 
@@ -670,25 +670,25 @@ pub fn spawn_vram_probe(t: Transport) -> tokio::task::JoinHandle<()> {
 /// Returns a concise diagnostic string when streams/cards fail to open or pack validation fails.
 pub fn export_material_pack(
     run_dir: &Path,
-    ledger: &mut kernel_schema::port::Ledger,
+    ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<Option<PathBuf>, String> {
     let event_log =
-        kernel_store::eventlog::Log::open(run_dir).map_err(|err| format!("open events: {err}"))?;
+        kernel::store::eventlog::Log::open(run_dir).map_err(|err| format!("open events: {err}"))?;
     let (events, _ev_report) = event_log.scan_lenient();
     if events.is_empty() {
         return Ok(None);
     }
     let atom_log =
-        kernel_store::atomlog::Log::open(run_dir, kernel_schema::port::LEDGER_TAIL_CAP)
+        kernel::store::atomlog::Log::open(run_dir, kernel::schema::port::LEDGER_TAIL_CAP)
             .map_err(|err| format!("open atoms: {err}"))?;
     let (atoms, _atom_report) = atom_log.scan_lenient();
     let edges = atom_log.edges().to_vec();
-    let state_store = kernel_store::state::Store::open(run_dir, atom_log.stream())
+    let state_store = kernel::store::state::Store::open(run_dir, atom_log.stream())
         .map_err(|err| format!("open state: {err}"))?;
     let cards = load_cards(run_dir).map_err(|err| format!("load cards: {err}"))?;
     let agent_rows = build_agent_rows(&cards, &state_store);
     let world_state = state_store.state();
-    let inputs = kernel_store::pack_export::Inputs {
+    let inputs = kernel::store::pack_export::Inputs {
         run_dir,
         events: &events,
         atoms: &atoms,
@@ -696,7 +696,7 @@ pub fn export_material_pack(
         world_state,
         agent_rows: &agent_rows,
     };
-    kernel_store::pack_export::export_pack(inputs, None, ledger)
+    kernel::store::pack_export::export_pack(inputs, None, ledger)
         .map_err(|err| format!("export pack: {err}"))?;
     Ok(Some(run_dir.join("material_pack.json")))
 }
@@ -704,9 +704,9 @@ pub fn export_material_pack(
 /// Build honest 16-key `material_pack::Row` records from `cards.yaml` + persisted `state.store`.
 fn build_agent_rows(
     cards: &[Card],
-    state: &kernel_store::state::Store,
-) -> Vec<kernel_schema::material_pack::Row> {
-    use kernel_schema::material_pack::{Anxiety, Authority, Needs, Row as PackRow};
+    state: &kernel::store::state::Store,
+) -> Vec<kernel::schema::material_pack::Row> {
+    use kernel::schema::material_pack::{Anxiety, Authority, Needs, Row as PackRow};
 
     cards
         .iter()
@@ -722,7 +722,7 @@ fn build_agent_rows(
                 .map(str::to_owned)
                 .or_else(|| card.location.clone())
                 .unwrap_or_default();
-            let read_f64 = |s: &kernel_store::state::Store, key: &str| {
+            let read_f64 = |s: &kernel::store::state::Store, key: &str| {
                 s.read(key).and_then(|entry| entry.value.as_f64())
             };
             let needs = match (

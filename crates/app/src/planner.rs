@@ -4,11 +4,11 @@
 //!   [`ProposalSource::Fallback`]（不伪装 LLM 输出）。
 //! - 实时 LLM 窗口到来后，无需改动调用方即可输出结构化移动/交易/言说/行动提案。
 
-use kernel_schema::consts::Model;
-use kernel_schema::port::{Ask, Request};
+use kernel::schema::consts::Model;
+use kernel::schema::port::{Ask, Request};
 use serde::{Deserialize, Serialize};
-use world_asm::turn::{Kind, Plan};
-use world_asm::world::Perception;
+use world::asm::turn::{Kind, Plan};
+use world::asm::world::Perception;
 
 /// 规划来源：区分真 LLM 提案与离线确定性规则回退。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -178,7 +178,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
     }
 }
 
-/// 将已校验的 [`ActionProposal`] 转换为 `world_asm::turn::Plan`。
+/// 将已校验的 [`ActionProposal`] 转换为 `world::asm::turn::Plan`。
 #[must_use]
 pub fn to_plan(actor: &str, proposal: &ActionProposal, cause_eid: Option<i64>) -> Plan {
     let kind = if proposal.kind == "speech" {

@@ -21,14 +21,14 @@ use app::cli::{Cli, Command, Exit, exit_code};
 use app::config::Config;
 use app::wiring::Asker;
 use clap::Parser as _;
-// 退出码常量：定义点在 `kernel_schema::tuning`（`refactor-spec-v2/02-crate与目标文件.md:17`
+// 退出码常量：定义点在 `kernel::schema::tuning`（`refactor-spec-v2/02-crate与目标文件.md:17`
 // 「数值可调项单源」），本文件只 `use`。`USAGE_CODE`（64 / `EX_USAGE`）**不进** [`Exit`]
 // 闭集：2 是配置错误的语义位，用法错误必须可与之判别
 // （`refactor-spec-v2/02-crate与目标文件.md:421`）；配置错误的码值走 `Exit::Config` 的
 // `code()`，别处不再取字面量。
-use kernel_schema::port::Ledger;
-use kernel_schema::tuning::{LLM_CLIENT_READY_BUDGET_S, USAGE_CODE};
-use world_asm::engine::Refuse;
+use kernel::schema::port::Ledger;
+use kernel::schema::tuning::{LLM_CLIENT_READY_BUDGET_S, USAGE_CODE};
+use world::asm::engine::Refuse;
 
 /// run_dir 级租约的文件名（与 `world_asm` 装配期租约同源：
 /// `refactor-spec-v2/specs/world_asm.md:376` 的「守卫载体升级为**租约文件**
@@ -119,7 +119,7 @@ async fn main() -> ExitCode {
         }
     };
     // ② 就绪等待：预算是**启动期就绪预算** `LLM_CLIENT_READY_BUDGET_S`（唯一定义点在
-    // `kernel_schema::tuning`），与运行期单次探针预算 `LLM_CLIENT_PROBE_BUDGET_S`（同模块）
+    // `kernel::schema::tuning`），与运行期单次探针预算 `LLM_CLIENT_PROBE_BUDGET_S`（同模块）
     // **是两个数**，不得互相顶替（`refactor-spec-v2/03-推理后端与客户端.md:189`-`:190`）。
     // 就绪预算**按本机三层装载口径重定**（GGUF 单文件 mmap + NVMe 冷页惰性分页 → RAM 专家
     // 全集 → VRAM 热集），**首 token 不等全量载入**——旧口径「整份权重一次性载入」不成立
@@ -260,7 +260,7 @@ async fn chain(
         seed,
         config: cfg.worldsim.clone(),
     };
-    let mut registry = kernel_engine::rng_book::Registry::default();
+    let mut registry = kernel::engine::rng_book::Registry::default();
     let mut world = match app::wiring::build_world_with_registry(&args, asker, &mut registry) {
         Ok(world) => world,
         Err(err) => {
@@ -268,8 +268,8 @@ async fn chain(
             return finish(Exit::Failure);
         }
     };
-    let prior_evals = app::worldsim_pipe::load_agent_eval(run_dir);
-    if app::worldsim_pipe::plan_for_turn(run_dir, 0, &prior_evals).is_none() {
+    let prior_evals = app::pipeline::load_agent_eval(run_dir);
+    if app::pipeline::plan_for_turn(run_dir, 0, &prior_evals).is_none() {
         eprintln!(
             "app: wiring: 运行目录缺回合计划输入（{}cards.yaml 的角色卡）",
             run_dir.display()
@@ -284,7 +284,7 @@ async fn chain(
             Some((actor, class, cause_eid)) => (actor, Some(class), cause_eid),
             None => {
                 let Some(fallback_plan) =
-                    app::worldsim_pipe::plan_for_turn(run_dir, idx, &prior_evals)
+                    app::pipeline::plan_for_turn(run_dir, idx, &prior_evals)
                 else {
                     stop.abort();
                     return finish(Exit::Failure);
@@ -307,10 +307,10 @@ async fn chain(
         }
         let plan = app::planner::to_plan(&actor, &proposal, cause_eid);
         tracing::debug!(?source, actor, "planned turn");
-        match world_asm::engine::run_round(&mut world, &plan, turn_class, asker).await {
+        match world::asm::engine::run_round(&mut world, &plan, turn_class, asker).await {
             Ok(summary) => {
                 if let Some(trade) = proposal.trade.as_ref()
-                    && summary.judge_state == world_mech::judge::Voted::Ok
+                    && summary.judge_state == world::mech::judge::Voted::Ok
                     && world
                         .apply_trade(&trade.mode, &actor, &trade.dst, &trade.good, trade.qty)
                         .is_err()
@@ -339,7 +339,7 @@ async fn chain(
     stop.abort();
     // 释放世界句柄后再打开流件导出素材包与评估快照，确保单写者边界清晰。
     drop(world);
-    match app::worldsim_pipe::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger) {
+    match app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger) {
         Ok((Some(path), evals)) => {
             eprintln!(
                 "app: worldsim: 完成（pack={}, agents={}）",
@@ -358,7 +358,7 @@ async fn chain(
 
 /// ⑦ `resume`：从既有 `run_dir` 的 checkpoint 恢复出世界并推进一回合，随后落新断点档并刷新导出物。
 ///
-/// 无 checkpoint ⇒ `world_asm::engine::resume` 的 `Rewind::MissingCheckpoint`，退出码非 0，
+/// 无 checkpoint ⇒ `world::asm::engine::resume` 的 `Rewind::MissingCheckpoint`，退出码非 0，
 /// **不静默新建世界**。
 async fn resume(
     run_dir: &Path,
@@ -366,7 +366,7 @@ async fn resume(
     gate: &app::wiring::Gate,
     ledger: &mut Ledger,
 ) -> ExitCode {
-    let mut world = match world_asm::engine::resume(run_dir, asker).await {
+    let mut world = match world::asm::engine::resume(run_dir, asker).await {
         Ok(world) => world,
         Err(err) => {
             eprintln!(
@@ -377,8 +377,8 @@ async fn resume(
         }
     };
     let turn_idx = usize::try_from(world.turn()).unwrap_or(0);
-    let prior_evals = app::worldsim_pipe::load_agent_eval(run_dir);
-    let Some(plan) = app::worldsim_pipe::plan_for_turn(run_dir, turn_idx, &prior_evals) else {
+    let prior_evals = app::pipeline::load_agent_eval(run_dir);
+    let Some(plan) = app::pipeline::plan_for_turn(run_dir, turn_idx, &prior_evals) else {
         eprintln!(
             "app: wiring: 续跑缺回合计划输入（{}cards.yaml 的角色卡）",
             run_dir.display()
@@ -386,7 +386,7 @@ async fn resume(
         return finish(Exit::Failure);
     };
     let stop = spawn_stop(world.cancel_handle());
-    let summary = match world_asm::engine::run_round(&mut world, &plan, None, asker).await {
+    let summary = match world::asm::engine::run_round(&mut world, &plan, None, asker).await {
         Ok(summary) => summary,
         Err(Refuse::State(fault)) => {
             stop.abort();
@@ -408,7 +408,7 @@ async fn resume(
     }
     drop(world);
     if let Err(err) =
-        app::worldsim_pipe::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger)
+        app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger)
     {
         eprintln!("app: worldsim: 续跑后导出失败：{err}");
         return finish(Exit::Failure);
@@ -418,7 +418,7 @@ async fn resume(
 
 /// ⑦ `check-run-dir`：输出各流件的 `Report` 与首个坏字节偏移（**只报告、不删除、不改写**）。
 fn report(run_dir: &Path) -> ExitCode {
-    let reports = match kernel_store::diagnostics::scan_run_dir(run_dir) {
+    let reports = match kernel::store::diagnostics::scan_run_dir(run_dir) {
         Ok(reports) => reports,
         Err(err) => {
             eprintln!("app: wiring: 诊断失败（{}）：{err}", run_dir.display());
@@ -442,7 +442,7 @@ fn report(run_dir: &Path) -> ExitCode {
 /// （`refactor-spec-v2/10-能力-画面组合根与门禁.md:451`）。
 ///
 /// 返回的任务句柄在回合结束后 `abort()`（回合已结束则不再需要监听）。
-fn spawn_stop(cancel: kernel_schema::port::Cancel) -> tokio::task::JoinHandle<()> {
+fn spawn_stop(cancel: kernel::schema::port::Cancel) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         if let Err(err) = tokio::signal::ctrl_c().await {
             eprintln!("app: wiring: ctrl_c 监听失败：{err}");
@@ -452,7 +452,7 @@ fn spawn_stop(cancel: kernel_schema::port::Cancel) -> tokio::task::JoinHandle<()
     })
 }
 
-// plan_for 已收敛至 `app::worldsim_pipe::plan_for_turn`（支持多角色轮转与涌现目标消费）。
+// plan_for 已收敛至 `app::pipeline::plan_for_turn`（支持多角色轮转与涌现目标消费）。
 
 /// 配置目录：`chain` 的 `--config-dir`；其余情形取相对目录 `configs`（模块文档第 3 条）。
 fn config_dir(cmd: &Command) -> PathBuf {

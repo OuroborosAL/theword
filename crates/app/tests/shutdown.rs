@@ -2,7 +2,7 @@
 //! → 终止进程** → 退出）与两个探针的可测面按规格固定。
 //!
 //! **本测试不发真信号**（`ctrl_c` 会打断测试进程本身、且不可移植）：改用 §11.15.11 指定的
-//! 等价驱动——`kernel_schema::port::Cancel` 的取消句柄（`app::main` 的 `ctrl_c` 处理器就是
+//! 等价驱动——`kernel::schema::port::Cancel` 的取消句柄（`app::main` 的 `ctrl_c` 处理器就是
 //! 调它的 `cancel()`，`08:1398-1406`）。
 //!
 //! 可测面口径（§1.7.1）：`spawn_inference` / `await_ready` / `stop_inference` /
@@ -25,16 +25,16 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use app::wiring::{HEALTH_FAIL_STREAK, HEALTH_PROBE_INTERVAL_S, VRAM_PROBE_INTERVAL_S};
-use kernel_schema::material_pack::Persona;
-use kernel_schema::model::Class;
-use kernel_schema::port::{Ask, Cancel, Pending, Reply, Request};
-use llm_client::client::Health;
-use llm_client::transport::Transport;
+use kernel::schema::material_pack::Persona;
+use kernel::schema::model::Class;
+use kernel::schema::port::{Ask, Cancel, Pending, Reply, Request};
+use llm::client::Health;
+use llm::transport::Transport;
 use support::assert_matches;
-use world_asm::engine::{Refuse, run_round};
-use world_asm::turn::{Kind, Plan};
-use world_asm::world::{Card, Spec, World};
-use world_mech::config::Snapshot;
+use world::asm::engine::{Refuse, run_round};
+use world::asm::turn::{Kind, Plan};
+use world::asm::world::{Card, Spec, World};
+use world::mech::config::Snapshot;
 
 mod common;
 
@@ -64,7 +64,7 @@ fn fixture(name: &str) -> PathBuf {
 ///
 /// 装配期读到的段不止本测试显式用到的三段：`World::new` 在装配第 ⑤ 步读 `weather` 段、
 /// 第 ⑦ 步读 `economy` 段（`rewrite/crates/world_asm/src/world.rs:290-292` 与 `:430`），
-/// 缺段即 `Error::Config`（`world_asm::world::Error::Config`），故本夹具把这两段也补齐；
+/// 缺段即 `Error::Config`（`world::asm::world::Error::Config`），故本夹具把这两段也补齐；
 /// 键面照同 crate `tests/wiring.rs` 的同一夹具口径。
 fn snapshot() -> Snapshot {
     let mut values: HashMap<String, Arc<str>> = HashMap::new();
@@ -106,7 +106,7 @@ fn snapshot() -> Snapshot {
     numbers.insert("judge.votes_high".to_string(), 1.0);
     numbers.insert("judge.drive_delta_limit".to_string(), 1.0);
 
-    // weather 段（装配第 ⑤ 步；四界须严格递增，见 `world_mech::config::Weather`）。
+    // weather 段（装配第 ⑤ 步；四界须严格递增，见 `world::mech::config::Weather`）。
     flags.insert("weather.enabled".to_string(), true);
     for (key, value) in [
         ("weather.period", 3.0),
@@ -232,7 +232,7 @@ fn probe_signatures_have_no_sink() {
         app::wiring::spawn_health_probe;
     let _vram: fn(Transport) -> tokio::task::JoinHandle<()> = app::wiring::spawn_vram_probe;
 
-    // 健康快照三变体（`03:70`；定义点 `llm_client::client`，app 不另立第四个 Health）。
+    // 健康快照三变体（`03:70`；定义点 `llm::client`，app 不另立第四个 Health）。
     assert_matches!(Health::Unknown, Health::Unknown);
     assert_matches!(
         Health::Unhealthy { consecutive: 3 },
@@ -361,17 +361,17 @@ async fn cancel_stops_further_turns() {
 #[test]
 fn decon_ledger_is_injectable_as_sink() {
     // §11.15.5：decon 侧那本账由 `app::wiring::decon_ledger()` 构造，并能作为
-    // `&mut dyn kernel_schema::port::Sink` 注入（世界域那本在 `World.sink`，app 不构造）。
-    fn want_sink(_sink: &mut dyn kernel_schema::port::Sink) {}
+    // `&mut dyn kernel::schema::port::Sink` 注入（世界域那本在 `World.sink`，app 不构造）。
+    fn want_sink(_sink: &mut dyn kernel::schema::port::Sink) {}
 
     // §11.15.9：降级硬失败（`Loud`）可作 `&dyn port::Error` 分类。
-    fn want_error(_e: &dyn kernel_schema::port::Error) {}
+    fn want_error(_e: &dyn kernel::schema::port::Error) {}
 
     let mut ledger = app::wiring::decon_ledger();
     want_sink(&mut ledger);
 
-    let loud = kernel_schema::port::Loud {
-        kind: kernel_schema::port::Kind::JudgeVoteFailed,
+    let loud = kernel::schema::port::Loud {
+        kind: kernel::schema::port::Kind::JudgeVoteFailed,
         note: String::from("停机"),
     };
     want_error(&loud);

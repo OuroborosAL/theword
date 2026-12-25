@@ -1,29 +1,40 @@
 # theword — World-Simulation Stack
 
-This repository contains the self-contained world-simulation workspace: the kernel runtime, world mechanics/assembly, and narrative cognition/simulation primitives. The novel-construction chain (`novel`) has been split out to the `storygen` handoff package; the text-extraction half lives in the sibling repo [OuroborosAL/decon](https://github.com/OuroborosAL/decon).
+Pure `worldsim` workspace organized as **4 cohesive domain modules + 1 thin trunk (`app`)**:
+
+```text
+          app  (薄主干：CLI / 规划 / 编排 / 外部端口)
+      ┌────┼────┬────┐
+   world  mind  llm  │
+      └────┼────┴────┘
+         kernel  (底座内核：契约 / 引擎 / 存储)
+```
 
 ## Layout
 
-- `crates/kernel_schema` — kernel data model, validation, digest, IO, port contracts (incl. cross-midnight 24h turn invariant).
-- `crates/kernel_engine` — deterministic runtime substrate: clocks with day-coordinate carry, seeded RNG registry, tuning constants.
-- `crates/kernel_store` — per-book world object store (atoms / edges / events), read-only `edges(&self)` export.
-- `crates/world_mech` — world mechanics: worldview constraints, judge, economy, weather, sight/observation faces, degrade ledger.
-- `crates/world_asm` — world assembly and the turn machine (`run_round`, `clock`/`cfg` checkpoint partitions, `place_count` persistence, causal edges, economy settle, cumulative cost deltas, append-only degrade ledger, FNV-1a `snapshot_dir`).
-- `crates/narrative_primitives` — primitive indexing/search/temporal utilities.
-- `crates/narrative_core` — narrative cognition core (modes, probability, material-pack reading).
-- `crates/narrative_agent` — agent persona & Jungian evolution layer.
-- `crates/narrative_sim` — narrative simulation: worldmodel, drives, planning, intents, graphops, retrieval, salience.
-- `crates/llm_client` — schema-bound model client and transport boundary.
-- `crates/support` — internal test-support crate.
+- `crates/kernel/` — **底座内核大模组**
+  - `src/schema/` — 共享契约底座（闭集宏 `wire_closed_set!`、数据模型、错误根、原子 IO、端口 trait、素材包十三闸）
+  - `src/engine/` — 确定性内核（逻辑钟与跨午夜进位、天光曲线、6 流 PRNG 与跨世界防重、空间网格与寻路、调度队列）
+  - `src/store/` — 流件与状态真源（atoms / edges / events、`Store` 唯一写入口、分区检查点、只读 `edges(&self)` 与素材包导出）
+- `crates/world/` — **世界推演大模组**
+  - `src/mech/` — 机制层（角色、经济两闸与结算、K 票判定、缓存、审计、一致性哨兵、天气、视线、世界观、观察面）
+  - `src/asm/` — 装配与固定五步回合引擎（`World`、`Turn` 状态机、`Engine` 主循环、感知快照、移动、目击、记忆、声誉社交、死亡退环、交易执行）
+- `crates/mind/` — **角色心智与设定大模组**
+  - `src/primitives/` — 纯原语底座（基线统计、比例帽、时间解析、文本规范化、闭集）
+  - `src/adapter/` — 世界观只读适配层（`material_pack` → 只读 `View`、配置与降级转发）
+  - `src/persona/` — 画像与人格演化（构建判定、画像模板、荣格四层演化、心理增信）
+  - `src/sim/` — 心智推演与建卡基线（瞬态状态、驱力、意图、规划、世界常态基线、导演契约类型）
+- `crates/llm/` — **推理传输大模组**（schema 绑定 HTTP 客户端、传输白名单、SSE 解析、JSON 抢救、48 字尾窗复读熔断）
+- `crates/app/` — **唯一薄主干（Trunk）**：仅依赖 `kernel` / `world` / `mind` / `llm` 四个大模组，包含 `cli`、`config`、`roundlock`、`planner`、`pipeline`、`wiring`、`main`（子命令：`chain` / `resume` / `check-run-dir`）。
+- `crates/support/` — 测试断言支撑（dev-only）。
 
 ## Verification
 
 ```bash
-cargo fmt --all --check
-cargo test --workspace
 cargo check --workspace --all-targets
+cargo test --workspace --no-fail-fast
 ```
 
-## Mirror scope
+## Scope
 
-`crates/novel` (`storygen`), extraction pipeline (`decon_next` / `psychepipe`), visualization layer (`face_bevy`), deferred combat modules (`combat`, `combat_mc`, `combat_plan`, `mini_goap`, `psychodynamics`), composition-root binary (`app`), and gate tooling (`tools`) are excluded from this mirror.
+`novel` (`storygen`), `decon_next` / `psychepipe` (sibling repo [OuroborosAL/decon](https://github.com/OuroborosAL/decon)), `face_bevy`, deferred combat modules (`combat*`, `mini_goap`, `psychodynamics`), and upstream gate tooling (`tools`) are excluded.

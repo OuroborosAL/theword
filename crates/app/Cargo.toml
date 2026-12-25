@@ -5,41 +5,29 @@ edition.workspace = true
 publish = false
 
 [dependencies]
-kernel_schema = { workspace = true }
-kernel_engine = { workspace = true }
-kernel_store = { workspace = true }
-world_mech = { workspace = true }
-world_asm = { workspace = true }
-llm_client = { workspace = true }
-narrative_primitives = { workspace = true }
-narrative_core = { workspace = true }
-narrative_agent = { workspace = true }
-narrative_sim = { workspace = true }
+# 主干只连接 4 个大模组：kernel / world / mind / llm
+kernel = { workspace = true }
+world = { workspace = true }
+mind = { workspace = true }
+llm = { workspace = true }
+
 clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_yaml = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
+toml = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
-serde = { workspace = true }
-# serde_json：集成测试读流件行（`atoms.jsonl` / `edges.jsonl` / `events.jsonl` 的 aid / eid）
-# 与构造 `kernel_schema::chat_json::Reply` 的载荷（`serde_json::value::RawValue`）。
-serde_json = { workspace = true }
-# thiserror：`app::config::Error` / `app::wiring::Error` 的 `#[derive(Debug, thiserror::Error)]`
-# （规格 §1.7.3 / §3「config.rs」错误面）。
-thiserror = { workspace = true }
-serde_yaml = { workspace = true }
-toml = { workspace = true }
 
 [dev-dependencies]
 support = { workspace = true }
 
-# 性能基线采集面（M1–M5 实测）：`cargo bench -p app --bench perf_probe -- --out <测量件>`。
-# 自定义 harness（`harness = false`）：仓内无 criterion（workspace 依赖清单禁自加第三方
-# bench 框架），与 `kernel_engine/benches/clock.rs`、`narrative_core/benches/log_tail.rs` 同口径。
 [[bench]]
 name = "perf_probe"
 path = "benches/perf_probe.rs"
 harness = false
 
-# 继承根 [workspace.lints]（clippy deny 五项 + rust warn 三项）
 [lints]
 workspace = true

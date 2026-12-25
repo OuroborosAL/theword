@@ -21,7 +21,7 @@ const MODEL_SECTION: &str = "model";
 /// `[model]` 段里的模型名键（`refactor-spec-v2/03-推理后端与客户端.md:148`）。
 const MODEL_NAME_KEY: &str = "name";
 
-/// `strata.toml` 里承载 `llm_client::client::Config` 六字段的段名。
+/// `strata.toml` 里承载 `llm::client::Config` 六字段的段名。
 const CLIENT_SECTION: &str = "client";
 
 /// `strata.toml` 里承载静态白名单的段名（`refactor-spec-v2/03-推理后端与客户端.md:255`：
@@ -29,7 +29,7 @@ const CLIENT_SECTION: &str = "client";
 const SECURITY_SECTION: &str = "security";
 
 /// 静态白名单的键名（`[security].allow_hosts`；空数组是构造期失败，由
-/// `llm_client::client::Config::validate` 判）。
+/// `llm::client::Config::validate` 判）。
 const ALLOW_HOSTS_KEY: &str = "allow_hosts";
 
 /// `RUST_LOG` 的 env 键（`refactor-spec-v2/10-能力-画面组合根与门禁.md:426`）。
@@ -68,13 +68,13 @@ const INFERENCE_ARGS_DIAG: &str = "inference.args";
 #[derive(Debug)]
 pub struct Config {
     /// 四份 worldsim YAML 一次反序列化出的八段不可变快照。
-    pub worldsim: world_mech::config::Snapshot,
+    pub worldsim: world::mech::config::Snapshot,
     /// 推理客户端配置（六字段闭集，`refactor-spec-v2/03-推理后端与客户端.md:76`）；明文
     /// `api_key` 键在反序列化期失败。
-    pub strata: llm_client::client::Config,
+    pub strata: llm::client::Config,
     /// 叙事域配置（`refactor-spec-v2/02-crate与目标文件.md:538`；键面权威是
     /// `rewrite/configs/narrative.toml`）。
-    pub narrative: narrative_core::config::Config,
+    pub narrative: mind::adapter::config::Config,
     /// 模型名：取自 `strata.toml` 的 `[model].name`
     /// （`refactor-spec-v2/03-推理后端与客户端.md:148`）。
     pub model_name: String,
@@ -105,8 +105,8 @@ pub enum Error {
 
     /// YAML 解析失败。
     ///
-    /// 载荷口径：worldsim 四件的 YAML 由 `world_mech::config::snapshot` 解析，它的
-    /// `world_mech::config::Error` 不在本错误面的四个变体里 ⇒ 本件把它的失败面**折成本变体**，
+    /// 载荷口径：worldsim 四件的 YAML 由 `world::mech::config::snapshot` 解析，它的
+    /// `world::mech::config::Error` 不在本错误面的四个变体里 ⇒ 本件把它的失败面**折成本变体**，
     /// `path` 取它的 `origin`，`source` 承载一行诊断文本（原错误面经 `{:?}` 原样保留）。
     /// 本件不自己解析 YAML（`serde_yaml` 仅作本变体的载荷类型）。
     #[error("配置 YAML 解析失败：{path}：{source}")]
@@ -128,9 +128,9 @@ pub enum Error {
 /// 一次读定：四份 worldsim YAML + strata.toml + decon.toml + narrative.toml。
 pub fn load(config_dir: &Path) -> Result<Config, Error> {
     let worldsim =
-        world_mech::config::snapshot(&config_dir.join(WORLDSIM_DIR)).map_err(snapshot_failure)?;
+        world::mech::config::snapshot(&config_dir.join(WORLDSIM_DIR)).map_err(snapshot_failure)?;
     let (strata, model_name) = read_strata(config_dir)?;
-    let narrative = read_toml::<narrative_core::config::Config>(config_dir, NARRATIVE_FILE)?;
+    let narrative = read_toml::<mind::adapter::config::Config>(config_dir, NARRATIVE_FILE)?;
     let log_level = log_level()?;
     Ok(Config {
         worldsim,
@@ -261,7 +261,7 @@ where
 }
 
 /// 读 `strata.toml`：先取 `[model].name`，再把六字段子表转成客户端配置。
-fn read_strata(dir: &Path) -> Result<(llm_client::client::Config, String), Error> {
+fn read_strata(dir: &Path) -> Result<(llm::client::Config, String), Error> {
     let text = read_text(dir, STRATA_FILE)?;
     let path = dir.join(STRATA_FILE);
     let doc = toml::from_str::<toml::Table>(&text).map_err(|source| Error::BadToml {
@@ -301,7 +301,7 @@ fn read_strata(dir: &Path) -> Result<(llm_client::client::Config, String), Error
     let mut fields = client.clone();
     fields.insert(ALLOW_HOSTS_KEY.to_string(), allow_hosts.clone());
     let strata = toml::Value::Table(fields)
-        .try_into::<llm_client::client::Config>()
+        .try_into::<llm::client::Config>()
         .map_err(|source| Error::BadToml {
             path,
             source: Box::new(source),
@@ -309,16 +309,16 @@ fn read_strata(dir: &Path) -> Result<(llm_client::client::Config, String), Error
     Ok((strata, model_name))
 }
 
-/// `world_mech::config::snapshot` 的失败面 → 本文件的四变体。
+/// `world::mech::config::snapshot` 的失败面 → 本文件的四变体。
 ///
 /// 映射口径（本件对「上游错误面不在四变体里」的处置，见 [`Error::BadYaml`] 的文档）：
 /// `BadYaml` ⇒ [`Error::BadYaml`]（`path` = 上游 `origin`，`source` 承载带行号的诊断）；
 /// `BadValue { why: MissingKey { key } }` ⇒ [`Error::Missing`]（上游用它表示「该件读不到」）；
 /// 其余 `BadValue` ⇒ [`Error::BadValue`]（`key` 逐字透传上游的静态键）；上游闭集带
 /// `#[non_exhaustive]`，末臂兜一个静态键。
-fn snapshot_failure(err: world_mech::config::Error) -> Error {
+fn snapshot_failure(err: world::mech::config::Error) -> Error {
     match err {
-        world_mech::config::Error::BadYaml { origin, line, why } => {
+        world::mech::config::Error::BadYaml { origin, line, why } => {
             let mut detail = String::with_capacity(64);
             let _ = write!(detail, "第 {line} 行（{why:?}）");
             Error::BadYaml {
@@ -328,11 +328,11 @@ fn snapshot_failure(err: world_mech::config::Error) -> Error {
                 source: <serde_yaml::Error as serde::de::Error>::custom(detail),
             }
         }
-        world_mech::config::Error::BadValue {
-            why: world_mech::Config::MissingKey { key },
+        world::mech::config::Error::BadValue {
+            why: world::mech::Config::MissingKey { key },
             ..
         } => Error::Missing { key },
-        world_mech::config::Error::BadValue { key, .. } => Error::BadValue { key },
+        world::mech::config::Error::BadValue { key, .. } => Error::BadValue { key },
         _ => Error::BadValue { key: "worldsim" },
     }
 }

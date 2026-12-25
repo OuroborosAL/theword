@@ -216,7 +216,7 @@ const SIGHT: &str = r#"sight:
 /// `02-crate与目标文件.md:773` 把该件登记为「推理客户端配置 + `[security].allow_hosts`
 /// 静态白名单（六字段闭集）」，`model_name` 的唯一来源是 `strata.toml` 的 `[model].name`
 /// （`crates/app/src/config.rs:47`-`:52` 的 `MODEL_SECTION` / `MODEL_NAME_KEY` 与 `:388`-`:401`
-/// 的读取面；`03:148`），而 `llm_client::client::Config` 是**扁平六字段** +
+/// 的读取面；`03:148`），而 `llm::client::Config` 是**扁平六字段** +
 /// `deny_unknown_fields`（`crates/llm_client/src/client.rs:59-94`）——三者在同一份 TOML 里
 /// 可并存的最小形状就是：五键落 `[client]` 子表、`allow_hosts` 落 `[security]`、
 /// 模型名落 `[model]`。`app::config::read_strata` 把 `[client]` 与 `[security].allow_hosts`
@@ -241,7 +241,7 @@ batch_width = 8
 hypo_enabled = false
 "#;
 
-/// `narrative.toml` 夹具：键面逐字取 `narrative_core::config::Config`（两字段 + 拒未知键）。
+/// `narrative.toml` 夹具：键面逐字取 `mind::adapter::config::Config`（两字段 + 拒未知键）。
 const NARRATIVE: &str = r#"aux_enabled = false
 aux_api_base = ""
 "#;
@@ -500,8 +500,8 @@ fn env_read_points_live_only_in_config_and_the_client_credential_face() {
         hit,
         vec![
             "app/src/config.rs".to_string(),
-            "llm_client/src/client.rs".to_string(),
+            "llm/src/client.rs".to_string(),
         ],
-        "env 读点的文件集合必须恰为 {{app/src/config.rs, llm_client/src/client.rs}}"
+        "env 读点的文件集合必须恰为 {{app/src/config.rs, llm/src/client.rs}}"
     );
 }

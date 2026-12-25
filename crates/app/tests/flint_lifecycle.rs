@@ -23,8 +23,8 @@ use app::wiring::{
     LLM_CLIENT_READY_BUDGET_S, VRAM_PROBE_INTERVAL_S, await_ready, spawn_health_probe,
     spawn_inference, spawn_vram_probe, stop_inference,
 };
-use llm_client::client::Health;
-use llm_client::transport::{Route, Transport};
+use llm::client::Health;
+use llm::transport::{Route, Transport};
 use support::assert_matches;
 use tokio::sync::watch;
 
@@ -96,11 +96,11 @@ impl Mock {
         self.recorded.lock().unwrap().clone()
     }
 
-    /// 六字段配置（`llm_client::client::Config` 只经反序列化构造）。
+    /// 六字段配置（`llm::client::Config` 只经反序列化构造）。
     ///
     /// `api_key_env` 取 `null` ⇒ 客户端不带 `Authorization` 头，本用例因此**不读 env**
     /// （也免去测试进程的全局 env 副作用）。
-    fn config(&self) -> llm_client::client::Config {
+    fn config(&self) -> llm::client::Config {
         let text = format!(
             "{{\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":{},\
               \"api_key_env\":null,\"timeout_s\":5,\
@@ -113,7 +113,7 @@ impl Mock {
     /// 一个指向本 mock 的传输对象（`Transport::new` 需要调用方给出 HTTP 客户端，
     /// 故 app 侧走 `Client::new` 再取 `transport()`——见 `_plan/app-plan.json` notes 第 5 条）。
     fn transport(&self) -> Transport {
-        let client = llm_client::Client::new(self.config()).expect("客户端可构造");
+        let client = llm::Client::new(self.config()).expect("客户端可构造");
         client.transport().clone()
     }
 }
@@ -356,8 +356,8 @@ async fn lifecycle_against_a_real_service() {
 
     let text = "{\"scheme\":\"http\",\"host\":\"127.0.0.1\",\"port\":8080,\
                 \"timeout_s\":5,\"allow_hosts\":[\"127.0.0.0/8\"]}";
-    let cfg: llm_client::client::Config = serde_json::from_str(text).expect("客户端配置可反序列化");
-    let client = llm_client::Client::new(cfg).expect("客户端可构造");
+    let cfg: llm::client::Config = serde_json::from_str(text).expect("客户端配置可反序列化");
+    let client = llm::Client::new(cfg).expect("客户端可构造");
     let transport = client.transport().clone();
 
     // 启动期就绪预算（唯一定义点 `rewrite/crates/kernel_schema/src/tuning.rs:315`）。

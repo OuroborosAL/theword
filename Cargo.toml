@@ -1,11 +1,17 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = [
+    "crates/kernel",
+    "crates/world",
+    "crates/mind",
+    "crates/llm",
+    "crates/app",
+    "crates/support",
+]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-publish = false
 
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
@@ -22,17 +28,11 @@ toml = "0.8"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
-# internal crates
-kernel_schema = { path = "crates/kernel_schema" }
-kernel_engine = { path = "crates/kernel_engine" }
-kernel_store = { path = "crates/kernel_store" }
-world_mech = { path = "crates/world_mech" }
-world_asm = { path = "crates/world_asm" }
-narrative_primitives = { path = "crates/narrative_primitives" }
-narrative_core = { path = "crates/narrative_core" }
-narrative_agent = { path = "crates/narrative_agent" }
-narrative_sim = { path = "crates/narrative_sim" }
-llm_client = { path = "crates/llm_client" }
+# 四大核心模组 + 测试支撑
+kernel = { path = "crates/kernel" }
+world = { path = "crates/world" }
+mind = { path = "crates/mind" }
+llm = { path = "crates/llm" }
 support = { path = "crates/support" }
 
 [workspace.lints.clippy]
@@ -41,6 +41,7 @@ expect_used = "deny"
 panic = "deny"
 todo = "deny"
 allow_attributes = "deny"
+
 [workspace.lints.rust]
 missing_docs = "warn"
 missing_debug_implementations = "warn"

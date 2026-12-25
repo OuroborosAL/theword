@@ -8,11 +8,11 @@
 
 use std::path::PathBuf;
 
-// `Class` 是错误分类闭集（`kernel_schema::port`，四变体，
+// `Class` 是错误分类闭集（`kernel::schema::port`，四变体，
 // `refactor-spec-v2/01-契约与错误面.md:132`）。错误根 trait 的 `class()` 一律走 UFCS
 // （`Error::class(e)`），不引入 trait 短名，既避免与 `std::error::Error` 混淆，也避免
 // 无用的 trait 导入。
-use kernel_schema::port::Class;
+use kernel::schema::port::Class;
 
 /// 命令行入口：一个子命令，必填。
 #[derive(clap::Parser, Debug)]
@@ -60,7 +60,7 @@ pub enum Command {
 /// 退出码闭集（`refactor-spec-v2/specs/app.md:74`；`refactor-spec-v2/02-crate与目标文件.md:421`
 /// 的命令面行）；clap 的用法错误用 ≠ 2 的码（64 / `EX_USAGE`），不进本闭集。
 ///
-/// 判别值是进程退出码本身（整数），因此**不**走 `kernel_schema::wire_closed_set!`——该宏生成
+/// 判别值是进程退出码本身（整数），因此**不**走 `kernel::wire_closed_set!`——该宏生成
 /// `ALL` / `WIRE` / serde 词面，语义是「落盘串闭集」，与进程退出码不同型。
 ///
 /// **数值单一源**：三个码值只写在 [`Exit::code`] 的穷尽 `match` 里（`0` / `1` / `2` 各出现
@@ -92,10 +92,10 @@ impl Exit {
 ///
 /// 返回 `Exit`（不返回裸 `i32`）：码值由 [`Exit::code`] 给出，码表只有一份，别处不再写
 /// 0 / 1 / 2 字面量。
-pub fn exit_code(e: &dyn kernel_schema::port::Error) -> Exit {
+pub fn exit_code(e: &dyn kernel::schema::port::Error) -> Exit {
     // 返回闭集变体而非裸整数：码值只由 `Exit::code()` 一处给出，`as` 转换被 F17 禁用。
     // 分类取 `class()`；用全路径 UFCS，调用点不依赖 trait 是否在作用域内。
-    match kernel_schema::port::Error::class(e) {
+    match kernel::schema::port::Error::class(e) {
         Class::Value => Exit::Config,
         Class::Type => Exit::Config,
         Class::Runtime => Exit::Failure,

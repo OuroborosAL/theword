@@ -1,6 +1,6 @@
 //! `app::cli::exit_code` 的四类映射，以及「配置错误打印后 `std::process::exit(2)`」的子进程实测。
 //!
-//! 四个分类各用一个本地测试替身（只实现 `kernel_schema::port::Error` 的 `class()`）；
+//! 四个分类各用一个本地测试替身（只实现 `kernel::schema::port::Error` 的 `class()`）；
 //! **不连任何服务、不引第三方 mock 库**（`app` 的 dev-dependency 只有 `support`）。
 //!
 //! 子进程口径：一律用 `std::process::Command` + **固定字面量参数表**拉起本 crate 的可执行文件
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::process::Command as Spawn;
 
 use app::cli::exit_code;
-use kernel_schema::port::Class;
+use kernel::schema::port::Class;
 use support::assert_matches;
 
 mod common;
@@ -35,7 +35,7 @@ impl fmt::Display for Invalid {
 
 impl std::error::Error for Invalid {}
 
-impl kernel_schema::port::Error for Invalid {
+impl kernel::schema::port::Error for Invalid {
     fn class(&self) -> Class {
         Class::Value
     }
@@ -53,7 +53,7 @@ impl fmt::Display for Mistyped {
 
 impl std::error::Error for Mistyped {}
 
-impl kernel_schema::port::Error for Mistyped {
+impl kernel::schema::port::Error for Mistyped {
     fn class(&self) -> Class {
         Class::Type
     }
@@ -71,7 +71,7 @@ impl fmt::Display for Broken {
 
 impl std::error::Error for Broken {}
 
-impl kernel_schema::port::Error for Broken {
+impl kernel::schema::port::Error for Broken {
     fn class(&self) -> Class {
         Class::Runtime
     }
@@ -89,7 +89,7 @@ impl fmt::Display for Opaque {
 
 impl std::error::Error for Opaque {}
 
-impl kernel_schema::port::Error for Opaque {
+impl kernel::schema::port::Error for Opaque {
     fn class(&self) -> Class {
         Class::Other
     }

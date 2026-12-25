@@ -1,0 +1,27 @@
+[package]
+name = "mind"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+kernel = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+support = { workspace = true }
+
+[[bench]]
+name = "log_tail"
+path = "benches/log_tail.rs"
+harness = false
+
+[lints]
+workspace = true

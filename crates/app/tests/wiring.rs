@@ -2,10 +2,10 @@
 //!
 //! 覆盖七项（编号照 brief）：
 //!
-//! 1. `Asker` 实现 `kernel_schema::port::Ask`（静态断言，不触网）。
-//! 2. `llm_client::Client` 实现 `kernel_schema::port::Port`，`&Client` 上三个出口可直接调用
+//! 1. `Asker` 实现 `kernel::schema::port::Ask`（静态断言，不触网）。
+//! 2. `llm::Client` 实现 `kernel::schema::port::Port`，`&Client` 上三个出口可直接调用
 //!    （静态断言：异步方法**构造 future 但不 poll**，故零请求）。
-//! 3. `world_asm::engine::run_round` 调用一条用例，端口一律用本文件的本地 `Fake`
+//! 3. `world::asm::engine::run_round` 调用一条用例，端口一律用本文件的本地 `Fake`
 //!    （按预设回包应答，永不联网）。decon 旧管线用例随 decon crate 退役删除——
 //!    canonical 链的编排验收在 decon_next 自侧。
 //! 4. decon 侧那本账由 `decon_ledger()` 造，并按 `&mut dyn KernelSink` 注入后四个出口各调一次。
@@ -32,16 +32,16 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use app::wiring::{Args, Asker, build_world, decon_ledger, llm_ask_port};
-use kernel_engine::rng_book::{Error as SeedError, Registry};
-use kernel_schema::consts::{Domain, Model};
-use kernel_schema::port::{
+use kernel::engine::rng_book::{Error as SeedError, Registry};
+use kernel::schema::consts::{Domain, Model};
+use kernel::schema::port::{
     Ask, Ctx, Kind as SinkKind, Pending, Port, Reply, Request, Sink as KernelSink,
 };
 use support::assert_matches;
-use world_asm::engine::run_round;
-use world_asm::turn::{Kind, Plan};
-use world_asm::world::World;
-use world_mech::config::Snapshot;
+use world::asm::engine::run_round;
+use world::asm::turn::{Kind, Plan};
+use world::asm::world::World;
+use world::mech::config::Snapshot;
 
 mod common;
 
@@ -89,8 +89,8 @@ fn temp_dir(tag: &str) -> PathBuf {
     common::temp_dir(&format!("wiring-{tag}"))
 }
 
-/// `strata.toml` 的六字段闭集（`llm_client::client::Config` 只经反序列化构造）。
-fn strata_config() -> llm_client::client::Config {
+/// `strata.toml` 的六字段闭集（`llm::client::Config` 只经反序列化构造）。
+fn strata_config() -> llm::client::Config {
     let text = r#"{
         "scheme": "http",
         "host": "127.0.0.1",
@@ -209,7 +209,7 @@ fn write_assembly(run_dir: &Path, actor: &str) {
     // 地点：字符串序列（至少一地点）。
     fs::write(run_dir.join("places.yaml"), "- 门口\n- 后巷\n").unwrap();
     // 角色卡：映射序列（至少一卡，且角色数 ≤ 地点数）。画像面的键是**带点**的原始键
-    // （`kernel_schema::material_pack::Persona` 的逐字段 `serde(rename)`），故 YAML 里必须
+    // （`kernel::schema::material_pack::Persona` 的逐字段 `serde(rename)`），故 YAML 里必须
     // 写成 `freud.id` 而非 `freud_id`。
     let cards = format!(
         "- name: {actor}\n  persona:\n    freud.id: ''\n    freud.core_conflict: ''\n    \
@@ -256,13 +256,13 @@ async fn run_round_uses_the_injected_port() {
 #[tokio::test]
 async fn port_surface_is_wired() {
     assert_ask::<Asker>();
-    assert_port::<llm_client::Client>();
+    assert_port::<llm::Client>();
 
     // ① `Asker` 是实现点：`llm_ask_port` 是 `Client` 的唯一构造点。
     assert_matches!(llm_ask_port(&strata_config()), Ok(_));
 
     // ② `&Client` 直接实现 `Port`（app 不另写一份 `Port` 实现）。
-    let client = llm_client::Client::new(strata_config());
+    let client = llm::Client::new(strata_config());
     let Ok(client) = client else {
         // 构造期失败面由 `llm_client` 承载；静态断言已在函数开头完成。
         return;
@@ -398,7 +398,7 @@ async fn two_worlds_are_independent() {
 /// 用例 ⑦：同 seed 二次登记 ⇒ `rng_book::Error::SeedReuse { .. }`。
 #[test]
 fn second_registration_of_the_same_seed_is_rejected() {
-    // `kernel_engine::rng_book::Registry` 的唯一无参构造路径是 `Default`
+    // `kernel::engine::rng_book::Registry` 的唯一无参构造路径是 `Default`
     // （规格类型面未给构造函数，见 `kernel_engine/src/rng_book.rs:100-104`）。
     let mut registry = Registry::default();
     assert!(registry.register(7, "app::wiring").is_ok());
@@ -432,13 +432,13 @@ async fn export_material_pack_roundtrips_into_adapter_worldsim() {
     eprintln!("export_material_pack test: events_count={events_count}, exported={exported:?}");
     let path = exported.expect("run_round must emit events and export material_pack.json");
     assert!(path.is_file(), "material_pack.json must exist on disk");
-    let input = narrative_core::adapter_worldsim::Input {
+    let input = mind::adapter::adapter_worldsim::Input {
         pack: Some(path.as_path()),
         events_path: None,
         per_turn: None,
         strict: false,
     };
-    let view = narrative_core::adapter_worldsim::load_world(input)
+    let view = mind::adapter::adapter_worldsim::load_world(input)
         .expect("exported material_pack.json must pass adapter_worldsim::load_world");
     let _ = view;
 
@@ -490,23 +490,23 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
     let ok_ask = BaselineAsk {
         reply: r#"{"domains":{"地理":["山城"]},"temperature":0.25,"crowd":0.75}"#,
     };
-    let baseline = app::worldsim_pipe::derive_world_baseline(&ok_ask, "正午", &mut ledger);
+    let baseline = app::pipeline::derive_world_baseline(&ok_ask, "正午", &mut ledger);
     assert!((baseline.temperature - 0.25).abs() < 1e-5);
     assert!((baseline.crowd - 0.75).abs() < 1e-5);
 
     // 4. worldsim assemble -> run_round -> export_material_pack -> project_agent_eval -> evolve_persona_jung
-    assert_eq!(app::worldsim_pipe::PROJECT_NAME, "worldsim");
+    assert_eq!(app::pipeline::PROJECT_NAME, "worldsim");
     let fake = Fake::new();
     let mut world = build_world(&args(dir.clone(), 41), &fake).expect("build_world");
     let plan = Plan::new("甲", Kind::Act, "检视城门", Vec::new(), None);
     let _ = run_round(&mut world, &plan, None, &fake).await;
     drop(world);
 
-    let pack = app::worldsim_pipe::export_material_pack(&dir, &mut ledger)
+    let pack = app::pipeline::export_material_pack(&dir, &mut ledger)
         .expect("export pack")
         .expect("pack created");
-    let view = narrative_core::adapter_worldsim::load_world(
-        narrative_core::adapter_worldsim::Input {
+    let view = mind::adapter::adapter_worldsim::load_world(
+        mind::adapter::adapter_worldsim::Input {
             pack: Some(pack.as_path()),
             events_path: None,
             per_turn: None,
@@ -514,12 +514,12 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
         },
     )
     .expect("load_world");
-    let mut intent_book = narrative_sim::intents::Book::default();
-    let evals = app::worldsim_pipe::project_agent_eval(&view, &mut intent_book);
+    let mut intent_book = mind::sim::intents::Book::default();
+    let evals = app::pipeline::project_agent_eval(&view, &mut intent_book);
     assert!(!evals.is_empty());
     assert!(!evals[0].ranked_actions.is_empty());
 
-    let persona = kernel_schema::material_pack::Persona {
+    let persona = kernel::schema::material_pack::Persona {
         freud_id: "求生".to_string(),
         freud_core_conflict: "信任与防御".to_string(),
         freud_defenses: Vec::new(),
@@ -529,26 +529,26 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
         jung_shadow: None,
         consistency_rules: Vec::new(),
     };
-    let templates = app::worldsim_pipe::persona_axis_templates(&persona);
+    let templates = app::pipeline::persona_axis_templates(&persona);
     assert!(!templates.is_empty());
     let shift =
-        app::worldsim_pipe::evolve_persona_jung(&fake, &mut ledger, &persona, "城门失守").await;
+        app::pipeline::evolve_persona_jung(&fake, &mut ledger, &persona, "城门失守").await;
     assert_eq!(shift.persona.freud_id, "求生");
 
     // 5. finalize_worldsim_artifacts writes all 3 downstream files consistently
     let (exported, final_evals) =
-        app::worldsim_pipe::finalize_worldsim_artifacts(&dir, &ok_ask, false, &mut ledger)
+        app::pipeline::finalize_worldsim_artifacts(&dir, &ok_ask, false, &mut ledger)
             .expect("finalize artifacts");
     assert!(exported.is_some());
     assert!(!final_evals.is_empty());
-    assert!(dir.join(app::worldsim_pipe::WORLD_BASELINE_FILE).is_file());
-    assert!(dir.join(app::worldsim_pipe::AGENT_EVAL_FILE).is_file());
-    let reloaded_evals = app::worldsim_pipe::load_agent_eval(&dir);
+    assert!(dir.join(app::pipeline::WORLD_BASELINE_FILE).is_file());
+    assert!(dir.join(app::pipeline::AGENT_EVAL_FILE).is_file());
+    let reloaded_evals = app::pipeline::load_agent_eval(&dir);
     assert_eq!(reloaded_evals.len(), final_evals.len());
 
     // 5b. snapshot_dir isolates same-basename directories from different parents
-    let snap_a = world_asm::world::snapshot_dir(Path::new("/tmp/parent_a/run"));
-    let snap_b = world_asm::world::snapshot_dir(Path::new("/tmp/parent_b/run"));
+    let snap_a = world::asm::world::snapshot_dir(Path::new("/tmp/parent_a/run"));
+    let snap_b = world::asm::world::snapshot_dir(Path::new("/tmp/parent_b/run"));
     assert_ne!(snap_a, snap_b);
 
     // 5c. build_world_with_registry rejects cross-world duplicate seeds
@@ -584,18 +584,18 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
         "- name: 甲\n- name: 乙\n",
     )
     .expect("write cards");
-    let p0 = app::worldsim_pipe::plan_for_turn(&rot_dir, 0, &[]).expect("p0");
-    let p1 = app::worldsim_pipe::plan_for_turn(&rot_dir, 1, &[]).expect("p1");
+    let p0 = app::pipeline::plan_for_turn(&rot_dir, 0, &[]).expect("p0");
+    let p1 = app::pipeline::plan_for_turn(&rot_dir, 1, &[]).expect("p1");
     assert_eq!(p0.who(), "甲");
     assert_eq!(p1.who(), "乙");
-    let eval_with_goal = vec![app::worldsim_pipe::AgentEval {
+    let eval_with_goal = vec![app::pipeline::AgentEval {
         agent: "乙".to_string(),
         spawned_goals: vec!["寻求补给: 觅食与进食".to_string()],
         ranked_actions: Vec::new(),
         intent_count: 1,
     }];
     let p1_goal =
-        app::worldsim_pipe::plan_for_turn(&rot_dir, 1, &eval_with_goal).expect("p1 goal");
+        app::pipeline::plan_for_turn(&rot_dir, 1, &eval_with_goal).expect("p1 goal");
     assert_eq!(p1_goal.action(), "寻求补给: 觅食与进食");
     let _ = fs::remove_dir_all(&rot_dir);
 
@@ -614,14 +614,14 @@ async fn causal_edge_checkpoint_resume_and_cost_roundtrip() {
     let mut world = build_world(&args(dir.clone(), 7), &fake).expect("build world");
 
     let p1 = Plan::new("甲", Kind::Act, "推门", Vec::new(), None);
-    let s1 = world_asm::engine::run_round(&mut world, &p1, None, &fake)
+    let s1 = world::asm::engine::run_round(&mut world, &p1, None, &fake)
         .await
         .expect("turn 1");
     assert_eq!(s1.turn_record.components_ran.len(), 5);
     let eid1 = s1.turn_record.eids[0];
 
     let p2 = Plan::new("甲", Kind::Act, "追查", Vec::new(), Some(eid1));
-    let s2 = world_asm::engine::run_round(&mut world, &p2, None, &fake)
+    let s2 = world::asm::engine::run_round(&mut world, &p2, None, &fake)
         .await
         .expect("turn 2");
     world.save_checkpoint(s2.turn).expect("save checkpoint");
@@ -633,14 +633,14 @@ async fn causal_edge_checkpoint_resume_and_cost_roundtrip() {
     assert!(cost_log.contains("\"round\":2"));
     drop(world);
 
-    let resumed = world_asm::engine::resume(&dir, &fake)
+    let resumed = world::asm::engine::resume(&dir, &fake)
         .await
         .expect("resume");
     let degrade_after =
         fs::read_to_string(dir.join("audit").join("degrade.jsonl")).expect("degrade after");
     assert!(degrade_after.starts_with(&degrade_before));
     assert_eq!(resumed.turn(), s2.turn);
-    let snap_path = world_asm::world::snapshot_dir(&dir);
+    let snap_path = world::asm::world::snapshot_dir(&dir);
     drop(resumed);
 
     let mut ledger = decon_ledger();
@@ -667,7 +667,7 @@ async fn phase_a_worldview_sight_light_and_assets_roundtrip() {
     let dir = temp_dir("phase-a");
     fs::create_dir_all(&dir).expect("create phase-a dir");
     let af_world = serde_json::json!({
-        "version": kernel_schema::consts::SCHEMA_VERSION,
+        "version": kernel::schema::consts::SCHEMA_VERSION,
         "producer": "decon.test",
         "world_class": { "era": "中古" },
         "world_rules": ["不可无凭据入库"],
@@ -696,7 +696,7 @@ async fn phase_a_worldview_sight_light_and_assets_roundtrip() {
     };
     let mut world = build_world(&args(dir.clone(), 19), &fake).expect("build phase-a world");
     let plan = Plan::new("甲", Kind::Act, "查看账本", Vec::new(), None);
-    let summary = world_asm::engine::run_round(&mut world, &plan, None, &fake)
+    let summary = world::asm::engine::run_round(&mut world, &plan, None, &fake)
         .await
         .expect("run phase-a round");
     let eid = summary.turn_record.eids[0];
@@ -708,7 +708,7 @@ async fn phase_a_worldview_sight_light_and_assets_roundtrip() {
     let state_text = fs::read_to_string(dir.join("state.json")).expect("read state.json");
     assert!(state_text.contains(&format!("event/{eid}/witnesses")));
     assert!(state_text.contains("agent/乙/seen_eids"));
-    let _ = fs::remove_dir_all(world_asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -732,7 +732,7 @@ async fn phase_b_reaction_move_social_and_memory_roundtrip() {
     let mut world = build_world(&args(dir.clone(), 23), &fake).expect("build phase-b world");
 
     let p1 = Plan::new("甲", Kind::Act, "递出钥匙", Vec::new(), None);
-    let s1 = world_asm::engine::run_round(&mut world, &p1, None, &fake)
+    let s1 = world::asm::engine::run_round(&mut world, &p1, None, &fake)
         .await
         .expect("turn 1");
     let eid1 = s1.turn_record.eids[0];
@@ -740,7 +740,7 @@ async fn phase_b_reaction_move_social_and_memory_roundtrip() {
     // 1. 目击者 乙 被自动压入 Reaction 反应队列
     let next = world.next_scheduled_turn().expect("next scheduled");
     assert_eq!(next.0, "乙");
-    assert_eq!(next.1, kernel_schema::model::Class::Reaction);
+    assert_eq!(next.1, kernel::schema::model::Class::Reaction);
     assert_eq!(next.2, Some(eid1));
 
     // 2. 乙 仅通过 seen_eids 回忆起 甲 的事件文本（私有记忆闭环）
@@ -758,13 +758,13 @@ async fn phase_b_reaction_move_social_and_memory_roundtrip() {
 
     // 5. 乙 在后巷发起反应回合，记录 mem=1
     let p2 = Plan::new("乙", Kind::Act, "检查门锁", Vec::new(), Some(eid1));
-    let s2 = world_asm::engine::run_round(&mut world, &p2, Some(next.1), &fake)
+    let s2 = world::asm::engine::run_round(&mut world, &p2, Some(next.1), &fake)
         .await
         .expect("turn 2");
     assert!(s2.settle_notes.contains("mem=1"));
 
     drop(world);
-    let _ = fs::remove_dir_all(world_asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -826,7 +826,7 @@ async fn phase_c_planner_llm_fallback_move_and_trade_roundtrip() {
     assert_eq!(fb.target_location.as_deref(), Some("后巷"));
 
     drop(world);
-    let _ = fs::remove_dir_all(world_asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
 }
 

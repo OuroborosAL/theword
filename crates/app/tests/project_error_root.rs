@@ -5,13 +5,13 @@
 //! | 判据 | 落法 |
 //! |---|---|
 //! | 表一 / 表二的错误类型都实现 `std::error::Error`（父约束 `Send + Sync + 'static`） | [`assert_error`] 逐行实例化（编译期判据：漏 `impl` 编译不过） |
-//! | 错误根的标注 trait `kernel_schema::port::Error` 的 `impl` 清单 | [`assert_rooted`] 逐行实例化（同一编译期判据） |
+//! | 错误根的标注 trait `kernel::schema::port::Error` 的 `impl` 清单 | [`assert_rooted`] 逐行实例化（同一编译期判据） |
 //! | 变体名的逐字核对 | **不在本文件**：归 `cargo test -p kernel_schema --test error_inventory`（`01:242`）；本文件不抄第二份变体表当断言依据 |
 //!
 //! ## 为什么有两个断言函数
 //!
 //! `01:239` 的判据文字是 `fn assert_project_error<E: Error>()`，其中 `Error` 指错误根 trait
-//! `kernel_schema::port::Error`。`novel` 移交并移出本仓后，树上剩余 **8 处** `impl kernel_schema::port::Error`
+//! `kernel::schema::port::Error`。`novel` 移交并移出本仓后，树上剩余 **8 处** `impl kernel::schema::port::Error`
 //! （`kernel_schema/src/port.rs:345` / `:358`、`world_mech/src/degrade.rs:50`、
 //! `narrative_agent/src/lib.rs:145`、`world_asm/src/turn.rs:524` /
 //! `:531` / `:538` / `:545`），而表一 / 表二列出的错误类型远多于 8 个——把全部行都拿
@@ -30,10 +30,10 @@
 //!
 //! | 行 | 实际形态 |
 //! |---|---|
-//! | ① `kernel_store::Why` | 流件坏行的七种成因（载荷闭集） |
-//! | ② `llm_client::error::Why` | 配置面六条拒收载荷（载荷闭集） |
-//! | ③ `llm_client::transport::Reject` | 主机拒收七变体（载荷闭集） |
-//! | ④ `llm_client::grammar::Violation` | 闭集违规三变体（载荷闭集，转成 `Loud` 才成错误） |
+//! | ① `kernel::store::Why` | 流件坏行的七种成因（载荷闭集） |
+//! | ② `llm::error::Why` | 配置面六条拒收载荷（载荷闭集） |
+//! | ③ `llm::transport::Reject` | 主机拒收七变体（载荷闭集） |
+//! | ④ `llm::grammar::Violation` | 闭集违规三变体（载荷闭集，转成 `Loud` 才成错误） |
 //! | ⑤ `novel::constory::Issue` | 五维一致性的单条**数据行**，不是错误枚举 |
 //!
 //! 树上的定义点（按上表编号逐行对位，派生清单原样列出）：
@@ -66,11 +66,11 @@
 /// 表一 / 表二每一行的「是错误」判据：`std::error::Error` + 错误根的父约束三件。
 fn assert_error<E: std::error::Error + Send + Sync + 'static>() {}
 
-/// 根 trait `kernel_schema::port::Error` 的 `impl` 判据（漏实现即编译不过）。
-fn assert_rooted<E: kernel_schema::port::Error>() {}
+/// 根 trait `kernel::schema::port::Error` 的 `impl` 判据（漏实现即编译不过）。
+fn assert_rooted<E: kernel::schema::port::Error>() {}
 
 /// 载荷闭集 / 数据行的判据：类型存在且可 `Debug`（不取 `Copy`：五行里有三行带 `String`
-/// 载荷——`llm_client::error::Why` / `llm_client::grammar::Violation` /
+/// 载荷——`llm::error::Why` / `llm::grammar::Violation` /
 /// `novel::constory::Issue`——它们本来就不是 `Copy`）。
 fn assert_closed<K: core::fmt::Debug>() {}
 
@@ -78,58 +78,58 @@ fn assert_closed<K: core::fmt::Debug>() {}
 #[test]
 fn table_one_roots_are_errors() {
     // kernel_schema（两个 `struct`）
-    assert_error::<kernel_schema::error::Error>();
-    assert_error::<kernel_schema::port::Loud>();
-    assert_error::<kernel_schema::chat_json::Error>();
+    assert_error::<kernel::schema::error::Error>();
+    assert_error::<kernel::schema::port::Loud>();
+    assert_error::<kernel::schema::chat_json::Error>();
     // kernel_store（crate 级根 + 分区快照面）
-    assert_error::<kernel_store::Error>();
-    assert_error::<kernel_store::Snap>();
+    assert_error::<kernel::store::Error>();
+    assert_error::<kernel::store::Snap>();
     // world_mech
-    assert_error::<world_mech::Error>();
+    assert_error::<world::mech::Error>();
     // kernel_engine
-    assert_error::<kernel_engine::rng_book::Error>();
+    assert_error::<kernel::engine::rng_book::Error>();
     // novel（已移交他方并移出本仓）
     // narrative_agent
-    assert_error::<narrative_agent::error::Error>();
+    assert_error::<mind::persona::error::Error>();
     // world_asm（crate 级根：`State(#[from] Fault)`）
-    assert_error::<world_asm::turn::Error>();
+    assert_error::<world::asm::turn::Error>();
     // llm_client
-    assert_error::<llm_client::error::Error>();
+    assert_error::<llm::error::Error>();
 }
 
 /// 表二：全部模块级错误类型（`01-契约与错误面.md:163-221` 的「错误类型」行）。
 #[test]
 fn table_two_types_are_errors() {
     // kernel_schema：素材包十三条闸 + 原子写
-    assert_error::<kernel_schema::material_pack::Error>();
-    assert_error::<kernel_schema::fsio::Error>();
+    assert_error::<kernel::schema::material_pack::Error>();
+    assert_error::<kernel::schema::fsio::Error>();
 
     // kernel_engine：钟面 / 调度 / 路径预算
-    assert_error::<kernel_engine::clock::Error>();
-    assert_error::<kernel_engine::schedule::Error>();
-    assert_error::<kernel_engine::space::Exceeded>();
+    assert_error::<kernel::engine::clock::Error>();
+    assert_error::<kernel::engine::schedule::Error>();
+    assert_error::<kernel::engine::space::Exceeded>();
 
     // world_mech：配置快照 / 观察面
-    assert_error::<world_mech::config::Error>();
-    assert_error::<world_mech::obsface::Error>();
+    assert_error::<world::mech::config::Error>();
+    assert_error::<world::mech::obsface::Error>();
 
     // world_asm：装配面 / 回合态机三件 / 回合主口两件
-    assert_error::<world_asm::world::Error>();
-    assert_error::<world_asm::turn::Fault>();
-    assert_error::<world_asm::turn::Snag>();
-    assert_error::<world_asm::turn::Vacant>();
-    assert_error::<world_asm::engine::Refuse>();
-    assert_error::<world_asm::engine::Rewind>();
+    assert_error::<world::asm::world::Error>();
+    assert_error::<world::asm::turn::Fault>();
+    assert_error::<world::asm::turn::Snag>();
+    assert_error::<world::asm::turn::Vacant>();
+    assert_error::<world::asm::engine::Refuse>();
+    assert_error::<world::asm::engine::Rewind>();
 
     // narrative_core：适配器 / 配置面
-    assert_error::<narrative_core::adapter_worldsim::Error>();
-    assert_error::<narrative_core::config::Error>();
+    assert_error::<mind::adapter::adapter_worldsim::Error>();
+    assert_error::<mind::adapter::config::Error>();
 
     // narrative_agent：战斗面已暂时归档至 `archive/cut_wave4_combat_20261226/`，开发战斗系统时恢复。
-    // assert_error::<narrative_agent::combat_mc::Error>();
+    // assert_error::<mind::persona::combat_mc::Error>();
 
     // narrative_sim：导演（因 drives.rs 引用 director::{Kind, Verdict} 保留）
-    assert_error::<narrative_sim::director::Error>();
+    assert_error::<mind::sim::director::Error>();
 
     // novel：已移交他方并移出本仓
 
@@ -145,27 +145,27 @@ fn table_two_types_are_errors() {
 /// （口径差见文件头注的表）。
 #[test]
 fn table_two_payload_sets_are_closed_sets() {
-    assert_closed::<kernel_store::Why>();
-    assert_closed::<llm_client::error::Why>();
-    assert_closed::<llm_client::transport::Reject>();
-    assert_closed::<llm_client::grammar::Violation>();
+    assert_closed::<kernel::store::Why>();
+    assert_closed::<llm::error::Why>();
+    assert_closed::<llm::transport::Reject>();
+    assert_closed::<llm::grammar::Violation>();
     // novel::constory::Issue 已随 novel 移出本仓
 }
 
-/// 错误根 trait `kernel_schema::port::Error` 的 `impl` 清单：现存恰 8 处，逐处钉一次。
+/// 错误根 trait `kernel::schema::port::Error` 的 `impl` 清单：现存恰 8 处，逐处钉一次。
 #[test]
 fn root_trait_covers_the_eight_impls() {
     // kernel_schema（`port.rs:345` / `:358`）
-    assert_rooted::<kernel_schema::port::Loud>();
-    assert_rooted::<kernel_schema::error::Error>();
+    assert_rooted::<kernel::schema::port::Loud>();
+    assert_rooted::<kernel::schema::error::Error>();
     // world_mech（`degrade.rs:50`）
-    assert_rooted::<world_mech::Error>();
+    assert_rooted::<world::mech::Error>();
     // novel::error::Error 已随 novel 移出本仓（原 9 处 → 现 8 处）
     // narrative_agent（`lib.rs:145`）
-    assert_rooted::<narrative_agent::error::Error>();
+    assert_rooted::<mind::persona::error::Error>();
     // world_asm（`turn.rs:524` / `:531` / `:538` / `:545`）
-    assert_rooted::<world_asm::turn::Fault>();
-    assert_rooted::<world_asm::turn::Error>();
-    assert_rooted::<world_asm::turn::Snag>();
-    assert_rooted::<world_asm::turn::Vacant>();
+    assert_rooted::<world::asm::turn::Fault>();
+    assert_rooted::<world::asm::turn::Error>();
+    assert_rooted::<world::asm::turn::Snag>();
+    assert_rooted::<world::asm::turn::Vacant>();
 }
