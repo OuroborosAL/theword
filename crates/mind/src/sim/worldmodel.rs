@@ -47,9 +47,6 @@ const SITE: Model = Model::BaselineDerive;
 
 /// 常态基线。
 ///
-/// 基线由 `crate::primitives::baseline::derive_normal_baseline` 派生，地理事实由
-/// `crate::primitives::temporal::geo_facts` 给出（§8.4 降级纪律）。
-///
 /// **四字段的取值口径**：`hour` 取时代描述里的日内时辰（`temporal::narrative_time` 的
 /// `clock`），无则取常态正午；`daylight` 是 `hour` 的纯函数（正午最大、夜间为零）；
 /// `temperature` / `crowd` 由**回包给出**（[`SCHEMA`] 的两个可选数值键，取值域 0..1 由 schema
@@ -200,8 +197,7 @@ impl Contract {
 ///
 /// - 回包合契约 ⇒ 用回包的域表派生基线；域表为空是**契约内的合法答案**（不记账、不用地理
 ///   事实顶替）；
-/// - 端口不可用 ⇒ 记 [`Kind::NarratorChannelAbsent`]，回落常态基线（地理事实来自
-///   `temporal::geo_facts(era)`）；
+/// - 端口不可用 ⇒ 记 [`Kind::NarratorChannelAbsent`]，回落常态基线（两档取中性值）；
 /// - 回包不可解析 ⇒ 记 [`Kind::AdapterBadJson`]；缺必填键 ⇒ 记 [`Kind::AdapterMissingKey`]；
 ///   契约外键 ⇒ 记 [`Kind::AdapterUnknownKey`]；取值越集 ⇒ 记 [`Kind::AdapterKindOutOfSet`]——
 ///   四类同样回落常态基线。
@@ -220,9 +216,7 @@ pub async fn adapt_baseline(port: &dyn Ask, era: &str, sink: &mut dyn Sink) -> B
         Answer::Ready {
             // 域表要**收下**（契约面：回包必须带 `domains` 键，见 SCHEMA 的 `required`），
             // 但 `Baseline` 的四字段里没有域事实面 ⇒ 本位点不消费它。
-            // 这是规格与类型面的接口边界（`specs/narrative_sim.md:1301` 说「以空事实表派生
-            // 常态基线」，而 `Baseline` 只持 hour / daylight / temperature / crowd）——
-            // 域事实面的出口在别处（`crate::primitives::baseline`）。
+            // `Baseline` 的四字段里没有域事实面 ⇒ 本位点不消费它。
             domains: _domains,
             temperature,
             crowd,
@@ -283,13 +277,7 @@ pub async fn adapt_baseline(port: &dyn Ask, era: &str, sink: &mut dyn Sink) -> B
     }
 }
 
-/// 规格名出口：`specs/narrative_sim.md:871` 的签名块逐字钉死
-/// `pub fn derive_normal_baseline(port: &dyn Ask, era: &str)` 这个名字，而
-/// `crate::primitives::baseline::derive_normal_baseline` 是本工作区该名的**唯一**
-/// 定义点（`_plan/error-types.md` E17 的代码侧修法「删或改名」；判据见
-/// `check_dependency_direction.rs` 的 `SYMBOL_CARRIERS`）。本模块因此把定义改名为
-/// [`adapt_baseline`]，再用本行承接规格名——**只再导出，不另写一份 `fn` 定义**，
-/// 故全工作区仍只有一处 `fn derive_normal_baseline`。
+/// 规格名出口：`pub use self::adapt_baseline as derive_normal_baseline;`。
 pub use self::adapt_baseline as derive_normal_baseline;
 
 /// 降级路径的统一出口：记一笔降级账，回落常态基线（地理事实给出两档中性值）。

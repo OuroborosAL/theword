@@ -452,6 +452,25 @@ fn world_cell_trust_memory_queue_and_cost_baseline() {
         p_mem
     );
 
+    // W-21: record_degrade 不再误标为 Model::JudgeAgency，与 agents/economy 对齐使用 worldlayers.patch。
+    world.record_degrade(
+        kernel::schema::port::Kind::StoreCorruptRow,
+        "round3-label-check",
+    );
+    let degrade_log = fs::read_to_string(dir.join("audit").join("degrade.jsonl")).unwrap();
+    let label_line = degrade_log
+        .lines()
+        .find(|line| line.contains("round3-label-check"))
+        .unwrap();
+    assert!(
+        label_line.contains("worldlayers.patch"),
+        "record_degrade 应使用 worldlayers.patch 占位，实得 {label_line}"
+    );
+    assert!(
+        !label_line.contains("judge.agency"),
+        "record_degrade 不得误标为 judge.agency，实得 {label_line}"
+    );
+
     // W-10 + W-08: 定时队列持久化 & 续跑成本基线不归零。
     world.schedule_event(8.0, 101).unwrap();
     world.schedule_event(8.0, 102).unwrap();

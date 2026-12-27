@@ -10,7 +10,6 @@
     reason = "断言失败即 panic（assert_matches 宏展开含 core::panic!）"
 )]
 
-use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
@@ -481,10 +480,4 @@ fn baseline_sink_contract_holds_for_the_local_ledger() {
         book.counts().get(&("degrade", Kind::NarratorChannelAbsent)),
         Some(&1_u64)
     );
-    // 域表的键序是 BTreeMap（同一张域表两次合成的字符串逐字相等）。
-    let mut domains: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    domains.insert(String::from("气候"), vec![String::from("多雨")]);
-    let once = mind::primitives::baseline::derive_normal_baseline(&domains);
-    let twice = mind::primitives::baseline::derive_normal_baseline(&domains);
-    assert_eq!(once, twice);
 }

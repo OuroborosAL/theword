@@ -869,13 +869,10 @@ impl World {
             return 0;
         }
         let wanted: std::collections::BTreeSet<i64> = share_ids.iter().copied().collect();
-        let (events, _report) = self.store.events_mut().scan_lenient();
         let mut text_by_eid: std::collections::BTreeMap<i64, String> =
             std::collections::BTreeMap::new();
-        for ev in events {
-            if wanted.contains(&ev.eid) {
-                text_by_eid.insert(ev.eid, ev.text);
-            }
+        for ev in self.store.events_mut().events_by_eids(&wanted) {
+            text_by_eid.insert(ev.eid, ev.text);
         }
         let mut propagated = 0usize;
         for listener in listeners {
@@ -1188,16 +1185,10 @@ impl World {
         }
         let wanted: std::collections::BTreeSet<i64> =
             selected.iter().map(|&(eid, _)| eid).collect();
-        let (events, _report) = self.store.events_mut().scan_lenient();
         let mut text_by_eid: std::collections::BTreeMap<i64, String> =
             std::collections::BTreeMap::new();
-        for ev in events {
-            if wanted.contains(&ev.eid) {
-                text_by_eid.insert(ev.eid, ev.text);
-                if text_by_eid.len() >= wanted.len() {
-                    break;
-                }
-            }
+        for ev in self.store.events_mut().events_by_eids(&wanted) {
+            text_by_eid.insert(ev.eid, ev.text);
         }
         let mut out = Vec::with_capacity(selected.len());
         for (eid, is_heard) in selected {
@@ -1551,9 +1542,13 @@ impl World {
     }
 
     /// 将主干运行期可恢复拒绝/异常显式记入本世界降级账本（避免仅 `eprintln!` 留盲区）。
+    ///
+    /// 口径：L1 `Model` 闭集当前仅含 LLM 调用位点、无通用世界运维变体，故与
+    /// `mech::agents::ctx`、`mech::economy::ctx` 对齐统一取世界域占位 `Model::WorldlayersPatch`
+    /// （不再误标为 `Model::JudgeAgency`）。
     pub fn record_degrade(&mut self, kind: kernel::schema::port::Kind, note: &str) {
         let ctx = kernel::schema::port::Ctx {
-            kind: kernel::schema::consts::Model::JudgeAgency,
+            kind: kernel::schema::consts::Model::WorldlayersPatch,
             domain: kernel::schema::consts::Domain::Storygen,
             run_dir: Some(&self.run_dir),
         };
@@ -1996,11 +1991,12 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
     }
 }
 
-/// 快照器目录名（**当前工作目录下的单段相对名**）：L1 路径闸要求相对路径。
+/// 快照器目录名（**当前工作目录下的单段相对名**）：L1 `kernel::schema::fsio::safe_dir`
+/// 强制校验相对路径且不得越出 CWD，故本目录不可改为绝对路径或 `run_dir` 子目录。
 ///
 /// 附加 `run_dir` 全路径的确定性 64-bit FNV-1a 摘要，避免不同父目录但同名 basename 的
 /// `run_dir` 发生快照目录碰撞；写侧（`Checkpointer::new`）、读侧（`engine::read_checkpoint`）
-/// 与测试共用本单一定义点。
+/// 与测试共用本单一定义点。`chain` 与 `resume` 须在同一 CWD 下执行。
 #[must_use]
 pub fn snapshot_dir(run_dir: &Path) -> PathBuf {
     let name = run_dir

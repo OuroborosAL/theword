@@ -963,7 +963,6 @@ dependencies = [
  "kernel",
  "serde",
  "serde_json",
- "sha2",
  "support",
  "thiserror",
  "tracing",
