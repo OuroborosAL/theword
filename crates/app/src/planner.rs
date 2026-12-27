@@ -369,6 +369,92 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
     }
 }
 
+/// 从世界私有记忆记录中经 `mind::sim::memory` 相关性排序并压实溢出旧记忆。
+///
+/// - 调 `world.recall_agent_memory_records(actor, 64)` 拉取候选；
+/// - 转为 `MemoryCandidate`（`"seen" -> Seen`, `"heard" -> Heard`, 其他 -> `Whisper`）；
+/// - 调 `rank_memories` 取得 `limit` 条最相关记忆；
+/// - 若总候选数 `> limit`，对溢出旧记忆调 `compact_summary(..., 2)` 附在末尾。
+#[must_use]
+pub fn rank_planner_memories(
+    world: &mut world::World,
+    actor: &str,
+    brief: &ActorBrief,
+    goals: &[String],
+    limit: usize,
+) -> Vec<String> {
+    use mind::sim::memory::{
+        MemoryCandidate, MemoryQuery, MemorySource, compact_summary, rank_memories,
+    };
+
+    if limit == 0 {
+        return Vec::new();
+    }
+    let records = world.recall_agent_memory_records(actor, 64);
+    if records.is_empty() {
+        return Vec::new();
+    }
+    let candidates: Vec<MemoryCandidate> = records
+        .into_iter()
+        .map(|rec| {
+            let source = match rec.source.as_str() {
+                "seen" => MemorySource::Seen,
+                "heard" => MemorySource::Heard,
+                _ => MemorySource::Whisper,
+            };
+            MemoryCandidate {
+                eid: rec.eid,
+                text: rec.text,
+                turn: rec.turn,
+                is_major: rec.is_major,
+                source,
+                actors: rec.actors,
+                location: rec.location,
+            }
+        })
+        .collect();
+    let keywords: Vec<String> = goals
+        .iter()
+        .flat_map(|g| {
+            g.split(|c: char| {
+                c.is_whitespace() || matches!(c, ':' | '：' | ',' | '，' | '。' | '；' | ';')
+            })
+        })
+        .map(str::trim)
+        .filter(|tok| !tok.is_empty())
+        .map(str::to_string)
+        .collect();
+    let query = MemoryQuery {
+        current_turn: brief.turn,
+        location: brief.location.as_deref(),
+        actors: &brief.co_located_agents,
+        keywords: &keywords,
+        limit,
+    };
+    let top = rank_memories(&candidates, &query);
+    let top_eids: std::collections::BTreeSet<i64> = top.iter().map(|c| c.eid).collect();
+    let mut out: Vec<String> = top
+        .into_iter()
+        .map(|item| {
+            if item.source == MemorySource::Heard {
+                format!("[耳闻] {}", item.text)
+            } else {
+                item.text.clone()
+            }
+        })
+        .collect();
+    if candidates.len() > limit {
+        let overflow: Vec<MemoryCandidate> = candidates
+            .into_iter()
+            .filter(|c| !top_eids.contains(&c.eid))
+            .collect();
+        for summary in compact_summary(&overflow, 2) {
+            out.push(format!("[摘要] {summary}"));
+        }
+    }
+    out
+}
+
 /// 将已校验的 [`ActionProposal`] 转换为 `world::asm::turn::Plan`。
 #[must_use]
 pub fn to_plan(actor: &str, proposal: &ActionProposal, cause_eid: Option<i64>) -> Plan {

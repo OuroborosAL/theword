@@ -497,6 +497,57 @@ pub struct Object {
 }
 
 impl Object {
+    /// 构造一件物件（缺省非关门、未点亮、未被携带、非隐藏、光强 0.0）。
+    #[must_use]
+    pub fn new(id: impl Into<String>, kind: Kind, name: impl Into<String>, cell: Cell) -> Self {
+        Self {
+            id: id.into(),
+            kind,
+            name: name.into(),
+            cell,
+            closed: false,
+            lit: false,
+            carried_by: None,
+            hidden: false,
+            intensity: 0.0,
+        }
+    }
+
+    /// 设置关门状态（链式构造辅助）。
+    #[must_use]
+    pub fn with_closed(mut self, closed: bool) -> Self {
+        self.closed = closed;
+        self
+    }
+
+    /// 设置点亮状态（链式构造辅助）。
+    #[must_use]
+    pub fn with_lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
+        self
+    }
+
+    /// 设置携带者（链式构造辅助）。
+    #[must_use]
+    pub fn with_carried_by(mut self, carrier: Option<String>) -> Self {
+        self.carried_by = carrier;
+        self
+    }
+
+    /// 设置隐藏状态（链式构造辅助）。
+    #[must_use]
+    pub fn with_hidden(mut self, hidden: bool) -> Self {
+        self.hidden = hidden;
+        self
+    }
+
+    /// 设置光强（链式构造辅助）。
+    #[must_use]
+    pub fn with_intensity(mut self, intensity: f64) -> Self {
+        self.intensity = intensity;
+        self
+    }
+
     /// 物件标识。
     pub fn id(&self) -> &str {
         &self.id
@@ -541,6 +592,38 @@ impl Object {
     pub fn intensity(&self) -> f64 {
         self.intensity
     }
+}
+
+/// 空间动态变更错误面。
+#[derive(Clone, Debug, PartialEq, thiserror::Error)]
+pub enum MutationError {
+    /// 物件标识重复。
+    #[error("object id already exists: {id}")]
+    DuplicateId {
+        /// 重复的物件标识。
+        id: String,
+    },
+    /// 物件或光源不存在。
+    #[error("object or source not found: {id}")]
+    NotFound {
+        /// 缺失的标识或下标说明。
+        id: String,
+    },
+    /// 格坐标越界或所属层不存在。
+    #[error("cell out of bounds: {cell:?}")]
+    OutOfBounds {
+        /// 越界的格坐标。
+        cell: Cell,
+    },
+    /// 光强非法（非有限或为负）。
+    #[error("invalid intensity: {value}")]
+    InvalidIntensity {
+        /// 非法光强值。
+        value: f64,
+    },
+    /// 名称或标识为空。
+    #[error("name or id must not be empty")]
+    EmptyName,
 }
 
 /// 路径预算断。
@@ -794,9 +877,211 @@ impl Space {
         &self.objects
     }
 
+    /// 按标识查找物件（只读）。
+    #[must_use]
+    pub fn get_object(&self, id: &str) -> Option<&Object> {
+        self.objects.iter().find(|obj| obj.id == id)
+    }
+
     /// 持久光源只读切片（`lamp` 禁入）。
     pub fn sources(&self) -> &[(Cell, f64, Role)] {
         &self.sources
+    }
+
+    /// 地点代表格（只读）。
+    #[must_use]
+    pub fn place_cell(&self, name: &str) -> Option<Cell> {
+        self.place_cells.get(name).copied()
+    }
+
+    /// 全部地点代表格（只读）。
+    #[must_use]
+    pub fn place_cells(&self) -> &BTreeMap<String, Cell> {
+        &self.place_cells
+    }
+
+    /// 格坐标是否落在已有层的界内。
+    fn cell_in_bounds(&self, cell: &Cell) -> bool {
+        self.layers
+            .get(&cell.0)
+            .is_some_and(|layer| layer.in_bounds(cell.1, cell.2))
+    }
+
+    /// 校验光强非负且有限。
+    fn check_intensity(intensity: f64) -> Result<(), MutationError> {
+        if !intensity.is_finite() || intensity < 0.0 {
+            return Err(MutationError::InvalidIntensity { value: intensity });
+        }
+        Ok(())
+    }
+
+    /// 新增物件（校验非空/重 ID/边界/光强，成功后自动 `invalidate`）。
+    pub fn add_object(&mut self, obj: Object) -> Result<(), MutationError> {
+        if obj.id.trim().is_empty() {
+            return Err(MutationError::EmptyName);
+        }
+        if self.objects.iter().any(|existing| existing.id == obj.id) {
+            return Err(MutationError::DuplicateId { id: obj.id });
+        }
+        if !self.cell_in_bounds(&obj.cell) {
+            return Err(MutationError::OutOfBounds { cell: obj.cell });
+        }
+        Self::check_intensity(obj.intensity)?;
+        self.objects.push(obj);
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 移动物件到指定格（校验存在与边界，成功后自动 `invalidate`）。
+    pub fn move_object(&mut self, id: &str, cell: Cell) -> Result<(), MutationError> {
+        if !self.cell_in_bounds(&cell) {
+            return Err(MutationError::OutOfBounds { cell });
+        }
+        let Some(obj) = self.objects.iter_mut().find(|existing| existing.id == id) else {
+            return Err(MutationError::NotFound { id: id.to_string() });
+        };
+        obj.cell = cell;
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 移除物件并返回被移除实例（成功后自动 `invalidate`）。
+    pub fn remove_object(&mut self, id: &str) -> Result<Object, MutationError> {
+        let Some(idx) = self.objects.iter().position(|existing| existing.id == id) else {
+            return Err(MutationError::NotFound { id: id.to_string() });
+        };
+        let removed = self.objects.remove(idx);
+        self.invalidate();
+        Ok(removed)
+    }
+
+    /// 设置物件开关状态（`open = true` 表示打开即 `closed = false`）。
+    ///
+    /// 若物件为 `Kind::Door`，同步更新所在格 `blocked` 列（门关阻通行/视线，门开放行），并自动 `invalidate`。
+    pub fn set_object_open(&mut self, id: &str, open: bool) -> Result<(), MutationError> {
+        let Some(obj) = self.objects.iter_mut().find(|existing| existing.id == id) else {
+            return Err(MutationError::NotFound { id: id.to_string() });
+        };
+        obj.closed = !open;
+        let is_door = obj.kind == Kind::Door;
+        let cell = obj.cell;
+        if is_door
+            && let Some(layer) = self.layers.get_mut(&cell.0)
+            && let Some(idx) = layer.index(cell.1, cell.2)
+            && let Some(slot) = layer.blocked.get_mut(idx)
+        {
+            *slot = !open;
+        }
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 设置物件点亮状态（如灯具开关），成功后自动 `invalidate`。
+    pub fn set_object_lit(&mut self, id: &str, lit: bool) -> Result<(), MutationError> {
+        let Some(obj) = self.objects.iter_mut().find(|existing| existing.id == id) else {
+            return Err(MutationError::NotFound { id: id.to_string() });
+        };
+        obj.lit = lit;
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 设置物件携带者（`None` 表示放下），成功后自动 `invalidate`。
+    pub fn set_object_carried_by(
+        &mut self,
+        id: &str,
+        carrier: Option<String>,
+    ) -> Result<(), MutationError> {
+        let Some(obj) = self.objects.iter_mut().find(|existing| existing.id == id) else {
+            return Err(MutationError::NotFound { id: id.to_string() });
+        };
+        obj.carried_by = carrier;
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 设置物件隐藏状态，成功后自动 `invalidate`。
+    pub fn set_object_hidden(&mut self, id: &str, hidden: bool) -> Result<(), MutationError> {
+        let Some(obj) = self.objects.iter_mut().find(|existing| existing.id == id) else {
+            return Err(MutationError::NotFound { id: id.to_string() });
+        };
+        obj.hidden = hidden;
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 设置物件光强（校验非负有限），成功后自动 `invalidate`。
+    pub fn set_object_intensity(&mut self, id: &str, intensity: f64) -> Result<(), MutationError> {
+        Self::check_intensity(intensity)?;
+        let Some(obj) = self.objects.iter_mut().find(|existing| existing.id == id) else {
+            return Err(MutationError::NotFound { id: id.to_string() });
+        };
+        obj.intensity = intensity;
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 新增持久光源（校验边界与光强，返回下标），成功后自动 `invalidate`。
+    ///
+    /// 注：线形契约 `sources: Vec<(Cell, f64, Role)>` 无 `id` / `lit` 字段；
+    /// 开关持久光源请用 [`Space::set_source_intensity`]（设 `0.0` 即熄灭），灯具开关请用 [`Space::set_object_lit`]。
+    pub fn add_source(
+        &mut self,
+        cell: Cell,
+        intensity: f64,
+        role: Role,
+    ) -> Result<usize, MutationError> {
+        if !self.cell_in_bounds(&cell) {
+            return Err(MutationError::OutOfBounds { cell });
+        }
+        Self::check_intensity(intensity)?;
+        let idx = self.sources.len();
+        self.sources.push((cell, intensity, role));
+        self.invalidate();
+        Ok(idx)
+    }
+
+    /// 更新指定下标持久光源的光强（校验非负有限，设 `0.0` 即熄灭），成功后自动 `invalidate`。
+    pub fn set_source_intensity(
+        &mut self,
+        idx: usize,
+        intensity: f64,
+    ) -> Result<(), MutationError> {
+        Self::check_intensity(intensity)?;
+        let Some(entry) = self.sources.get_mut(idx) else {
+            return Err(MutationError::NotFound {
+                id: format!("source[{idx}]"),
+            });
+        };
+        entry.1 = intensity;
+        self.invalidate();
+        Ok(())
+    }
+
+    /// 移除指定下标持久光源，成功后自动 `invalidate`。
+    pub fn remove_source(&mut self, idx: usize) -> Result<(Cell, f64, Role), MutationError> {
+        if idx >= self.sources.len() {
+            return Err(MutationError::NotFound {
+                id: format!("source[{idx}]"),
+            });
+        }
+        let removed = self.sources.remove(idx);
+        self.invalidate();
+        Ok(removed)
+    }
+
+    /// 设置或更新地点代表格（校验非空名称与边界），成功后自动 `invalidate`。
+    pub fn set_place_cell(&mut self, name: &str, cell: Cell) -> Result<(), MutationError> {
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err(MutationError::EmptyName);
+        }
+        if !self.cell_in_bounds(&cell) {
+            return Err(MutationError::OutOfBounds { cell });
+        }
+        self.place_cells.insert(trimmed.to_string(), cell);
+        self.invalidate();
+        Ok(())
     }
 
     /// 修订号（`invalidate` 自增）。

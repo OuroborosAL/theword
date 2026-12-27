@@ -26,9 +26,10 @@ use app::metrics::{RUN_REPORT_REL_PATH, RunMetrics, TurnSample, parse_settle_eme
 use app::wiring::Asker;
 use clap::Parser as _;
 use kernel::schema::consts::{Domain, Model};
-use kernel::schema::port::{Cancel, Ctx, Kind as SinkKind, Ledger};
+use kernel::schema::port::{Ask, Cancel, Ctx, Kind as SinkKind, Ledger, Pending, Reply, Request};
 use kernel::schema::tuning::{LLM_CLIENT_READY_BUDGET_S, USAGE_CODE};
 use llm::client::Health;
+use mind::sim::bdi::{BdiSnapshot, BdiTransition};
 use world::asm::engine::Refuse;
 
 /// run_dir 级租约的文件名（与 `world` 装配期租约同源：`run_dir/.world-lease`）。
@@ -71,6 +72,9 @@ struct RunOptions {
     report_json: Option<PathBuf>,
     no_cache: bool,
     evolve_persona: bool,
+    prune_checkpoints: usize,
+    max_cache_mb: u64,
+    bootstrap_baseline: bool,
 }
 
 impl RunOptions {
@@ -151,6 +155,26 @@ async fn main() -> ExitCode {
             verify_only,
         } => {
             return run_export(run_dir, *verify_only);
+        }
+        Command::Rewind {
+            run_dir,
+            to_turn,
+            force,
+            ..
+        } => {
+            return run_rewind(run_dir, *to_turn, *force);
+        }
+        Command::Inject {
+            run_dir,
+            config_dir,
+            actor,
+            text,
+            others,
+        } => {
+            let cfg_dir = config_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_DIR));
+            return run_inject(run_dir, &cfg_dir, actor, text, others).await;
         }
         Command::Chain { .. } | Command::Resume { .. } => {}
     }
@@ -284,6 +308,9 @@ async fn main() -> ExitCode {
             report_json,
             no_cache,
             evolve_persona,
+            prune_checkpoints,
+            max_cache_mb,
+            bootstrap_baseline,
             ..
         } => {
             let opts = RunOptions {
@@ -294,24 +321,12 @@ async fn main() -> ExitCode {
                 report_json: report_json.clone(),
                 no_cache: *no_cache,
                 evolve_persona: *evolve_persona,
+                prune_checkpoints: *prune_checkpoints,
+                max_cache_mb: *max_cache_mb,
+                bootstrap_baseline: *bootstrap_baseline,
             };
             let mut metrics = RunMetrics::new("chain", gate.strict());
-            if !opts.no_cache
-                && let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE))
-            {
-                let note = format!("judge_cache open failed: {err}");
-                eprintln!("app: wiring: {note}（继续无缓存）");
-                ledger.degrade(
-                    SinkKind::LlmCacheCorruptLine,
-                    Ctx {
-                        kind: Model::JudgeAgency,
-                        domain: Domain::Storygen,
-                        run_dir: Some(run_dir),
-                    },
-                    &note,
-                );
-                metrics.record_degrade(1);
-            }
+            attach_cache_with_policy(run_dir, &opts, &mut asker, &mut ledger, &mut metrics);
             chain(
                 run_dir,
                 *seed,
@@ -334,6 +349,8 @@ async fn main() -> ExitCode {
             report_json,
             no_cache,
             evolve_persona,
+            prune_checkpoints,
+            max_cache_mb,
             ..
         } => {
             let opts = RunOptions {
@@ -344,24 +361,12 @@ async fn main() -> ExitCode {
                 report_json: report_json.clone(),
                 no_cache: *no_cache,
                 evolve_persona: *evolve_persona,
+                prune_checkpoints: *prune_checkpoints,
+                max_cache_mb: *max_cache_mb,
+                bootstrap_baseline: false,
             };
             let mut metrics = RunMetrics::new("resume", gate.strict());
-            if !opts.no_cache
-                && let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE))
-            {
-                let note = format!("judge_cache open failed: {err}");
-                eprintln!("app: wiring: {note}（继续无缓存）");
-                ledger.degrade(
-                    SinkKind::LlmCacheCorruptLine,
-                    Ctx {
-                        kind: Model::JudgeAgency,
-                        domain: Domain::Storygen,
-                        run_dir: Some(run_dir),
-                    },
-                    &note,
-                );
-                metrics.record_degrade(1);
-            }
+            attach_cache_with_policy(run_dir, &opts, &mut asker, &mut ledger, &mut metrics);
             resume(
                 run_dir,
                 &opts,
@@ -377,6 +382,8 @@ async fn main() -> ExitCode {
         // 上面已早退；保留本臂使 `Command` 新增变体时仍在编译期报错。
         Command::Init { .. }
         | Command::Validate { .. }
+        | Command::Rewind { .. }
+        | Command::Inject { .. }
         | Command::Inspect { .. }
         | Command::Export { .. }
         | Command::CheckRunDir { .. } => finish(Exit::Ok),
@@ -495,6 +502,8 @@ fn acquire_lease(cmd: &Command) -> Result<app::roundlock::Lock, app::roundlock::
         // 只读/离线子命令不取租约；调用点已早退，本臂只为穷尽 `match` 而在。
         Command::Init { .. }
         | Command::Validate { .. }
+        | Command::Rewind { .. }
+        | Command::Inject { .. }
         | Command::Inspect { .. }
         | Command::Export { .. }
         | Command::CheckRunDir { .. } => return Ok(unused_lease()),
@@ -632,6 +641,7 @@ async fn step_turn(
     model_name: &str,
     asker: &Asker,
     save_checkpoint_now: bool,
+    prune_checkpoints: usize,
     evolve_persona: bool,
     last_evolved: &mut BTreeMap<String, i64>,
     ledger: &mut Ledger,
@@ -660,12 +670,34 @@ async fn step_turn(
         .find(|e| e.agent == actor)
         .map(|e| e.spawned_goals.clone())
         .unwrap_or_default();
-    let perception = world.perceive_snapshot(&actor, PLANNER_MEM_LIMIT);
+    let mut perception = world.perceive_snapshot(&actor, PLANNER_MEM_LIMIT);
     let brief = world.actor_brief(&actor);
+    // 经 `mind::sim::memory` 对私有记忆做相关性排序与溢出摘要压实。
+    perception.memories =
+        app::planner::rank_planner_memories(world, &actor, &brief, &goals, PLANNER_MEM_LIMIT);
+
+    // 零 LLM 跨回合 BDI 状态机：加载既有快照（或按当前目标初始化）并透传活跃计划/停滞提示。
+    let mut bdi = world
+        .agent_bdi_json(&actor)
+        .as_ref()
+        .and_then(BdiSnapshot::from_json)
+        .unwrap_or_else(|| BdiSnapshot::new(goals.first().map_or("", String::as_str)));
+    let mut planner_goals = goals.clone();
+    let bdi_plan_text = bdi.plan.text.trim();
+    if !bdi_plan_text.is_empty() {
+        let hint = if bdi.plan.stall {
+            format!("[停滞-需调整] {bdi_plan_text}")
+        } else {
+            bdi_plan_text.to_string()
+        };
+        if planner_goals.first().map(String::as_str) != Some(hint.as_str()) {
+            planner_goals.insert(0, hint);
+        }
+    }
 
     let propose_started = Instant::now();
     let (proposal, source) = tokio::select! {
-        res = app::planner::propose_action_with_brief(&perception, &brief, &goals, asker, model_name) => res,
+        res = app::planner::propose_action_with_brief(&perception, &brief, &planner_goals, asker, model_name) => res,
         _ = wait_cancelled(cancel.clone()) => {
             eprintln!("app: wiring: 规划阶段收到取消信号，中止本回合");
             return Err(finish(Exit::Failure));
@@ -730,6 +762,20 @@ async fn step_turn(
                 }
             }
             let tm = world.take_turn_metrics();
+            // 推进并持久化角色跨回合 BDI 状态机（零 LLM，默认开启）。
+            let progressed = summary.judge_state == world::mech::judge::Voted::Ok
+                && (moved || tm.moved || traded || tm.traded || tm.major_event);
+            let blocked = summary.judge_state != world::mech::judge::Voted::Ok;
+            let active_goal = goals
+                .first()
+                .map_or(proposal.action.as_str(), String::as_str);
+            let transition = bdi.step(active_goal, progressed, blocked);
+            if transition == BdiTransition::ReplanRequired {
+                tracing::info!(actor, turn = summary.turn, "bdi requested replan");
+            }
+            if world.set_agent_bdi_json(&actor, &bdi.to_json()).is_err() {
+                tracing::warn!(actor, turn = summary.turn, "failed to persist BdiSnapshot");
+            }
             if evolve_persona && tm.major_event {
                 maybe_evolve_persona(
                     world,
@@ -751,6 +797,25 @@ async fn step_turn(
                         summary.turn
                     );
                     return Err(finish(Exit::Failure));
+                }
+                if prune_checkpoints > 0 {
+                    match world.prune_checkpoints(prune_checkpoints) {
+                        Ok(pruned) if pruned > 0 => {
+                            tracing::debug!(
+                                pruned,
+                                keep = prune_checkpoints,
+                                "pruned old checkpoints"
+                            );
+                        }
+                        Ok(_) => {}
+                        Err(err) => {
+                            tracing::warn!(
+                                keep = prune_checkpoints,
+                                error = %err,
+                                "failed to prune checkpoints"
+                            );
+                        }
+                    }
                 }
                 ckpt_started.elapsed().as_secs_f64() * 1000.0
             } else {
@@ -885,6 +950,15 @@ async fn chain(
     }
     bind_cancel_slot(ctx.cancel_slot, world.cancel_handle());
     let _slot_guard = CancelSlotGuard(ctx.cancel_slot);
+    if opts.bootstrap_baseline {
+        let era = app::pipeline::read_world_era(run_dir);
+        let baseline = app::wiring::derive_world_baseline(asker, &era, ledger).await;
+        if let Err(err) = app::pipeline::save_world_baseline(run_dir, &baseline, ledger) {
+            tracing::warn!(error = %err, "bootstrap baseline save failed (continuing)");
+        } else {
+            tracing::info!(era = %era, "bootstrapped world_baseline.json before turn 0");
+        }
+    }
     let stop = spawn_stop(world.cancel_handle());
     let mut last_evolved: BTreeMap<String, i64> = BTreeMap::new();
     let mut conservation_err = false;
@@ -900,6 +974,7 @@ async fn chain(
             &cfg.model_name,
             asker,
             save_ckpt,
+            opts.prune_checkpoints,
             opts.evolve_persona,
             &mut last_evolved,
             ledger,
@@ -945,14 +1020,28 @@ async fn chain(
         metrics.push_turn(sample);
     }
     stop.abort();
+    if opts.prune_checkpoints > 0
+        && let Err(err) = world.prune_checkpoints(opts.prune_checkpoints)
+    {
+        tracing::warn!(keep = opts.prune_checkpoints, error = %err, "final checkpoint prune failed");
+    }
     if world.check_conservation().is_err() {
         conservation_err = true;
         metrics.set_conservation_error(true);
         eprintln!("app: audit: 守恒对账不一致（chain 结束）");
     }
     // 释放世界句柄后再打开流件导出素材包与评估快照，确保单写者边界清晰。
+    let final_day = world.day();
     drop(world);
-    match app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger).await {
+    match app::pipeline::finalize_worldsim_artifacts_with_day(
+        run_dir,
+        Some(final_day),
+        asker,
+        gate.strict(),
+        ledger,
+    )
+    .await
+    {
         Ok((Some(path), evals)) => {
             eprintln!(
                 "app: worldsim: 完成（pack={}, agents={}）",
@@ -1022,6 +1111,7 @@ async fn resume(
             model_name,
             asker,
             save_ckpt,
+            opts.prune_checkpoints,
             opts.evolve_persona,
             &mut last_evolved,
             ledger,
@@ -1066,14 +1156,26 @@ async fn resume(
         metrics.push_turn(sample);
     }
     stop.abort();
+    if opts.prune_checkpoints > 0
+        && let Err(err) = world.prune_checkpoints(opts.prune_checkpoints)
+    {
+        tracing::warn!(keep = opts.prune_checkpoints, error = %err, "final checkpoint prune failed");
+    }
     if world.check_conservation().is_err() {
         conservation_err = true;
         metrics.set_conservation_error(true);
         eprintln!("app: audit: 守恒对账不一致（resume 结束）");
     }
+    let final_day = world.day();
     drop(world);
-    if let Err(err) =
-        app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger).await
+    if let Err(err) = app::pipeline::finalize_worldsim_artifacts_with_day(
+        run_dir,
+        Some(final_day),
+        asker,
+        gate.strict(),
+        ledger,
+    )
+    .await
     {
         eprintln!("app: worldsim: 续跑后导出失败：{err}");
         flush_metrics(run_dir, opts, metrics, ledger);
@@ -1084,6 +1186,173 @@ async fn resume(
         return finish(Exit::Failure);
     }
     finish(Exit::Ok)
+}
+
+/// 按策略挂载并按需轮转 `judge_cache.jsonl`。
+fn attach_cache_with_policy(
+    run_dir: &Path,
+    opts: &RunOptions,
+    asker: &mut Asker,
+    ledger: &mut Ledger,
+    metrics: &mut RunMetrics,
+) {
+    if opts.no_cache {
+        return;
+    }
+    let cache_path = run_dir.join(JUDGE_CACHE_FILE);
+    if opts.max_cache_mb > 0 {
+        match app::wiring::rotate_judge_cache_if_oversized(&cache_path, opts.max_cache_mb) {
+            Ok(true) => {
+                eprintln!(
+                    "app: wiring: judge_cache 超过 {} MiB，已轮转为 .bak",
+                    opts.max_cache_mb
+                );
+            }
+            Ok(false) => {}
+            Err(err) => {
+                let note = format!("judge_cache rotate failed: {err}");
+                eprintln!("app: wiring: {note}");
+                ledger.degrade(
+                    SinkKind::LlmCacheCorruptLine,
+                    Ctx {
+                        kind: Model::JudgeAgency,
+                        domain: Domain::Storygen,
+                        run_dir: Some(run_dir),
+                    },
+                    &note,
+                );
+                metrics.record_degrade(1);
+            }
+        }
+    }
+    if let Err(err) = asker.attach_judge_cache(&cache_path) {
+        let note = format!("judge_cache open failed: {err}");
+        eprintln!("app: wiring: {note}（继续无缓存）");
+        ledger.degrade(
+            SinkKind::LlmCacheCorruptLine,
+            Ctx {
+                kind: Model::JudgeAgency,
+                domain: Domain::Storygen,
+                run_dir: Some(run_dir),
+            },
+            &note,
+        );
+        metrics.record_degrade(1);
+    }
+}
+
+/// 离线子命令 `inject` 专用零网络 `Ask` 占位。
+struct OfflineAsk;
+
+impl Ask for OfflineAsk {
+    fn ask<'a>(&'a self, _req: &'a Request) -> Pending<'a> {
+        Box::pin(async move {
+            Ok(Reply {
+                text: String::new(),
+            })
+        })
+    }
+}
+
+/// 离线子命令 `inject`：持 `.world-lease` 互斥锁注入导演事件并落盘检查点（无需 LLM 服务）。
+async fn run_inject(
+    run_dir: &Path,
+    config_dir: &Path,
+    actor: &str,
+    text: &str,
+    others: &[String],
+) -> ExitCode {
+    if !run_dir.is_dir() {
+        eprintln!("app: inject: run_dir 不存在（{}）", run_dir.display());
+        return finish(Exit::Failure);
+    }
+    let lease = match app::roundlock::acquire_round_lock(&run_dir.join(LEASE_FILE)) {
+        Ok(lease) => lease,
+        Err(err) => {
+            eprintln!("app: inject: 运行目录租约取得失败：{err}");
+            return finish(Exit::Failure);
+        }
+    };
+    let offline = OfflineAsk;
+    let snap_meta = world::asm::world::snapshot_dir(run_dir).join("meta.json");
+    let mut world = if snap_meta.is_file() {
+        match world::asm::engine::resume(run_dir, &offline).await {
+            Ok(w) => w,
+            Err(err) => {
+                eprintln!("app: inject: checkpoint 恢复失败：{err}");
+                drop(lease);
+                return finish(Exit::Failure);
+            }
+        }
+    } else {
+        let cfg = match app::config::load(config_dir) {
+            Ok(c) => c,
+            Err(err) => {
+                eprintln!(
+                    "app: inject: 配置装载失败（{}）：{err}",
+                    config_dir.display()
+                );
+                drop(lease);
+                return finish(Exit::Config);
+            }
+        };
+        let args = app::wiring::Args {
+            run_dir: run_dir.to_path_buf(),
+            seed: 0,
+            config: cfg.worldsim,
+        };
+        match app::wiring::build_world(&args, &offline) {
+            Ok(w) => w,
+            Err(err) => {
+                eprintln!("app: inject: 世界装配失败：{err}");
+                drop(lease);
+                return finish(Exit::Failure);
+            }
+        }
+    };
+    let eid = match world.inject_director_event(actor, text, others) {
+        Ok(eid) => eid,
+        Err(err) => {
+            eprintln!("app: inject: 注入导演事件失败：{err}");
+            drop(world);
+            drop(lease);
+            return finish(Exit::Failure);
+        }
+    };
+    let turn = world.clock_snapshot().2;
+    if let Err(err) = world.save_checkpoint(turn) {
+        eprintln!("app: inject: 保存检查点失败：{err}");
+        drop(world);
+        drop(lease);
+        return finish(Exit::Failure);
+    }
+    println!("inject ok: eid={eid} turn={turn}");
+    drop(world);
+    drop(lease);
+    finish(Exit::Ok)
+}
+
+/// 离线子命令 `rewind`：安全回滚活跃检查点至指定回合。
+fn run_rewind(run_dir: &Path, to_turn: i64, force: bool) -> ExitCode {
+    match app::rewind::rewind_to_turn(run_dir, to_turn, force) {
+        Ok(rep) => {
+            println!(
+                "rewind ok: from_round={} to_round={} checkpoint={} backed_up={} backup_dir={}",
+                rep.from_round,
+                rep.to_round,
+                rep.checkpoint_file,
+                rep.backed_up_count,
+                rep.backup_dir
+                    .as_ref()
+                    .map_or_else(|| "-".to_string(), |p| p.display().to_string())
+            );
+            finish(Exit::Ok)
+        }
+        Err(err) => {
+            eprintln!("app: rewind: 回滚失败：{err}");
+            finish(Exit::Failure)
+        }
+    }
 }
 
 /// 离线子命令 `init`：创建最小合法配置与初始运行目录。
@@ -1279,6 +1548,14 @@ fn config_dir(cmd: &Command) -> PathBuf {
         | Command::Validate {
             config_dir: Some(dir),
             ..
+        }
+        | Command::Rewind {
+            config_dir: Some(dir),
+            ..
+        }
+        | Command::Inject {
+            config_dir: Some(dir),
+            ..
         } => dir.clone(),
         Command::Chain {
             config_dir: None, ..
@@ -1290,6 +1567,12 @@ fn config_dir(cmd: &Command) -> PathBuf {
             config_dir: None, ..
         }
         | Command::Validate {
+            config_dir: None, ..
+        }
+        | Command::Rewind {
+            config_dir: None, ..
+        }
+        | Command::Inject {
             config_dir: None, ..
         }
         | Command::Inspect { .. }

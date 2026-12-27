@@ -631,6 +631,21 @@ impl<'a> Engine<'a> {
                         let _ = write!(settle_notes, " {name}:needs-skip:dead");
                         continue;
                     }
+                    // 先判死亡：防止 T3.3 致命 drive_delta 归零后被 tick_needs 低阈泄压回钳复活。
+                    match world.check_and_apply_death(name, &when, &where_) {
+                        Ok(true) => {
+                            world.last_metrics.deaths = world.last_metrics.deaths.saturating_add(1);
+                            let _ = write!(settle_notes, " {name}:dead");
+                            continue;
+                        }
+                        Ok(false) => {}
+                        Err(_) => {
+                            world.record_degrade(
+                                kernel::schema::port::Kind::StoreCorruptRow,
+                                &format!("settle: pre-tick death check/write failed ({name})"),
+                            );
+                        }
+                    }
                     world.load_agent_cursor(name);
                     if world.agents.needs.is_empty() {
                         let _ = write!(settle_notes, " {name}:needs-skip:unbuilt");

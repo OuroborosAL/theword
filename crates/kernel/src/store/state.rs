@@ -56,6 +56,8 @@ pub struct Store {
     stream: Arc<Stream>,
     /// 可选批量写事务暂存区（`None` 时保持单写即落盘的原有语义）。
     batch: Option<BatchState>,
+    /// 只读模式：置位时拒绝 `write_entry` / `commit_batch`（绝不写盘）。
+    readonly: bool,
 }
 
 /// 状态仓的调试视图：只暴露状态面与上一条 aid，不要求流件句柄实现 `Debug`。
@@ -100,11 +102,30 @@ impl Store {
             last_aid,
             stream,
             batch: None,
+            readonly: false,
         };
         if created {
             store.persist()?;
         }
         Ok(store)
+    }
+
+    /// 纯只读打开状态仓（不建目录、不写 `state.json`、不打开写句柄）。
+    ///
+    /// `state.json` 或目录不存在时返回空初始快照，绝不改动磁盘；
+    /// 后续调用 `write_entry` / `commit_batch` 一律返回 `Err(Error::Schema(..))`。
+    pub fn open_readonly(dir: &Path) -> Result<Store, Error> {
+        let (state, _created) = read_snapshot(&dir.join(STATE_FILE))?;
+        let stream = Arc::new(Stream::open_readonly_from_dir(dir)?);
+        let last_aid = resume_last_aid(&stream, &state);
+        Ok(Store {
+            dir: dir.to_path_buf(),
+            state,
+            last_aid,
+            stream,
+            batch: None,
+            readonly: true,
+        })
     }
 
     /// 状态唯一写入口（写口三之一）。
@@ -116,6 +137,11 @@ impl Store {
     /// `rev` = 同键旧 `rev` + 1（新键为 1）、`last_aid` = 刚落的那条状态原子的 aid
     /// （若当前处于 `begin_batch` 事务内，则暂存且 `last_aid` 为 `None`，待 `commit_batch` 统一落盘回填）。
     pub fn write_entry(&mut self, key: &str, value: &Value, who: &str) -> Result<Entry, Error> {
+        if self.readonly {
+            return Err(Error::Schema(crate::schema::error::Error(
+                "state: store is readonly".to_string(),
+            )));
+        }
         // ① 由 value 形状派生 etype（四值闭集；形状不在闭集内即 Err）。
         let Some(etype) = etype_of(value) else {
             return Err(Error::Schema(crate::schema::error::Error(
@@ -186,6 +212,11 @@ impl Store {
     ///
     /// 返回本次提交的写入条数；若未开启批次或暂存为空，返回 `Ok(0)` 且零落盘。
     pub fn commit_batch(&mut self) -> Result<usize, Error> {
+        if self.readonly {
+            return Err(Error::Schema(crate::schema::error::Error(
+                "state: store is readonly".to_string(),
+            )));
+        }
         let Some(mut batch) = self.batch.take() else {
             return Ok(0);
         };

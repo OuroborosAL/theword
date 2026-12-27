@@ -201,13 +201,61 @@ fn render_text(report: &InspectReport) -> String {
     out
 }
 
-/// 读取并过滤 `events.jsonl`。
+/// 只读扫描 `events.jsonl`（尾部截断/坏行时不依赖严格的 `Log::open`，确保有效事件与坏行计数均真实可见）。
 fn read_timeline(run_dir: &Path, filter: &InspectFilter) -> (Vec<TimelineEntry>, usize, u64) {
-    let Ok(log) = kernel::store::eventlog::Log::open(run_dir) else {
+    let path = run_dir.join("events.jsonl");
+    if !path.is_file() {
         return (Vec::new(), 0, 0);
+    }
+    let diag_corrupt = kernel::store::diagnostics::scan_run_dir(run_dir)
+        .ok()
+        .and_then(|reports| {
+            reports
+                .into_iter()
+                .find(|(name, _)| *name == "events")
+                .map(|(_, rep)| rep.corrupt)
+        });
+    let Ok(bytes) = std::fs::read(&path) else {
+        return (Vec::new(), 0, diag_corrupt.unwrap_or(0));
     };
-    let (events, report) = log.scan_lenient();
+    let mut events = Vec::new();
+    let mut local_corrupt = 0u64;
+    let mut last_eid: Option<i64> = None;
+    for (idx, raw_line) in bytes.split(|b| *b == b'\n').enumerate() {
+        let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+        if line.is_empty() {
+            continue;
+        }
+        let parsed_event = serde_json::from_slice::<kernel::schema::model::Event>(line)
+            .ok()
+            .filter(|ev| ev.validate().is_ok());
+        if idx == 0 && parsed_event.is_none() {
+            // 首行是合法 JSON 对象但非事件行 ⇒ 视作头行跳过。
+            if serde_json::from_slice::<serde_json::Value>(line)
+                .ok()
+                .is_some_and(|v| v.is_object())
+            {
+                continue;
+            }
+        }
+        match parsed_event {
+            Some(ev) => {
+                if let Some(prev) = last_eid
+                    && ev.eid <= prev
+                {
+                    local_corrupt = local_corrupt.saturating_add(1);
+                } else {
+                    last_eid = Some(ev.eid);
+                    events.push(ev);
+                }
+            }
+            None => {
+                local_corrupt = local_corrupt.saturating_add(1);
+            }
+        }
+    }
     let total = events.len();
+    let corrupt = diag_corrupt.unwrap_or(local_corrupt);
     let entries = events
         .into_iter()
         .filter(|ev| {
@@ -232,7 +280,7 @@ fn read_timeline(run_dir: &Path, filter: &InspectFilter) -> (Vec<TimelineEntry>,
             text: ev.text,
         })
         .collect();
-    (entries, total, report.corrupt)
+    (entries, total, corrupt)
 }
 
 /// 聚合角色状态摘要（优先读 `state.json`，辅以 `cards.yaml` / `material_pack.json`）。

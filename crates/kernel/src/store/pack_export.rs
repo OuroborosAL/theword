@@ -75,6 +75,19 @@ pub fn export_pack(
     per_turn: Option<NonZeroU32>,
     sink: &mut dyn Sink,
 ) -> Result<Pack, Error> {
+    export_pack_with_day(inputs, per_turn, None, sink)
+}
+
+/// 产出素材包（带显式世界日序 `day`）并原子写到 `inputs.run_dir` 下的 `material_pack.json`。
+///
+/// 保持 [`Inputs`] 字段面冻结（避免破坏既有字面量构造方）；当世界日序已知时传 `Some(day)`，
+/// 否则传 `None`（保持诚实缺席，不编造 `0`）。
+pub fn export_pack_with_day(
+    inputs: Inputs<'_>,
+    per_turn: Option<NonZeroU32>,
+    day: Option<u32>,
+    sink: &mut dyn Sink,
+) -> Result<Pack, Error> {
     // ① 重放 Snapshot：状态面自闸（闸 8 的同源判据，提前 fail-closed：不过则零写入）。
     let snapshot = inputs.world_state.clone();
     snapshot
@@ -95,9 +108,7 @@ pub fn export_pack(
             turn: snapshot.turn,
             hour: snapshot.hour,
             tick: snapshot.tick,
-            // `Snapshot` 五键是冻结契约面无日序；时钟日活在 kernel_engine `Clock`
-            // 与状态仓钟面条目里。包面日为未知即缺席，不编造 0。
-            day: None,
+            day,
         },
         snapshot,
         inputs.agent_rows.to_vec(),

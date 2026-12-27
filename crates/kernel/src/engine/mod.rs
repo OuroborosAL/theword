@@ -11,6 +11,7 @@
 
 // 模块声明按依赖方向排序（规格 §2 依赖边：daylight ← clock ← {timeenv, schedule}；
 // rng ← rng_book；space 独立；face 依赖 daylight；lib 声明全部）。
+pub mod calendar;
 pub mod clock;
 pub mod daylight;
 pub mod rng;
@@ -20,6 +21,7 @@ pub mod space;
 pub mod timeenv;
 
 // 显式再导出清单（禁通配再导出）。
+pub use calendar::{CalendarDate, Season, daylight_bias_hours, festival_name, from_day};
 pub use clock::{Clock, Fallible};
 pub use daylight::{phase_of, time_info};
 pub use rng::Mt;

@@ -273,7 +273,22 @@ impl<S> Checkpointer<S> {
     /// 存一份快照：逐分区取态 → 组装 L1 `Checkpoint`（8 键）→ 算指纹 → 落盘。
     ///
     /// 返回写入的档路径。落盘 IO 失败经 crate 根 `Error::Fs` 出面；取态闭包失败原样出面。
+    /// 本方法以 `(next_aid = 0, next_eid = 0)` 计算指纹；需绑定真实流件水位请用 [`Checkpointer::save_with_watermarks`]。
     pub fn save(&mut self, source: &S, round_no: i64) -> Result<PathBuf, Error> {
+        self.save_with_watermarks(source, round_no, 0, 0)
+    }
+
+    /// 存一份绑定真实流件水位 `(next_aid, next_eid)` 的快照。
+    ///
+    /// 注意：`Meta`（5 键）与 `Checkpoint`（8 键）线形契约保持冻结，故水位通过
+    /// `head_fingerprint` 密码学绑定，不扩展额外 JSON 键。
+    pub fn save_with_watermarks(
+        &mut self,
+        source: &S,
+        round_no: i64,
+        next_aid: i64,
+        next_eid: i64,
+    ) -> Result<PathBuf, Error> {
         let mut partitions = BTreeMap::new();
         for (name, spec) in &self.registry.specs {
             let value = (spec.to_state)(source)?;
@@ -282,7 +297,7 @@ impl<S> Checkpointer<S> {
         let created_wall = crate::store::fsio::now_iso8601();
         let prev_fingerprint = self.head_of_chain()?;
         let head_fingerprint =
-            fingerprint_with_partitions(round_no, 0, 0, &created_wall, &partitions);
+            fingerprint_with_partitions(round_no, next_aid, next_eid, &created_wall, &partitions);
         let checkpoint = Checkpoint {
             version: SCHEMA_VERSION,
             producer: PRODUCER.to_string(),
@@ -430,6 +445,38 @@ impl<S> Checkpointer<S> {
         })?;
         self.generation = next;
         Ok(next)
+    }
+
+    /// 校验当前 `meta.json` 指向的最新已提交快照是否与给定 `(round_no, next_aid, next_eid)` 一致。
+    ///
+    /// 返回 `Ok(true)` 表示 `head_fingerprint` 精确匹配；`Ok(false)` 表示水位不匹配
+    /// （如崩溃后流件超前于快照，调用方应触发重放或审计）。
+    pub fn verify_head_watermarks(
+        &self,
+        round_no: i64,
+        next_aid: i64,
+        next_eid: i64,
+    ) -> Result<bool, Snap> {
+        let meta_path = self.dir.join(META_NAME);
+        let meta_text = read_text(&meta_path)?;
+        let meta = parse_meta_snap(&meta_path, &meta_text)?;
+        let mut archives = list_archives(&self.dir)?;
+        while let Some(candidate) = archives.pop() {
+            if let Ok(cp) = read_and_check_archive(&candidate, &meta, &meta_path) {
+                let want = fingerprint_with_partitions(
+                    round_no,
+                    next_aid,
+                    next_eid,
+                    &cp.created_wall,
+                    &cp.partitions,
+                );
+                return Ok(cp.head_fingerprint == want);
+            }
+        }
+        Err(Snap::LoadFailed {
+            path: meta_path,
+            source: io::Error::new(io::ErrorKind::NotFound, "未找到与 meta.json 匹配的快照档"),
+        })
     }
 
     /// 滚动保留最近 `keep` 份快照档，返回实际删除的份数。

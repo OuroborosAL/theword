@@ -44,16 +44,21 @@ pub mod grammar;
 /// 解析原语：置信解析单源、文本容错、JSON 抢救原语（§6.2）。
 pub mod parse;
 
+/// 确定性 Record-and-Replay 录制回放器（支撑无 GPU 回归压测）。
+pub mod cassette;
+
 /// 复读熔断 `Guard` 与思考段剥除 `strip_think`（§6.2 / §12.6）。
 pub mod rep;
 
-// —— 显式再导出清单（13 个名字，禁通配再导出；§11.7.1）——
+// —— 显式再导出清单（禁通配再导出；§11.7.1）——
 pub use self::error::{Error, Why};
+pub use cassette::{Cassette, CassetteEntry, CassetteError, CassetteMode, hash_request};
 pub use client::{Client, Config, Health, Row, ThrottleConfig};
 pub use grammar::Violation;
 pub use rep::Guard;
 pub use transport::{
-    Cidr, CircuitBreaker, CircuitConfig, CircuitState, Reject, Route, Transport, UsageEvent,
+    Cidr, CircuitBreaker, CircuitConfig, CircuitState, Priority, Reject, Route, Transport,
+    UsageEvent,
 };
 
 /// crate 内层错误面：`Error`（十三变体）与 `Why`（**六**变体闭集）。

@@ -23,6 +23,7 @@ use serde::Deserialize;
 
 use crate::persona::persona::Persona;
 use crate::persona::persona_templates::Axis;
+use crate::primitives::models::{Freud, Jung, Psyche};
 
 /// 本模块的 LLM 位点：**画像补丁**位点（`construction.persona_patch`）。
 ///
@@ -69,6 +70,117 @@ pub fn from_psyche(psyche: &crate::primitives::models::Psyche) -> Persona {
         consistency_rules: psyche.consistency_rules.clone(),
         freud_superego: some_non_empty(&psyche.freud.superego),
         jung_shadow: some_non_empty(&psyche.jung.shadow),
+    }
+}
+
+/// 从自由 JSON 值（如 `material_pack::Row.psyche`）安全解析 [`Psyche`]。
+///
+/// 必填字段（`freud.{id,core_conflict}`、`jung.{archetype,individuation_stage}`）缺失或
+/// 任一字段类型不符时安全返回 `None`，不 panic。
+#[must_use]
+pub fn psyche_from_value(v: &serde_json::Value) -> Option<Psyche> {
+    let root = v.as_object()?;
+    let freud_obj = root.get("freud")?.as_object()?;
+    let jung_obj = root.get("jung")?.as_object()?;
+
+    let freud = Freud {
+        id: required_str(freud_obj, "id")?,
+        ego: optional_str(freud_obj, "ego")?,
+        superego: optional_str(freud_obj, "superego")?,
+        core_conflict: required_str(freud_obj, "core_conflict")?,
+        defenses: optional_pairs(freud_obj, "defenses", "mechanism", "evidence")?,
+    };
+    let jung = Jung {
+        archetype: required_str(jung_obj, "archetype")?,
+        persona: optional_str(jung_obj, "persona")?,
+        shadow: optional_str(jung_obj, "shadow")?,
+        functions: optional_str_map(jung_obj, "functions")?,
+        individuation_stage: required_str(jung_obj, "individuation_stage")?,
+    };
+    Some(Psyche {
+        freud,
+        jung,
+        consistency_rules: optional_str_vec(root, "consistency_rules")?,
+        ooc_risks: optional_str_vec(root, "ooc_risks")?,
+        evidence: optional_pairs(root, "evidence", "quote", "interpretation")?,
+        state: optional_str_map(root, "state")?,
+        ooc_canon_suspend: optional_pairs(root, "ooc_canon_suspend", "evidence", "confidence")?,
+    })
+}
+
+fn required_str(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<String> {
+    map.get(key)?.as_str().map(str::to_owned)
+}
+
+fn optional_str(map: &serde_json::Map<String, serde_json::Value>, key: &str) -> Option<String> {
+    match map.get(key) {
+        None | Some(serde_json::Value::Null) => Some(String::new()),
+        Some(val) => val.as_str().map(str::to_owned),
+    }
+}
+
+fn optional_str_vec(
+    map: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Option<Vec<String>> {
+    match map.get(key) {
+        None | Some(serde_json::Value::Null) => Some(Vec::new()),
+        Some(val) => {
+            let items = val.as_array()?;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(item.as_str()?.to_owned());
+            }
+            Some(out)
+        }
+    }
+}
+
+fn optional_str_map(
+    map: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+) -> Option<std::collections::BTreeMap<String, String>> {
+    match map.get(key) {
+        None | Some(serde_json::Value::Null) => Some(std::collections::BTreeMap::new()),
+        Some(val) => {
+            let obj = val.as_object()?;
+            let mut out = std::collections::BTreeMap::new();
+            for (k, v) in obj {
+                out.insert(k.clone(), v.as_str()?.to_owned());
+            }
+            Some(out)
+        }
+    }
+}
+
+fn optional_pairs(
+    map: &serde_json::Map<String, serde_json::Value>,
+    key: &str,
+    first_key: &str,
+    second_key: &str,
+) -> Option<Vec<(String, String)>> {
+    match map.get(key) {
+        None | Some(serde_json::Value::Null) => Some(Vec::new()),
+        Some(val) => {
+            let items = val.as_array()?;
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                if let Some(arr) = item.as_array() {
+                    if arr.len() != 2 {
+                        return None;
+                    }
+                    out.push((arr[0].as_str()?.to_owned(), arr[1].as_str()?.to_owned()));
+                } else if let Some(obj) = item.as_object() {
+                    let first = obj.get(first_key)?.as_str()?.to_owned();
+                    let second = obj.get(second_key)?.as_str()?.to_owned();
+                    out.push((first, second));
+                } else {
+                    let text = item.as_str()?;
+                    out.push((text.to_owned(), String::new()));
+                }
+            }
+            Some(out)
+        }
     }
 }
 
@@ -545,5 +657,63 @@ mod tests {
         ] {
             assert!(props.contains_key(key));
         }
+    }
+
+    #[test]
+    fn psyche_from_value_parses_valid_and_rejects_malformed() {
+        let valid = serde_json::json!({
+            "freud": {
+                "id": "林",
+                "ego": "克制",
+                "superego": "守信",
+                "core_conflict": "索取与自守",
+                "defenses": [
+                    ["理智化", "讲套话"],
+                    {"mechanism": "投射", "evidence": "疑人"},
+                    "压抑"
+                ]
+            },
+            "jung": {
+                "archetype": "孤儿",
+                "persona": "长辈",
+                "shadow": "报复",
+                "functions": {"dominant": "Ti"},
+                "individuation_stage": "分离"
+            },
+            "consistency_rules": ["不轻信承诺"],
+            "ooc_risks": ["盲从"],
+            "evidence": [["不会再等", "自守"]],
+            "state": {"mood": "警觉"},
+            "ooc_canon_suspend": [{"evidence": "崩溃", "confidence": "0.8"}]
+        });
+        let parsed = super::psyche_from_value(&valid).unwrap();
+        assert_eq!(parsed.freud.id, "林");
+        assert_eq!(parsed.freud.defenses.len(), 3);
+        assert_eq!(parsed.freud.defenses[2], ("压抑".to_owned(), String::new()));
+        assert_eq!(
+            parsed.jung.functions.get("dominant").map(String::as_str),
+            Some("Ti")
+        );
+        assert_eq!(parsed.evidence.len(), 1);
+        assert_eq!(parsed.ooc_canon_suspend.len(), 1);
+
+        // Missing required keys or wrong types return None cleanly.
+        assert!(super::psyche_from_value(&serde_json::json!(null)).is_none());
+        assert!(super::psyche_from_value(&serde_json::json!({})).is_none());
+        assert!(
+            super::psyche_from_value(&serde_json::json!({
+                "freud": {"id": "林"},
+                "jung": {"archetype": "孤儿", "individuation_stage": "分离"}
+            }))
+            .is_none()
+        );
+        assert!(
+            super::psyche_from_value(&serde_json::json!({
+                "freud": {"id": "林", "core_conflict": "冲突"},
+                "jung": {"archetype": "孤儿", "individuation_stage": "分离"},
+                "consistency_rules": "should-be-array"
+            }))
+            .is_none()
+        );
     }
 }

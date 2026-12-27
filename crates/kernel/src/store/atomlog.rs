@@ -189,8 +189,10 @@ pub struct Stream {
     path: PathBuf,
     /// 追加串行化闸：保证「取号 → 校验 → 写盘 → 入账 → 推进水位」整体原子。
     append_lock: Mutex<()>,
-    /// 追加句柄（原子重写换 inode 后须重开，见 [`Stream::reopen`]）。
-    file: Mutex<File>,
+    /// 追加句柄（原子重写换 inode 后须重开，见 [`Stream::reopen`]；只读模式下为 `None`）。
+    file: Mutex<Option<File>>,
+    /// 只读模式：置位时拒绝一切写盘与重开。
+    readonly: bool,
     /// 发号计数器（下一个 aid，从 1 起）。
     counter: AtomicI64,
     /// 原子账户（`Log` 与 `state` 面共享同一份）。
@@ -249,11 +251,41 @@ impl Stream {
             dir: dir.to_path_buf(),
             path,
             append_lock: Mutex::new(()),
-            file: Mutex::new(file),
+            file: Mutex::new(Some(file)),
+            readonly: false,
             counter: AtomicI64::new(1),
             account: Arc::new(Mutex::new(BTreeMap::new())),
             sink,
         })
+    }
+
+    /// 供只读打开使用：不建目录、不写头行、不打开写句柄。
+    pub(crate) fn open_readonly_with_atoms(dir: &Path, atoms: BTreeMap<i64, Atom>) -> Stream {
+        let next = atoms
+            .keys()
+            .next_back()
+            .map_or(1, |aid| aid.saturating_add(1));
+        Stream {
+            dir: dir.to_path_buf(),
+            path: dir.join(ATOMS_NAME),
+            append_lock: Mutex::new(()),
+            file: Mutex::new(None),
+            readonly: true,
+            counter: AtomicI64::new(next),
+            account: Arc::new(Mutex::new(atoms)),
+            sink: Arc::new(Mutex::new(Box::new(Ledger::new()))),
+        }
+    }
+
+    /// 从目录纯只读构造 `Stream`（流件不存在则返回空只读句柄，绝不写盘）。
+    pub(crate) fn open_readonly_from_dir(dir: &Path) -> Result<Stream, Error> {
+        let atoms_path = dir.join(ATOMS_NAME);
+        let atoms = if atoms_path.exists() {
+            rebuild_atoms(&atoms_path)?
+        } else {
+            BTreeMap::new()
+        };
+        Ok(Stream::open_readonly_with_atoms(dir, atoms))
     }
 
     /// 追加一个原子：自闸 → canonical_json → 追加写 → 发号推进；返回发到的 aid。
@@ -271,6 +303,9 @@ impl Stream {
 
     /// 追加的内部实现（durable 面只差一次 `sync_data`）；持 `append_lock` 串行化防止重复 `aid`。
     fn append_inner(&self, atom: &Atom, durable: bool) -> Result<i64, Error> {
+        if self.readonly {
+            return Err(readonly_error("atomlog stream is readonly"));
+        }
         let _serial = crate::store::lock(&self.append_lock);
         let aid = self.counter.load(Ordering::SeqCst);
         let Some(next_aid) = aid.checked_add(1) else {
@@ -292,8 +327,14 @@ impl Stream {
     ///
     /// `durable` 为真时行写完后 `sync_data()`（内容 durable、不刷元数据）。
     pub fn append_line(&self, line: &str, durable: bool) -> Result<(), Error> {
+        if self.readonly {
+            return Err(readonly_error("atomlog stream is readonly"));
+        }
         let path = self.path.clone();
-        let mut file = crate::store::lock(&self.file);
+        let mut handle = crate::store::lock(&self.file);
+        let Some(file) = handle.as_mut() else {
+            return Err(readonly_error("atomlog stream file handle unavailable"));
+        };
         file.write_all(line.as_bytes())
             .map_err(|source| io_error(&path, source))?;
         file.write_all(b"\n")
@@ -307,12 +348,15 @@ impl Stream {
 
     /// 重开追加句柄：原子重写（`rename` 换 inode）之后必须调用，否则后续追加写进旧件。
     pub fn reopen(&self) -> Result<(), Error> {
+        if self.readonly {
+            return Err(readonly_error("atomlog stream is readonly"));
+        }
         let file = OpenOptions::new()
             .append(true)
             .create(true)
             .open(&self.path)
             .map_err(|source| io_error(&self.path, source))?;
-        *crate::store::lock(&self.file) = file;
+        *crate::store::lock(&self.file) = Some(file);
         Ok(())
     }
 
@@ -434,6 +478,40 @@ impl Log {
         })
     }
 
+    /// 纯只读打开原子与边流件（不 `create_dir_all`、不写头行、不做事务收敛、不打开写句柄）。
+    ///
+    /// 目录或流件不存在时返回空只读账（`next_aid = 1`），绝不改动磁盘；
+    /// 后续任何写操作（`append` / `append_durable` / `archive_old_atoms` / `restore_archive` / `rollback_to_aid`）
+    /// 一律返回 `Err(Error::Schema(..))`。
+    pub fn open_readonly(dir: &Path) -> Result<Log, Error> {
+        let atoms_path = dir.join(ATOMS_NAME);
+        let edges_path = dir.join(EDGES_NAME);
+        let atoms = if atoms_path.exists() {
+            rebuild_atoms(&atoms_path)?
+        } else {
+            BTreeMap::new()
+        };
+        let (edges, edge_keys) = if edges_path.exists() {
+            rebuild_edges(&edges_path, &atoms)?
+        } else {
+            (Vec::new(), HashSet::new())
+        };
+        let next = atoms
+            .keys()
+            .next_back()
+            .map_or(1, |aid| aid.saturating_add(1));
+        let stream = Arc::new(Stream::open_readonly_with_atoms(dir, atoms));
+        Ok(Log {
+            dir: dir.to_path_buf(),
+            cap: MAX_ATOMS_IN_MEMORY,
+            next_aid: AtomicI64::new(next),
+            atoms: stream.account(),
+            edges,
+            edge_keys,
+            stream,
+        })
+    }
+
     /// 共享流件句柄（`state` 面经它发号与落盘，保证唯一计数器）。
     pub fn stream(&self) -> Arc<Stream> {
         Arc::clone(&self.stream)
@@ -523,6 +601,9 @@ impl Log {
     /// 聚合体的 `append_edge`（同闸：端点须在账、重复边幂等跳过、发号计数器唯一）。
     /// 方法名 / 形参 / 返回类型不变（§4.3「聚合体」行）。
     pub(crate) fn append_edge(&mut self, edge: &Edge) -> Result<(), Error> {
+        if self.stream.readonly {
+            return Err(readonly_error("atomlog is readonly"));
+        }
         edge.validate().map_err(Error::Schema)?;
         {
             let account = crate::store::lock(&self.atoms);
@@ -548,6 +629,32 @@ impl Log {
     #[must_use]
     pub fn edges(&self) -> &[Edge] {
         &self.edges
+    }
+
+    /// 按 `aid` 读取单个原子（内存只读查询，零盘 IO）。
+    #[must_use]
+    pub fn get_atom(&self, aid: i64) -> Option<Atom> {
+        crate::store::lock(&self.atoms).get(&aid).cloned()
+    }
+
+    /// 按起点 `src` 查询全部出边（保持文件序，零盘 IO）。
+    #[must_use]
+    pub fn edges_from(&self, src: i64) -> Vec<Edge> {
+        self.edges
+            .iter()
+            .filter(|edge| edge.src == src)
+            .cloned()
+            .collect()
+    }
+
+    /// 按终点 `dst` 查询全部入边（保持文件序，零盘 IO）。
+    #[must_use]
+    pub fn edges_to(&self, dst: i64) -> Vec<Edge> {
+        self.edges
+            .iter()
+            .filter(|edge| edge.dst == dst)
+            .cloned()
+            .collect()
     }
 
     /// 零拷贝行迭代：坏行即 `Err`，`byte_offset` 指回原位置（§11.4.9）。
@@ -717,6 +824,9 @@ impl Log {
     /// 主件同步压实（原子重写）：流件里只剩存留行，旧行在归档分片里（重开册时
     /// 内存面仍是存留行，`replay` 则把分片按序并回）。
     pub fn archive_old_atoms(&mut self, keep_last: usize) -> Result<Digest, Error> {
+        if self.stream.readonly {
+            return Err(readonly_error("atomlog is readonly"));
+        }
         let threshold = threshold_of(self.cap);
         let total = crate::store::lock(&self.atoms).len();
         if total <= threshold {
@@ -777,6 +887,9 @@ impl Log {
 
     /// 归档后恢复：把归档分片校验并回、持久化重写主流件并更新水位，最后才移除分片（§11.4.3）。
     pub fn restore_archive(&mut self) -> Result<(), Error> {
+        if self.stream.readonly {
+            return Err(readonly_error("atomlog is readonly"));
+        }
         let atom_shard = self.dir.join(ATOM_ARCHIVE_NAME);
         let edge_shard = self.dir.join(EDGE_ARCHIVE_NAME);
         let mut merged_atoms: BTreeMap<i64, Atom> = crate::store::lock(&self.atoms).clone();
@@ -864,6 +977,9 @@ impl Log {
     /// 报告口径：`target_rows` = 收敛后原子流件的数据行总数（存留行 + 回退标记原子），
     /// `restored` = 实际存留并留在内存面的行数（不含回退标记原子）。
     pub fn rollback_to_aid(&mut self, aid: i64) -> Result<Report, Error> {
+        if self.stream.readonly {
+            return Err(readonly_error("atomlog is readonly"));
+        }
         // 闸一：跨归档边界（边界落在已归档的旧原子上）即 Err(ArchiveCrossed)，不静默降级。
         // 闸序在「边界是否存在」之前：跨归档边界时边界本就不在内存面（已被归档），
         // 若先查存在性会把它误报成「非现存 aid」。
@@ -1500,6 +1616,11 @@ fn corrupt(path: &Path, line: u64, byte_offset: usize, why: Why) -> Error {
         byte_offset,
         why,
     }
+}
+
+/// 只读模式拒写错误。
+fn readonly_error(msg: &str) -> Error {
+    Error::Schema(crate::schema::error::Error(msg.to_string()))
 }
 
 /// IO 失败面：走 L1 的 `crate::schema::fsio::Error::Io`，再由 crate 根的 `Error::Fs` 出面。

@@ -153,7 +153,7 @@ fn snapshot() -> Snapshot {
         ("economy.boost_max_stock", 3.0),
         ("economy.deposit_rate", 0.01),
         ("economy.loan_rate", 0.05),
-        ("economy.reputation_decay", 0.1),
+        ("economy.reputation_decay", 0.01),
         ("economy.reputation_min", -100.0),
         ("economy.reputation_max", 100.0),
         ("economy.pitch_reward", 1.0),
@@ -1048,6 +1048,10 @@ fn round2_regression_guards() {
         "out/report.json",
         "--no-cache",
         "--evolve-persona",
+        "--prune-checkpoints",
+        "7",
+        "--max-cache-mb",
+        "64",
     ])
     .expect("resume CLI args parse");
     assert_matches!(
@@ -1062,6 +1066,8 @@ fn round2_regression_guards() {
             report_json: Some(rep),
             no_cache: true,
             evolve_persona: true,
+            prune_checkpoints: 7,
+            max_cache_mb: 64,
         } if run_dir == Path::new("my-run") && cfg_dir == Path::new("my-cfg") && rep == Path::new("out/report.json")
     );
 
@@ -1076,6 +1082,11 @@ fn round2_regression_guards() {
         "5",
         "--audit-every",
         "20",
+        "--prune-checkpoints",
+        "3",
+        "--max-cache-mb",
+        "32",
+        "--bootstrap-baseline",
     ])
     .expect("chain cadence CLI parse");
     assert_matches!(
@@ -1085,8 +1096,50 @@ fn round2_regression_guards() {
             eval_every: 5,
             audit_every: 20,
             evolve_persona: false,
+            prune_checkpoints: 3,
+            max_cache_mb: 32,
+            bootstrap_baseline: true,
             ..
         }
+    );
+
+    assert!(
+        app::cli::Cli::try_parse_from([
+            "app",
+            "rewind",
+            "--run-dir",
+            "r",
+            "--to-turn",
+            "2",
+            "--force",
+        ])
+        .is_ok(),
+        "rewind CLI parse"
+    );
+
+    let inject_cli = app::cli::Cli::try_parse_from([
+        "app",
+        "inject",
+        "--run-dir",
+        "r",
+        "--actor",
+        "甲",
+        "--text",
+        "城门突然关闭",
+        "--others",
+        "乙",
+        "--others",
+        "丙",
+    ])
+    .expect("inject CLI parse");
+    assert_matches!(
+        inject_cli.cmd,
+        app::cli::Command::Inject {
+            actor,
+            text,
+            others,
+            ..
+        } if actor == "甲" && text == "城门突然关闭" && others == vec!["乙".to_string(), "丙".to_string()]
     );
 
     assert!(
@@ -1252,6 +1305,120 @@ async fn planner_brief_prompt_kv_prefix_and_truncation() {
         !user.contains(&"长尾记忆".repeat(20)),
         "oversized memory tail must be truncated"
     );
+}
+
+/// Phase 3 · Batch 2 集成验证：导演事件注入、记忆相关性排序与摘要压实、`BdiSnapshot` 跨回合状态机闭环。
+#[tokio::test]
+async fn phase3_inject_memory_ranking_and_bdi_roundtrip() {
+    use mind::sim::bdi::{BdiSnapshot, BdiTransition};
+
+    let base = temp_dir("phase3-b2");
+    let run_dir = base.join("run");
+    let cfg_dir = base.join("configs");
+    app::scaffold::init_project(&run_dir, &cfg_dir, None, true).expect("init scaffold");
+    let cfg = app::config::load(&cfg_dir).expect("load config");
+    let fake = Fake::new();
+    let mut world = build_world(
+        &Args {
+            run_dir: run_dir.clone(),
+            seed: 303,
+            config: cfg.worldsim,
+        },
+        &fake,
+    )
+    .expect("build world");
+
+    // 1. inject_director_event 落盘并可被涉及角色召回。
+    let eid = world
+        .inject_director_event("沈砚", "城门突然戒严封锁", &["周衡".to_string()])
+        .expect("inject director event");
+    assert!(eid > 0);
+    let recalled_shen = world.recall_agent_memory("沈砚", 5);
+    assert!(
+        recalled_shen.iter().any(|m| m.contains("城门突然戒严封锁")),
+        "沈砚 should recall director event: {recalled_shen:?}"
+    );
+    let recalled_zhou = world.recall_agent_memory("周衡", 5);
+    assert!(
+        recalled_zhou.iter().any(|m| m.contains("城门突然戒严封锁")),
+        "周衡 should recall director event: {recalled_zhou:?}"
+    );
+
+    // 2. 多条记忆超过 limit 时，rank_planner_memories 优先置顶重大/同场/关键词命中记忆并附带摘要压实。
+    for idx in 0..6 {
+        let text = if idx == 1 {
+            "码头发现密信与暗语".to_string()
+        } else {
+            format!("茶馆日常琐事{idx}")
+        };
+        let _ = world
+            .inject_director_event("沈砚", &text, &[])
+            .expect("inject memory seed");
+    }
+    let brief = world.actor_brief("沈砚");
+    let ranked = app::planner::rank_planner_memories(
+        &mut world,
+        "沈砚",
+        &brief,
+        &["调查密信".to_string()],
+        3,
+    );
+    assert!(
+        ranked.iter().any(|line| line.contains("密信")),
+        "keyword/important memory must rank in top results: {ranked:?}"
+    );
+    assert!(
+        ranked.iter().any(|line| line.starts_with("[摘要] ")),
+        "overflow memories must append compact summaries: {ranked:?}"
+    );
+
+    // 3. BdiSnapshot 经 world.set_agent_bdi_json / agent_bdi_json 跨回合推进并触发 Stalled / ReplanRequired。
+    let mut bdi = BdiSnapshot::new("查清密信来源");
+    assert_eq!(
+        bdi.step("查清密信来源", false, true),
+        BdiTransition::Stalled
+    );
+    world
+        .set_agent_bdi_json("沈砚", &bdi.to_json())
+        .expect("persist bdi");
+
+    let reloaded_val = world.agent_bdi_json("沈砚").expect("read bdi back");
+    let mut reloaded = BdiSnapshot::from_json(&reloaded_val).expect("parse bdi snapshot");
+    let mut saw_replan = false;
+    for _ in 0..8 {
+        match reloaded.step("查清密信来源", false, true) {
+            BdiTransition::ReplanRequired => {
+                saw_replan = true;
+                break;
+            }
+            other => {
+                assert_eq!(
+                    other,
+                    BdiTransition::Stalled,
+                    "unexpected BDI transition: {other:?}"
+                );
+            }
+        }
+    }
+    assert!(
+        saw_replan,
+        "repeated blocked steps must trigger ReplanRequired"
+    );
+
+    // 4. export_material_pack_with_day 携带真实 day。
+    world
+        .save_checkpoint(world.clock_snapshot().2)
+        .expect("save ckpt");
+    let day = world.day();
+    drop(world);
+    let mut ledger = decon_ledger();
+    let pack = app::wiring::export_material_pack_with_day(&run_dir, Some(day), &mut ledger)
+        .expect("export pack with day")
+        .expect("pack path");
+    assert!(pack.is_file());
+
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&run_dir));
+    let _ = fs::remove_dir_all(&base);
 }
 
 /// 本 crate 的 manifest 目录（`rewrite/crates/app`）。

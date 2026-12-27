@@ -149,8 +149,39 @@ const DEFAULT_DEBT_TERM_TURNS: i64 = 6;
 /// 反应队列连续抢占上限（避免双角色乒乓饿死定时队列与主轮转环）。
 const MAX_CONSECUTIVE_REACTIONS: u32 = 3;
 
+/// 角色私有记忆结构化记录（供 `app` 经 `mind::sim::memory::rank_memories` 排序压实）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MemoryRecord {
+    /// 事件号。
+    pub eid: i64,
+    /// 事件文本摘要。
+    pub text: String,
+    /// 事件发生回合号。
+    pub turn: i64,
+    /// 是否重大事件。
+    pub is_major: bool,
+    /// 来源标签（`"seen"` 或 `"heard"`）。
+    pub source: String,
+    /// 事件参与角色列表。
+    pub actors: Vec<String>,
+    /// 事件发生地点（未落位时 `None`）。
+    pub location: Option<String>,
+}
+
 /// 暴露剂量超阈门槛（达到后扣减 `safety` 需求）。
 const EXPOSURE_SAFETY_THRESHOLD: f64 = 1.0;
+
+/// 信念表上限（每角色最多保留 32 条）。
+const MAX_BELIEFS_PER_AGENT: usize = 32;
+
+/// 谣言元数据上限（每角色最多保留 32 条）。
+const MAX_RUMOR_META_PER_AGENT: usize = 32;
+
+/// 谣言单跳置信度衰减因子。
+const RUMOR_CONF_DECAY: f64 = 0.7;
+
+/// 公共遗产兜底账户名（非虚口 `VOID`，保证转移守恒）。
+const PUBLIC_ESTATE_ACCOUNT: &str = "world";
 
 /// 装配所需的全部只读入参（`00-实施总纲.md:556`–`:520`）。
 ///
@@ -745,6 +776,420 @@ impl World {
             .map(|entry| entry.value.clone())
     }
 
+    /// 持久化跨回合 `BdiSnapshot` JSON（`agent/<actor>/bdi`）。
+    pub fn set_agent_bdi_json(
+        &mut self,
+        actor: &str,
+        bdi: &serde_json::Value,
+    ) -> Result<(), Error> {
+        if actor.trim().is_empty() {
+            return Err(Error::Config);
+        }
+        self.store
+            .write_entry(&format!("agent/{actor}/bdi"), bdi, actor)
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    /// 读取角色持久化的 `BdiSnapshot` JSON（缺键返回 `None`）。
+    pub fn agent_bdi_json(&mut self, actor: &str) -> Option<serde_json::Value> {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{actor}/bdi"))
+            .map(|entry| entry.value.clone())
+    }
+
+    // —— 具名物品 / 所有权 ——
+
+    /// 创建具名物品并持久化到 `item/<id>`。
+    pub fn create_item(
+        &mut self,
+        id: &str,
+        name: &str,
+        owner: Option<&str>,
+        location: Option<&str>,
+        locked: bool,
+        tags: &[String],
+    ) -> Result<(), Error> {
+        let id = id.trim();
+        let name = name.trim();
+        if id.is_empty() || name.is_empty() {
+            return Err(Error::Config);
+        }
+        let payload = serde_json::json!({
+            "id": id,
+            "name": name,
+            "owner": owner,
+            "location": location,
+            "locked": locked,
+            "tags": tags,
+        });
+        self.store
+            .write_entry(&format!("item/{id}"), &payload, "engine")
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    /// 读取单件物品信息（`item/<id>`）。
+    pub fn item_info(&mut self, id: &str) -> Option<serde_json::Value> {
+        self.store
+            .state_mut()
+            .read(&format!("item/{id}"))
+            .map(|entry| entry.value.clone())
+    }
+
+    /// 按前缀枚举某个角色当前持有的全部具名物品。
+    pub fn items_of(&mut self, owner: &str) -> Vec<serde_json::Value> {
+        self.store
+            .state_mut()
+            .entries_with_prefix("item/")
+            .into_iter()
+            .filter_map(|(_, entry)| {
+                let item_owner = entry.value.get("owner").and_then(serde_json::Value::as_str);
+                (item_owner == Some(owner)).then_some(entry.value)
+            })
+            .collect()
+    }
+
+    /// 转移具名物品所有权（若物品已上锁则拒绝）。
+    pub fn transfer_item(&mut self, id: &str, to_owner: &str) -> Result<(), Error> {
+        let to_owner = to_owner.trim();
+        if to_owner.is_empty() {
+            return Err(Error::Config);
+        }
+        let Some(mut item) = self.item_info(id) else {
+            return Err(Error::Config);
+        };
+        let Some(obj) = item.as_object_mut() else {
+            return Err(Error::Config);
+        };
+        if obj.get("locked").and_then(serde_json::Value::as_bool) == Some(true) {
+            return Err(Error::Config);
+        }
+        obj.insert("owner".to_string(), serde_json::Value::from(to_owner));
+        self.store
+            .write_entry(&format!("item/{id}"), &item, "engine")
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    /// 移动具名物品至新地点（若物品已上锁或地点不在册则拒绝）。
+    pub fn move_item(&mut self, id: &str, location: &str) -> Result<(), Error> {
+        if self.place_cell(location).is_none() {
+            return Err(Error::Config);
+        }
+        let Some(mut item) = self.item_info(id) else {
+            return Err(Error::Config);
+        };
+        let Some(obj) = item.as_object_mut() else {
+            return Err(Error::Config);
+        };
+        if obj.get("locked").and_then(serde_json::Value::as_bool) == Some(true) {
+            return Err(Error::Config);
+        }
+        obj.insert("location".to_string(), serde_json::Value::from(location));
+        self.store
+            .write_entry(&format!("item/{id}"), &item, "engine")
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    /// 设置具名物品的上锁状态。
+    pub fn set_item_locked(&mut self, id: &str, locked: bool) -> Result<(), Error> {
+        let Some(mut item) = self.item_info(id) else {
+            return Err(Error::Config);
+        };
+        let Some(obj) = item.as_object_mut() else {
+            return Err(Error::Config);
+        };
+        obj.insert("locked".to_string(), serde_json::Value::Bool(locked));
+        self.store
+            .write_entry(&format!("item/{id}"), &item, "engine")
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    // —— 派系动态组织 & 外交立场 ——
+
+    /// 写入派系元信息（`faction/<name>`，如 `{leader, goals, treasury, motto}`）。
+    pub fn set_faction_meta(&mut self, name: &str, meta: &serde_json::Value) -> Result<(), Error> {
+        let name = name.trim();
+        if name.is_empty() || !meta.is_object() {
+            return Err(Error::Config);
+        }
+        self.store
+            .write_entry(&format!("faction/{name}"), meta, "engine")
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    /// 读取派系元信息（`faction/<name>`）。
+    pub fn faction_info(&mut self, name: &str) -> Option<serde_json::Value> {
+        self.store
+            .state_mut()
+            .read(&format!("faction/{name}"))
+            .map(|entry| entry.value.clone())
+    }
+
+    /// 设置两派系之间的有向外交立场（钳制至 `[-1.0, 1.0]`，存 `faction_stance/<a>/<b>`）。
+    pub fn set_faction_stance(&mut self, a: &str, b: &str, stance: f64) -> Result<(), Error> {
+        let a = a.trim();
+        let b = b.trim();
+        if a.is_empty() || b.is_empty() || a == b || !stance.is_finite() {
+            return Err(Error::Config);
+        }
+        let clamped = stance.clamp(-1.0, 1.0);
+        self.store
+            .write_entry(
+                &format!("faction_stance/{a}/{b}"),
+                &serde_json::Value::from(clamped),
+                "engine",
+            )
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    /// 查询两派系之间的有向外交立场（缺键或非有限数返回 `0.0`）。
+    pub fn faction_stance(&mut self, a: &str, b: &str) -> f64 {
+        self.store
+            .state_mut()
+            .read(&format!("faction_stance/{a}/{b}"))
+            .and_then(|entry| entry.value.as_f64())
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0)
+    }
+
+    /// 角色变更阵营（写状态并落一条正式事件留痕，不静默转派）。
+    pub fn change_agent_faction(&mut self, agent: &str, new_faction: &str) -> Result<i64, Error> {
+        let agent = agent.trim();
+        let new_faction = new_faction.trim();
+        if agent.is_empty() || new_faction.is_empty() {
+            return Err(Error::Config);
+        }
+        let old_faction = self.agent_faction(agent);
+        self.store
+            .write_entry(
+                &format!("agent/{agent}/faction"),
+                &serde_json::Value::from(new_faction),
+                "engine",
+            )
+            .map_err(|_| Error::Config)?;
+        let text = match old_faction.as_deref() {
+            Some(old) if old != new_faction => {
+                format!("{agent} 脱离「{old}」转投「{new_faction}」")
+            }
+            Some(_) => format!("{agent} 确认隶属「{new_faction}」"),
+            None => format!("{agent} 加入「{new_faction}」"),
+        };
+        self.inject_director_event(agent, &text, &[])
+    }
+
+    // —— ToM 主观信念与秘密层 ——
+
+    /// 记录一条主观信念（`agent/<holder>/beliefs`，上限 32 条；`secret=true` 禁止经谣言传播）。
+    pub fn record_belief(
+        &mut self,
+        holder: &str,
+        subject: &str,
+        claim: &str,
+        confidence: f64,
+        source: &str,
+        secret: bool,
+    ) -> Result<(), Error> {
+        let holder = holder.trim();
+        let claim = claim.trim();
+        if holder.is_empty() || claim.is_empty() || !confidence.is_finite() {
+            return Err(Error::Config);
+        }
+        let conf = confidence.clamp(0.0, 1.0);
+        let turn = self.clock.turn();
+        let mut beliefs = self.beliefs_of(holder);
+        // 同主体+同主张覆写刷新，避免重复挤占容量。
+        if let Some(existing) = beliefs.iter_mut().find(|item| {
+            item.get("subject").and_then(serde_json::Value::as_str) == Some(subject)
+                && item.get("claim").and_then(serde_json::Value::as_str) == Some(claim)
+        }) {
+            *existing = serde_json::json!({
+                "subject": subject,
+                "claim": claim,
+                "confidence": conf,
+                "source": source,
+                "secret": secret,
+                "turn": turn,
+            });
+        } else {
+            beliefs.push(serde_json::json!({
+                "subject": subject,
+                "claim": claim,
+                "confidence": conf,
+                "source": source,
+                "secret": secret,
+                "turn": turn,
+            }));
+        }
+        if beliefs.len() > MAX_BELIEFS_PER_AGENT {
+            beliefs.sort_by(|a, b| {
+                let ca = a
+                    .get("confidence")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                let cb = b
+                    .get("confidence")
+                    .and_then(serde_json::Value::as_f64)
+                    .unwrap_or(0.0);
+                cb.total_cmp(&ca).then_with(|| {
+                    let ta = a
+                        .get("turn")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0);
+                    let tb = b
+                        .get("turn")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0);
+                    tb.cmp(&ta)
+                })
+            });
+            beliefs.truncate(MAX_BELIEFS_PER_AGENT);
+        }
+        self.store
+            .write_entry(
+                &format!("agent/{holder}/beliefs"),
+                &serde_json::Value::Array(beliefs),
+                "engine",
+            )
+            .map(|_| ())
+            .map_err(|_| Error::Config)
+    }
+
+    /// 读取角色当前主观信念列表（`agent/<holder>/beliefs`）。
+    pub fn beliefs_of(&mut self, holder: &str) -> Vec<serde_json::Value> {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{holder}/beliefs"))
+            .and_then(|entry| entry.value.as_array().cloned())
+            .unwrap_or_default()
+    }
+
+    /// 读取角色当前收到的结构化谣言元数据（`agent/<name>/rumor_meta`）。
+    pub fn rumor_meta_of(&mut self, name: &str) -> Vec<serde_json::Value> {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{name}/rumor_meta"))
+            .and_then(|entry| entry.value.as_array().cloned())
+            .unwrap_or_default()
+    }
+
+    /// 通过正式 `eventlog` + `atomlog` 写口注入一条导演级/世界级事件，并同步目击记忆与反应队列。
+    pub fn inject_director_event(
+        &mut self,
+        actor: &str,
+        text: &str,
+        others: &[String],
+    ) -> Result<i64, Error> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err(Error::Config);
+        }
+        let actor_clean = actor.trim();
+        let mut who: Vec<String> = Vec::new();
+        if !actor_clean.is_empty() {
+            who.push(actor_clean.to_string());
+        }
+        for other in others {
+            let trimmed = other.trim();
+            if !trimmed.is_empty() && !who.iter().any(|w| w == trimmed) {
+                who.push(trimmed.to_string());
+            }
+        }
+        if who.is_empty() {
+            who.push(PUBLIC_ESTATE_ACCOUNT.to_string());
+        }
+        let when = When {
+            turn: self.clock.turn(),
+            hour: self.clock.hour(),
+            tick: 0,
+            day: Some(self.clock.day()),
+        };
+        let where_ = if actor_clean.is_empty() {
+            String::new()
+        } else {
+            self.agent_location(actor_clean).unwrap_or_default()
+        };
+        let event = kernel::schema::model::Event {
+            eid: 0,
+            kind: kernel::schema::consts::Axis::Act.as_str().to_string(),
+            who: who.clone(),
+            when: when.clone(),
+            r#where: where_.clone(),
+            text: text.to_string(),
+            cause_eid: None,
+            successors: Vec::new(),
+            dependencies: Vec::new(),
+            is_major: Some(true),
+            death: Some(false),
+        };
+        let eid = self
+            .store
+            .events_mut()
+            .append(&event)
+            .map_err(|_| Error::Config)?;
+        let atom = kernel::schema::model::Atom {
+            aid: 0,
+            kind: kernel::schema::consts::Type::Event.as_str().to_string(),
+            who: if actor_clean.is_empty() {
+                PUBLIC_ESTATE_ACCOUNT.to_string()
+            } else {
+                actor_clean.to_string()
+            },
+            when,
+            r#where: where_,
+            content: text.to_string(),
+            prev: None,
+            evidence: Vec::new(),
+            tags: vec!["director".to_string()],
+        };
+        let aid = self.store.append_atom(&atom).map_err(|_| Error::Config)?;
+        let aid_i64 = i64::try_from(aid).map_err(|_| Error::Config)?;
+        self.store
+            .write_entry(
+                &format!("event/{eid}/aid"),
+                &serde_json::Value::from(aid_i64),
+                "engine",
+            )
+            .map_err(|_| Error::Config)?;
+        self.last_metrics.major_event = true;
+        for name in &who {
+            if name == PUBLIC_ESTATE_ACCOUNT {
+                continue;
+            }
+            let seen_key = format!("agent/{name}/seen_eids");
+            let mut seen = self.read_eid_list(&seen_key);
+            if !seen.contains(&eid) {
+                seen.push(eid);
+                if seen.len() > 64 {
+                    let drop_n = seen.len().saturating_sub(64);
+                    seen.drain(0..drop_n);
+                }
+                let encoded: Vec<serde_json::Value> =
+                    seen.into_iter().map(serde_json::Value::from).collect();
+                if self
+                    .store
+                    .write_entry(&seen_key, &serde_json::Value::Array(encoded), "engine")
+                    .is_err()
+                {
+                    self.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        &format!("director seen_eids write failed ({name})"),
+                    );
+                }
+            }
+            if name != actor_clean && self.agent_alive(name) {
+                self.enqueue_reaction(name, eid);
+            }
+        }
+        Ok(eid)
+    }
+
     /// 读取角色当前天气/沙尘暴露剂量（缺键或非有限数按 `0.0`）。
     pub fn agent_exposure_dose(&mut self, name: &str) -> f64 {
         self.store
@@ -1049,15 +1494,46 @@ impl World {
             .unwrap_or_default()
     }
 
-    /// 谣言 / 耳闻 2 跳信息传播：发言者把亲眼目击过的最近 `seen_eids`（最多 `limit` 条）
-    /// 转述给同场听众（写入 `agent/<听众>/heard_eids` 上限 64 与 `agent/<听众>/whispers` 上限 32）。
-    /// 返回新增传播总条数（严守信息来源边界：只传播发言者自己真正见过或听过的 eid）。
+    /// 谣言 / 耳闻多跳信息传播：发言者把亲眼目击过的最近 `seen_eids` 或已耳闻 `heard_eids`（最多 `limit` 条）
+    /// 转述给同场听众（写入 `heard_eids` ≤64、`whispers` ≤32 与结构化 `rumor_meta` ≤32）。
+    /// 每跳置信度乘以 `0.7`；匹配发言者 `secret=true` 主观信念的内容将被拦截不外传。
     pub fn propagate_rumor(&mut self, speaker: &str, listeners: &[String], limit: usize) -> usize {
         if limit == 0 || listeners.is_empty() {
             return 0;
         }
+        let secret_claims: Vec<String> = self
+            .beliefs_of(speaker)
+            .into_iter()
+            .filter(|b| b.get("secret").and_then(serde_json::Value::as_bool) == Some(true))
+            .filter_map(|b| {
+                b.get("claim")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
+            .filter(|c| !c.is_empty())
+            .collect();
         let speaker_seen = self.read_eid_list(&format!("agent/{speaker}/seen_eids"));
         let speaker_heard = self.read_eid_list(&format!("agent/{speaker}/heard_eids"));
+        let speaker_seen_set: std::collections::BTreeSet<i64> =
+            speaker_seen.iter().copied().collect();
+        let speaker_meta_by_eid: std::collections::BTreeMap<i64, (u32, f64)> = self
+            .rumor_meta_of(speaker)
+            .into_iter()
+            .filter_map(|m| {
+                let eid = m.get("eid").and_then(serde_json::Value::as_i64)?;
+                let hops = m
+                    .get("hops")
+                    .and_then(serde_json::Value::as_u64)
+                    .and_then(|v| u32::try_from(v).ok())
+                    .unwrap_or(1);
+                let conf = m
+                    .get("conf")
+                    .and_then(serde_json::Value::as_f64)
+                    .filter(|v| v.is_finite())
+                    .unwrap_or(RUMOR_CONF_DECAY);
+                Some((eid, (hops, conf)))
+            })
+            .collect();
         let mut share_ids: Vec<i64> = speaker_seen.into_iter().rev().take(limit).collect();
         if share_ids.len() < limit {
             for eid in speaker_heard.into_iter().rev() {
@@ -1076,6 +1552,9 @@ impl World {
         let mut text_by_eid: std::collections::BTreeMap<i64, String> =
             std::collections::BTreeMap::new();
         for ev in self.store.events_mut().events_by_eids(&wanted) {
+            if secret_claims.iter().any(|secret| ev.text.contains(secret)) {
+                continue;
+            }
             text_by_eid.insert(ev.eid, ev.text);
         }
         let mut propagated = 0usize;
@@ -1088,22 +1567,54 @@ impl World {
             let seen = self.read_eid_list(&format!("agent/{listener}/seen_eids"));
             let whispers_key = format!("agent/{listener}/whispers");
             let mut whispers = self.read_string_list(&whispers_key);
+            let meta_key = format!("agent/{listener}/rumor_meta");
+            let mut rumor_meta = self.rumor_meta_of(listener);
             let mut changed = false;
             for eid in &share_ids {
                 if seen.contains(eid) || heard.contains(eid) {
                     continue;
                 }
+                let Some(ev_text) = text_by_eid.get(eid) else {
+                    continue;
+                };
+                let (hops, conf) = if speaker_seen_set.contains(eid) {
+                    (1_u32, RUMOR_CONF_DECAY)
+                } else if let Some(&(prev_hops, prev_conf)) = speaker_meta_by_eid.get(eid) {
+                    (
+                        prev_hops.saturating_add(1),
+                        (prev_conf * RUMOR_CONF_DECAY).clamp(0.05, 1.0),
+                    )
+                } else {
+                    (
+                        2_u32,
+                        (RUMOR_CONF_DECAY * RUMOR_CONF_DECAY).clamp(0.05, 1.0),
+                    )
+                };
                 heard.push(*eid);
                 if heard.len() > 64 {
                     let drop_n = heard.len().saturating_sub(64);
                     heard.drain(0..drop_n);
                 }
-                if let Some(ev_text) = text_by_eid.get(eid) {
-                    whispers.push(format!("{speaker} 转述：{ev_text}"));
-                    if whispers.len() > 32 {
-                        let drop_n = whispers.len().saturating_sub(32);
-                        whispers.drain(0..drop_n);
-                    }
+                let whisper_text = if hops > 1 {
+                    format!("{speaker} 转述（{hops}跳）: {ev_text}")
+                } else {
+                    format!("{speaker} 转述：{ev_text}")
+                };
+                whispers.push(whisper_text);
+                if whispers.len() > 32 {
+                    let drop_n = whispers.len().saturating_sub(32);
+                    whispers.drain(0..drop_n);
+                }
+                rumor_meta.push(serde_json::json!({
+                    "eid": eid,
+                    "text": ev_text,
+                    "hops": hops,
+                    "conf": conf,
+                    "from": speaker,
+                }));
+                if rumor_meta.len() > MAX_RUMOR_META_PER_AGENT {
+                    let drop_n = rumor_meta.len().saturating_sub(MAX_RUMOR_META_PER_AGENT);
+                    rumor_meta.drain(0..drop_n);
                 }
                 changed = true;
                 propagated = propagated.saturating_add(1);
@@ -1135,6 +1646,16 @@ impl World {
                     self.record_degrade(
                         kernel::schema::port::Kind::StoreCorruptRow,
                         &format!("whispers write failed ({listener})"),
+                    );
+                }
+                if self
+                    .store
+                    .write_entry(&meta_key, &serde_json::Value::Array(rumor_meta), "engine")
+                    .is_err()
+                {
+                    self.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        &format!("rumor_meta write failed ({listener})"),
                     );
                 }
             }
@@ -1366,6 +1887,66 @@ impl World {
             }
         }
         None
+    }
+
+    /// 检索角色私有记忆结构化记录（亲历优先，耳闻补位；供 `mind::sim::memory::rank_memories` 使用）。
+    pub fn recall_agent_memory_records(
+        &mut self,
+        actor: &str,
+        max_items: usize,
+    ) -> Vec<MemoryRecord> {
+        if max_items == 0 {
+            return Vec::new();
+        }
+        let seen_ids = self.read_eid_list(&format!("agent/{actor}/seen_eids"));
+        let heard_ids = self.read_eid_list(&format!("agent/{actor}/heard_eids"));
+        if seen_ids.is_empty() && heard_ids.is_empty() {
+            return Vec::new();
+        }
+        let mut selected: Vec<(i64, &'static str)> = Vec::with_capacity(max_items);
+        let mut seen_picked: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+        for eid in seen_ids.into_iter().rev() {
+            if seen_picked.insert(eid) {
+                selected.push((eid, "seen"));
+                if selected.len() >= max_items {
+                    break;
+                }
+            }
+        }
+        if selected.len() < max_items {
+            let mut heard_picked: std::collections::BTreeSet<i64> =
+                std::collections::BTreeSet::new();
+            for eid in heard_ids.into_iter().rev() {
+                if !seen_picked.contains(&eid) && heard_picked.insert(eid) {
+                    selected.push((eid, "heard"));
+                    if selected.len() >= max_items {
+                        break;
+                    }
+                }
+            }
+        }
+        let wanted: std::collections::BTreeSet<i64> =
+            selected.iter().map(|&(eid, _)| eid).collect();
+        let mut ev_by_eid: std::collections::BTreeMap<i64, kernel::schema::model::Event> =
+            std::collections::BTreeMap::new();
+        for ev in self.store.events_mut().events_by_eids(&wanted) {
+            ev_by_eid.insert(ev.eid, ev);
+        }
+        let mut out = Vec::with_capacity(selected.len());
+        for (eid, source) in selected {
+            if let Some(ev) = ev_by_eid.remove(&eid) {
+                out.push(MemoryRecord {
+                    eid: ev.eid,
+                    text: ev.text,
+                    turn: ev.when.turn,
+                    is_major: ev.is_major.unwrap_or(false),
+                    source: source.to_string(),
+                    actors: ev.who,
+                    location: (!ev.r#where.is_empty()).then_some(ev.r#where),
+                });
+            }
+        }
+        out
     }
 
     /// 基于 `agent/<名>/seen_eids`（亲历优先，按最近倒序）与 `agent/<名>/heard_eids`（耳闻补位）检索角色私有记忆摘要。
@@ -1640,7 +2221,8 @@ impl World {
     }
 
     /// 检查并在生理/安全双枯竭（`libido_supply <= 0 && safety <= 0`）时落地死亡转移：
-    /// 写 `agent/<名>/alive = false` 并追加 `Axis::Death` 事件。
+    /// 写 `agent/<名>/alive = false`、清算死者正余额遗产（先还债再转同阵营存活继承人或公共账户 `"world"`，
+    /// 全程经 `Mode::Repay` / `Mode::Transfer` 保证守恒 0 差额）、并追加 `Axis::Death` 事件。
     pub(crate) fn check_and_apply_death(
         &mut self,
         name: &str,
@@ -1673,13 +2255,22 @@ impl World {
                 "engine",
             )
             .map_err(|_| Error::Config)?;
+        if self.ring.remove_actor(name).is_err() {
+            // 若角色本已不在轮转环中，保持幂等。
+        }
+        let estate_note = self.liquidate_estate(name, when);
+        let text = if estate_note.is_empty() {
+            format!("{name} 因身心枯竭倒下")
+        } else {
+            format!("{name} 因身心枯竭倒下（遗产：{estate_note}）")
+        };
         let death_event = kernel::schema::model::Event {
             eid: 0,
             kind: kernel::schema::consts::Axis::Death.as_str().to_string(),
             who: vec![name.to_string()],
             when: when.clone(),
             r#where: where_.to_string(),
-            text: format!("{name} 因身心枯竭倒下"),
+            text,
             cause_eid: None,
             successors: Vec::new(),
             dependencies: Vec::new(),
@@ -1690,10 +2281,144 @@ impl World {
             .events_mut()
             .append(&death_event)
             .map_err(|_| Error::Config)?;
-        if self.ring.remove_actor(name).is_err() {
-            // 若角色本已不在轮转环中，保持幂等。
-        }
         Ok(true)
+    }
+
+    /// 死后遗产清算（严格守恒：先偿还存活债权人 `open`/`overdue` 债务，余产转同阵营存活继承人或 `"world"` 公共账户）。
+    fn liquidate_estate(&mut self, deceased: &str, when: &When) -> String {
+        let mut remaining: std::collections::BTreeMap<String, i64> = self
+            .economy
+            .balances_of(deceased)
+            .into_iter()
+            .filter(|(k, v)| *v > 0 && !k.starts_with("bank."))
+            .collect();
+        if remaining.is_empty() {
+            return String::new();
+        }
+        let mut notes: Vec<String> = Vec::new();
+        // 1. 按 (creditor, good) 汇总偿还存活债权人债务（避免同回合幂等键冲突）。
+        let mut debts = self.agent_debts(deceased);
+        let mut repay_plan: std::collections::BTreeMap<(String, String), i64> =
+            std::collections::BTreeMap::new();
+        let mut debts_changed = false;
+        for item in &mut debts {
+            let Some(obj) = item.as_object_mut() else {
+                continue;
+            };
+            let status = obj
+                .get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("open");
+            if status != "open" && status != "overdue" {
+                continue;
+            }
+            let Some(creditor) = obj
+                .get("creditor")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+            else {
+                continue;
+            };
+            let Some(good) = obj
+                .get("good")
+                .and_then(serde_json::Value::as_str)
+                .map(str::to_string)
+            else {
+                continue;
+            };
+            let qty = obj
+                .get("qty")
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            if qty <= 0 || creditor == deceased || creditor == "bank" {
+                continue;
+            }
+            let creditor_ok = creditor == PUBLIC_ESTATE_ACCOUNT || self.agent_alive(&creditor);
+            if !creditor_ok {
+                continue;
+            }
+            let avail = remaining.get(&good).copied().unwrap_or(0);
+            if avail <= 0 {
+                continue;
+            }
+            let pay = avail.min(qty);
+            *remaining.entry(good.clone()).or_insert(0) -= pay;
+            *repay_plan.entry((creditor, good)).or_insert(0) += pay;
+            if pay == qty {
+                obj.insert("status".to_string(), serde_json::Value::from("settled"));
+            } else {
+                obj.insert("qty".to_string(), serde_json::Value::from(qty - pay));
+            }
+            debts_changed = true;
+        }
+        for ((creditor, good), qty) in repay_plan {
+            if qty <= 0 {
+                continue;
+            }
+            let mut deps = EconomyDeps {
+                sink: &mut self.sink,
+                store: &mut self.store,
+                economy: &mut self.economy,
+                space: Some(&self.space),
+                worldview: self.worldview.as_ref(),
+            };
+            if deps
+                .transact("repay", deceased, &creditor, &good, qty, when)
+                .is_ok()
+            {
+                notes.push(format!("还{creditor}{good}{qty}"));
+            } else {
+                *remaining.entry(good).or_insert(0) += qty;
+            }
+        }
+        if debts_changed
+            && self
+                .store
+                .write_entry(
+                    &format!("agent/{deceased}/debts"),
+                    &serde_json::Value::Array(debts),
+                    "engine",
+                )
+                .is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                &format!("estate debt update failed ({deceased})"),
+            );
+        }
+        // 2. 确定剩余遗产继承人：同阵营存活角色，否则公共账户 `"world"`。
+        let dead_faction = self.agent_faction(deceased);
+        let mut heir = PUBLIC_ESTATE_ACCOUNT.to_string();
+        if let Some(ref fac) = dead_faction {
+            for candidate in self.agent_registry() {
+                if candidate != deceased
+                    && self.agent_alive(&candidate)
+                    && self.agent_faction(&candidate).as_deref() == Some(fac.as_str())
+                {
+                    heir = candidate;
+                    break;
+                }
+            }
+        }
+        for (good, qty) in remaining {
+            if qty <= 0 {
+                continue;
+            }
+            let mut deps = EconomyDeps {
+                sink: &mut self.sink,
+                store: &mut self.store,
+                economy: &mut self.economy,
+                space: Some(&self.space),
+                worldview: self.worldview.as_ref(),
+            };
+            if deps
+                .transact("transfer", deceased, &heir, &good, qty, when)
+                .is_ok()
+            {
+                notes.push(format!("转{heir}{good}{qty}"));
+            }
+        }
+        notes.join("，")
     }
 
     /// 天气暴露剂量更新（零 LLM 物理联动）：室外角色随 `dose_rate * sky_level * hours` 累积，
@@ -1924,6 +2649,54 @@ impl World {
                         }
                         self.enqueue_reaction(&creditor, 0);
                     }
+                }
+            }
+        }
+        // 5. 按配置对存活角色施加轻量声誉衰减（向 0 收敛，并钳制在 `[reputation_min, reputation_max]`）。
+        let decay = self.economy.cfg().reputation_decay.abs();
+        if decay.is_finite() && decay > 0.0 {
+            let min_rep = self
+                .economy
+                .cfg()
+                .reputation_min
+                .min(self.economy.cfg().reputation_max);
+            let max_rep = self
+                .economy
+                .cfg()
+                .reputation_max
+                .max(self.economy.cfg().reputation_min);
+            let (lo, hi) = if min_rep.is_finite() && max_rep.is_finite() && min_rep < max_rep {
+                (min_rep, max_rep)
+            } else {
+                (-1.0, 1.0)
+            };
+            for name in self.agent_registry() {
+                if !self.agent_alive(&name) {
+                    continue;
+                }
+                let cur = self.agent_reputation(&name);
+                let decayed = if cur > 0.0 {
+                    (cur - decay).max(0.0)
+                } else if cur < 0.0 {
+                    (cur + decay).min(0.0)
+                } else {
+                    0.0
+                }
+                .clamp(lo, hi);
+                if (decayed - cur).abs() > f64::EPSILON
+                    && self
+                        .store
+                        .write_entry(
+                            &format!("agent/{name}/reputation"),
+                            &serde_json::Value::from(decayed),
+                            "engine",
+                        )
+                        .is_err()
+                {
+                    self.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        &format!("reputation decay write failed ({name})"),
+                    );
                 }
             }
         }

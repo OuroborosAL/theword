@@ -147,7 +147,7 @@ fn config_failure_exits_with_two() {
 
 #[test]
 fn help_lists_all_subcommands() {
-    // --help 列出全部 7 个子命令：init / validate / chain / resume / inspect / export / check-run-dir。
+    // --help 列出全部 9 个子命令：init / validate / chain / resume / rewind / inject / inspect / export / check-run-dir。
     let output = Spawn::new(binary()).arg("--help").output().unwrap();
     assert_eq!(output.status.code(), Some(0), "--help 必须成功");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -156,6 +156,8 @@ fn help_lists_all_subcommands() {
         "validate",
         "chain",
         "resume",
+        "rewind",
+        "inject",
         "inspect",
         "export",
         "check-run-dir",

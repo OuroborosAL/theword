@@ -62,7 +62,9 @@
 //!    `client` 片若保持字段私有，须另给同名的 crate 内访问器。
 
 use core::fmt::Write;
+use std::collections::VecDeque;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use futures_util::Stream;
@@ -73,7 +75,7 @@ use kernel::schema::tuning::{
     LLM_CLIENT_IDLE_TIMEOUT_S, LLM_CLIENT_PROBE_BUDGET_S, UNLOAD_BUDGET,
 };
 use serde::{Deserialize, Serialize};
-use tokio::sync::{Mutex as TokioMutex, OwnedSemaphorePermit, Semaphore};
+use tokio::sync::{Mutex as TokioMutex, Notify};
 
 use crate::client::Config;
 use crate::error::{Error, Why};
@@ -526,9 +528,165 @@ pub struct ResponseDiagnostic {
     pub truncated: bool,
 }
 
+/// Request scheduling priority for [`Throttle`] inflight queueing.
+///
+/// When waiters are queued, [`Priority::Critical`] is woken before
+/// [`Priority::Normal`], which is woken before [`Priority::Background`].
+/// Within the same priority bucket, ordering is strictly FIFO.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Priority {
+    /// Main-line turn execution and critical judge calls.
+    Critical = 0,
+    /// Default priority (preserves FIFO ordering when uncontended).
+    #[default]
+    Normal = 1,
+    /// Background reflection, evolution, or batch tasks.
+    Background = 2,
+}
+
+impl Priority {
+    const fn bucket(self) -> usize {
+        match self {
+            Self::Critical => 0,
+            Self::Normal => 1,
+            Self::Background => 2,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct PriorityWaiter {
+    id: u64,
+    granted: std::sync::Arc<AtomicBool>,
+    notify: std::sync::Arc<Notify>,
+}
+
+#[derive(Debug)]
+struct PriorityGateState {
+    available: usize,
+    next_id: u64,
+    waiters: [VecDeque<PriorityWaiter>; 3],
+}
+
+#[derive(Debug)]
+struct PriorityGate {
+    inner: std::sync::Mutex<PriorityGateState>,
+}
+
+impl PriorityGate {
+    fn new(max_inflight: usize) -> Self {
+        Self {
+            inner: std::sync::Mutex::new(PriorityGateState {
+                available: max_inflight,
+                next_id: 0,
+                waiters: [VecDeque::new(), VecDeque::new(), VecDeque::new()],
+            }),
+        }
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, PriorityGateState> {
+        match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    fn release_locked(state: &mut PriorityGateState) {
+        for queue in &mut state.waiters {
+            if let Some(waiter) = queue.pop_front() {
+                waiter.granted.store(true, Ordering::Release);
+                waiter.notify.notify_one();
+                return;
+            }
+        }
+        state.available = state.available.saturating_add(1);
+    }
+
+    fn release_one(&self) {
+        let mut state = self.lock();
+        Self::release_locked(&mut state);
+    }
+
+    async fn acquire(self: &std::sync::Arc<Self>, priority: Priority) -> PriorityPermit {
+        let (id, granted, notify) = {
+            let mut state = self.lock();
+            if state.available > 0 {
+                state.available -= 1;
+                return PriorityPermit {
+                    gate: std::sync::Arc::clone(self),
+                };
+            }
+            let id = state.next_id;
+            state.next_id = state.next_id.wrapping_add(1);
+            let granted = std::sync::Arc::new(AtomicBool::new(false));
+            let notify = std::sync::Arc::new(Notify::new());
+            if let Some(queue) = state.waiters.get_mut(priority.bucket()) {
+                queue.push_back(PriorityWaiter {
+                    id,
+                    granted: std::sync::Arc::clone(&granted),
+                    notify: std::sync::Arc::clone(&notify),
+                });
+            }
+            (id, granted, notify)
+        };
+        let mut drop_guard = WaiterDropGuard {
+            gate: self,
+            priority,
+            id,
+            granted: std::sync::Arc::clone(&granted),
+            armed: true,
+        };
+        loop {
+            let notified = notify.notified();
+            if granted.load(Ordering::Acquire) {
+                drop_guard.armed = false;
+                return PriorityPermit {
+                    gate: std::sync::Arc::clone(self),
+                };
+            }
+            notified.await;
+        }
+    }
+}
+
+#[derive(Debug)]
+struct PriorityPermit {
+    gate: std::sync::Arc<PriorityGate>,
+}
+
+impl Drop for PriorityPermit {
+    fn drop(&mut self) {
+        self.gate.release_one();
+    }
+}
+
+struct WaiterDropGuard<'a> {
+    gate: &'a PriorityGate,
+    priority: Priority,
+    id: u64,
+    granted: std::sync::Arc<AtomicBool>,
+    armed: bool,
+}
+
+impl Drop for WaiterDropGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut state = self.gate.lock();
+        if self.granted.load(Ordering::Acquire) {
+            PriorityGate::release_locked(&mut state);
+            return;
+        }
+        if let Some(queue) = state.waiters.get_mut(self.priority.bucket()) {
+            queue.retain(|w| w.id != self.id);
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Throttle {
-    semaphore: Option<std::sync::Arc<Semaphore>>,
+    inflight_gate: Option<std::sync::Arc<PriorityGate>>,
     request_interval: Option<Duration>,
     token_rate: Option<f64>,
     state: std::sync::Arc<TokioMutex<ThrottleState>>,
@@ -543,7 +701,7 @@ struct ThrottleState {
 
 #[derive(Debug)]
 struct ThrottlePermit {
-    _inflight: Option<OwnedSemaphorePermit>,
+    _inflight: Option<PriorityPermit>,
 }
 
 /// Drop guard that rolls back a throttle reservation if `acquire()` is cancelled
@@ -585,15 +743,15 @@ const fn u64_to_f64(value: u64) -> f64 {
 impl Throttle {
     fn new(config: crate::client::ThrottleConfig) -> Self {
         let now = tokio::time::Instant::now();
-        let semaphore = (config.max_inflight_requests > 0)
-            .then(|| std::sync::Arc::new(Semaphore::new(config.max_inflight_requests)));
+        let inflight_gate = (config.max_inflight_requests > 0)
+            .then(|| std::sync::Arc::new(PriorityGate::new(config.max_inflight_requests)));
         let request_interval = (config.max_requests_per_second > 0)
             .then(|| Duration::from_secs_f64(1.0 / f64::from(config.max_requests_per_second)));
         let token_rate = (config.max_estimated_tokens_per_second > 0)
             .then(|| f64::from(config.max_estimated_tokens_per_second));
         let initial_tokens = token_rate.unwrap_or(0.0);
         Self {
-            semaphore,
+            inflight_gate,
             request_interval,
             token_rate,
             state: std::sync::Arc::new(TokioMutex::new(ThrottleState {
@@ -609,14 +767,17 @@ impl Throttle {
     }
 
     async fn acquire(&self, estimated_tokens: u64) -> Result<ThrottlePermit, Error> {
-        let inflight = match &self.semaphore {
-            Some(semaphore) => Some(
-                semaphore
-                    .clone()
-                    .acquire_owned()
-                    .await
-                    .map_err(|_closed| Error::QueueBudget { waited_ms: 0 })?,
-            ),
+        self.acquire_with_priority(estimated_tokens, Priority::Normal)
+            .await
+    }
+
+    async fn acquire_with_priority(
+        &self,
+        estimated_tokens: u64,
+        priority: Priority,
+    ) -> Result<ThrottlePermit, Error> {
+        let inflight = match &self.inflight_gate {
+            Some(gate) => Some(gate.acquire(priority).await),
             None => None,
         };
         if self.request_interval.is_none() && self.token_rate.is_none() {
@@ -2463,5 +2624,88 @@ mod throttle_tests {
         breaker.record_success();
         assert_eq!(breaker.state(), CircuitState::Closed);
         assert!(breaker.check().is_ok());
+    }
+
+    #[tokio::test]
+    async fn priority_queue_wakes_critical_before_normal_and_background()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::Priority;
+        use std::sync::{Arc, Mutex};
+
+        let throttle = Arc::new(Throttle::new(ThrottleConfig::new(1, 0, 0)));
+        let holder = throttle.acquire_with_priority(1, Priority::Normal).await?;
+        let order: Arc<Mutex<Vec<Priority>>> = Arc::new(Mutex::new(Vec::new()));
+
+        let spawn_waiter = |prio: Priority, gate: Arc<Throttle>, log: Arc<Mutex<Vec<Priority>>>| {
+            tokio::spawn(async move {
+                let permit = gate.acquire_with_priority(1, prio).await;
+                if permit.is_ok()
+                    && let Ok(mut guard) = log.lock()
+                {
+                    guard.push(prio);
+                }
+                tokio::task::yield_now().await;
+                drop(permit);
+            })
+        };
+
+        let bg = spawn_waiter(
+            Priority::Background,
+            Arc::clone(&throttle),
+            Arc::clone(&order),
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let norm = spawn_waiter(Priority::Normal, Arc::clone(&throttle), Arc::clone(&order));
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        let crit = spawn_waiter(
+            Priority::Critical,
+            Arc::clone(&throttle),
+            Arc::clone(&order),
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+
+        drop(holder);
+        crit.await?;
+        norm.await?;
+        bg.await?;
+
+        let seen = order
+            .lock()
+            .map_err(|_p| std::io::Error::other("order mutex poisoned"))?
+            .clone();
+        assert_eq!(
+            seen,
+            vec![Priority::Critical, Priority::Normal, Priority::Background]
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn priority_waiter_cancellation_does_not_leak_permit()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use super::Priority;
+
+        let throttle = Throttle::new(ThrottleConfig::new(1, 0, 0));
+        let holder = throttle
+            .acquire_with_priority(1, Priority::Critical)
+            .await?;
+
+        // Queue a waiter and cancel it while waiting.
+        let cancelled = tokio::time::timeout(
+            std::time::Duration::from_millis(15),
+            throttle.acquire_with_priority(1, Priority::Background),
+        )
+        .await;
+        assert!(cancelled.is_err());
+
+        // Release holder; a subsequent Normal waiter must acquire cleanly.
+        drop(holder);
+        let next = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            throttle.acquire_with_priority(1, Priority::Normal),
+        )
+        .await??;
+        drop(next);
+        Ok(())
     }
 }

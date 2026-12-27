@@ -134,6 +134,23 @@ impl Log {
         })
     }
 
+    /// 纯只读打开事件流件（不 `create_dir_all`、不写头行、不打开写句柄）。
+    ///
+    /// 流件或目录不存在时返回空只读账（`next_eid = 1`），绝不改动磁盘；
+    /// 后续调用 `append` / `append_durable` 一律返回 `Err(Error::EventLogReadonly)`。
+    pub fn open_readonly(dir: &Path) -> Result<Log, Error> {
+        let path = dir.join(EVENTS_NAME);
+        let (events, next_eid) = rebuild(&path)?;
+        Ok(Log {
+            dir: dir.to_path_buf(),
+            next_eid,
+            events,
+            readonly: true,
+            sink: Mutex::new(Box::new(Ledger::new())),
+            file: Mutex::new(None),
+        })
+    }
+
     /// 追加一个事件：写前闸序（全过才写，任一不过零改动）→ canonical_json 追加 → 发号返回 eid。
     ///
     /// 闸序：① 回放闸（置位即 `Err(Error::EventLogReadonly)`）；② 行面自闸
@@ -325,6 +342,16 @@ impl Log {
         self.events
             .values()
             .filter(|ev| ev.who.iter().any(|actor| actor == who))
+            .cloned()
+            .collect()
+    }
+
+    /// 按地点名读取事件（按 `eid` 升序返回，零盘 IO）。
+    #[must_use]
+    pub fn events_by_place(&self, place: &str) -> Vec<Event> {
+        self.events
+            .values()
+            .filter(|ev| ev.r#where == place)
             .cloned()
             .collect()
     }

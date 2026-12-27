@@ -260,6 +260,52 @@ pub fn plan_tick(plan: &mut Plan) {
     plan.since_replan = plan.since_replan.saturating_add(1);
 }
 
+/// 将标量钳制至 `[0.0, 1.0]`，非有限值（`NaN` / `±inf`）统一回落 `0.0`。
+fn clamp_unit_f64(value: f64) -> f64 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    value.clamp(0.0, 1.0)
+}
+
+/// 创伤应激衰减：`stress * (1.0 - decay)`（双参先经非有限护栏并钳制到 `[0.0, 1.0]`）。
+#[must_use]
+pub fn apply_trauma_decay(stress: f64, decay: f64) -> f64 {
+    let s = clamp_unit_f64(stress);
+    let d = clamp_unit_f64(decay);
+    (s * (1.0 - d)).clamp(0.0, 1.0)
+}
+
+/// 同场情绪传染：将自身焦虑向在场同伴焦虑均值（忽略非有限样本）按 `weight` 混合，钳制到 `[0.0, 1.0]`。
+#[must_use]
+pub fn emotion_contagion(self_anxiety: f64, peer_anxieties: &[f64], weight: f64) -> f64 {
+    let own = clamp_unit_f64(self_anxiety);
+    let w = clamp_unit_f64(weight);
+    if w <= 0.0 || peer_anxieties.is_empty() {
+        return own;
+    }
+    let mut sum = 0.0_f64;
+    let mut count = 0_u32;
+    for &peer in peer_anxieties {
+        if peer.is_finite() {
+            sum += peer.clamp(0.0, 1.0);
+            count = count.saturating_add(1);
+        }
+    }
+    if count == 0 {
+        return own;
+    }
+    let mean = sum / f64::from(count);
+    (own * (1.0 - w) + mean * w).clamp(0.0, 1.0)
+}
+
+/// 创伤对驱力/风险偏好的非线性偏置（`stress^2`，低应激扰动小、重创伤偏置强），钳制到 `[0.0, 1.0]`。
+#[must_use]
+pub fn trauma_drive_bias(stress: f64) -> f64 {
+    let s = clamp_unit_f64(stress);
+    (s * s).clamp(0.0, 1.0)
+}
+
 /// `Aim` → 对应供给量（只读）。
 fn supply_of(needs: Needs, kind: Aim) -> f32 {
     match kind {
@@ -336,4 +382,38 @@ fn drive_line(drive: &Drive) -> String {
         drive.plan.stall,
     );
     out
+}
+
+#[cfg(test)]
+mod trauma_tests {
+    use super::{apply_trauma_decay, emotion_contagion, trauma_drive_bias};
+
+    #[test]
+    fn trauma_decay_clamps_and_guards_non_finite() {
+        assert!((apply_trauma_decay(0.8, 0.25) - 0.6).abs() < 1e-12);
+        assert!((apply_trauma_decay(0.5, 0.0) - 0.5).abs() < 1e-12);
+        assert!((apply_trauma_decay(0.5, 1.0) - 0.0).abs() < 1e-12);
+        assert!((apply_trauma_decay(2.0, -0.5) - 1.0).abs() < 1e-12);
+        assert!((apply_trauma_decay(f64::NAN, 0.2) - 0.0).abs() < 1e-12);
+        assert!((apply_trauma_decay(0.7, f64::INFINITY) - 0.7).abs() < 1e-12);
+    }
+
+    #[test]
+    fn emotion_contagion_blends_valid_peers_and_ignores_nan() {
+        assert!((emotion_contagion(0.2, &[0.8, 0.8], 0.5) - 0.5).abs() < 1e-12);
+        assert!((emotion_contagion(0.2, &[f64::NAN, 1.0], 0.5) - 0.6).abs() < 1e-12);
+        assert!((emotion_contagion(0.4, &[f64::NAN, f64::INFINITY], 0.5) - 0.4).abs() < 1e-12);
+        assert!((emotion_contagion(0.3, &[], 0.8) - 0.3).abs() < 1e-12);
+        assert!((emotion_contagion(f64::NEG_INFINITY, &[1.5], 1.0) - 1.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn trauma_drive_bias_is_monotonic_and_bounded() {
+        assert!((trauma_drive_bias(0.0) - 0.0).abs() < 1e-12);
+        assert!((trauma_drive_bias(0.5) - 0.25).abs() < 1e-12);
+        assert!((trauma_drive_bias(1.0) - 1.0).abs() < 1e-12);
+        assert!((trauma_drive_bias(f64::NAN) - 0.0).abs() < 1e-12);
+        assert!((trauma_drive_bias(5.0) - 1.0).abs() < 1e-12);
+        assert!(trauma_drive_bias(0.8) > trauma_drive_bias(0.3));
+    }
 }

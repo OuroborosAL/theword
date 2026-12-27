@@ -17,7 +17,7 @@ use kernel::schema::port::Class;
 /// 命令行入口：一个子命令，必填。
 #[derive(clap::Parser, Debug)]
 pub struct Cli {
-    /// 子命令（`init` / `validate` / `chain` / `resume` / `inspect` / `export` / `check-run-dir`）。
+    /// 子命令（`init` / `validate` / `chain` / `resume` / `rewind` / `inject` / `inspect` / `export` / `check-run-dir`）。
     #[command(subcommand)]
     pub cmd: Command,
 }
@@ -84,6 +84,15 @@ pub enum Command {
         /// 启用重大事件触发的荣格人格演化闭环（缺省关闭）。
         #[arg(long, default_value_t = false)]
         evolve_persona: bool,
+        /// 仅保留最近 N 份检查点（0 = 不裁剪）。
+        #[arg(long, default_value_t = 0)]
+        prune_checkpoints: usize,
+        /// `judge_cache.jsonl` 体积上限（MiB；0 = 不限；超限轮转为 `.bak`）。
+        #[arg(long, default_value_t = 0)]
+        max_cache_mb: u64,
+        /// Turn 0 循环前预生成 `world_baseline.json`（缺省关闭）。
+        #[arg(long, default_value_t = false)]
+        bootstrap_baseline: bool,
     },
     /// 从既有 `run_dir` 的 checkpoint 恢复出世界并继续跑（进程级续跑入口）。
     Resume {
@@ -114,6 +123,45 @@ pub enum Command {
         /// 启用重大事件触发的荣格人格演化闭环（缺省关闭）。
         #[arg(long, default_value_t = false)]
         evolve_persona: bool,
+        /// 仅保留最近 N 份检查点（0 = 不裁剪）。
+        #[arg(long, default_value_t = 0)]
+        prune_checkpoints: usize,
+        /// `judge_cache.jsonl` 体积上限（MiB；0 = 不限；超限轮转为 `.bak`）。
+        #[arg(long, default_value_t = 0)]
+        max_cache_mb: u64,
+    },
+    /// 将活跃检查点安全回滚至指定回合及之前（后续检查点移入可恢复备份目录）。
+    Rewind {
+        /// 运行目录。
+        #[arg(long)]
+        run_dir: PathBuf,
+        /// 配置目录（缺省 `configs`）。
+        #[arg(long)]
+        config_dir: Option<PathBuf>,
+        /// 目标回合号（选择 `round <= to_turn` 的最新有效检查点）。
+        #[arg(long)]
+        to_turn: i64,
+        /// 允许将后续检查点移动至备份子目录并切换 `meta.json`。
+        #[arg(long, default_value_t = false)]
+        force: bool,
+    },
+    /// 向既有 `run_dir` 注入一条导演事件并保存检查点（持 `.world-lease`，无需拉起 LLM 服务）。
+    Inject {
+        /// 运行目录。
+        #[arg(long)]
+        run_dir: PathBuf,
+        /// 配置目录（缺省 `configs`）。
+        #[arg(long)]
+        config_dir: Option<PathBuf>,
+        /// 事件主导角色名（可空，代表世界级事件）。
+        #[arg(long, default_value = "")]
+        actor: String,
+        /// 导演事件正文。
+        #[arg(long)]
+        text: String,
+        /// 其他涉及角色名（可重复传入）。
+        #[arg(long)]
+        others: Vec<String>,
     },
     /// 只读观测既有 `run_dir` 的时间线、角色表与异常摘要。
     Inspect {

@@ -381,7 +381,22 @@ pub async fn finalize_worldsim_artifacts(
     strict: bool,
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
-    let Some(path) = export_material_pack(run_dir, ledger)? else {
+    finalize_worldsim_artifacts_with_day(run_dir, None, asker, strict, ledger).await
+}
+
+/// `chain` 与 `resume` 共用的收尾导出（显式携带权威世界日序 `day`）。
+///
+/// # Errors
+///
+/// 导出或落盘失败时返回简短错误说明。
+pub async fn finalize_worldsim_artifacts_with_day(
+    run_dir: &Path,
+    day: Option<u32>,
+    asker: &dyn Ask,
+    strict: bool,
+    ledger: &mut kernel::schema::port::Ledger,
+) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
+    let Some(path) = crate::wiring::export_material_pack_with_day(run_dir, day, ledger)? else {
         return Ok((None, Vec::new()));
     };
     let view =

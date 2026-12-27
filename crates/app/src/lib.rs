@@ -17,6 +17,8 @@ pub mod metrics;
 pub mod pipeline;
 /// 阶段 C：自主行动规划器（LLM 结构化 `ActionProposal` + 确定性规则 fallback）。
 pub mod planner;
+/// 安全检查点回滚与备份（`rewind`）。
+pub mod rewind;
 pub mod roundlock;
 /// 脚手架初始化与离线一次性预检（`init` / `validate`）。
 pub mod scaffold;

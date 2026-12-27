@@ -228,6 +228,45 @@ pub fn llm_ask_port(cfg: &Config) -> Result<Asker, llm::error::Error> {
     })
 }
 
+/// 若 `judge_cache.jsonl` 体积超过 `max_cache_mb`（MiB；`0` = 不限），则轮转为 `<path>.bak`（覆盖旧 `.bak`）。
+///
+/// 返回 `Ok(true)` 表示已轮转；`Ok(false)` 表示未达上限或文件不存在。
+///
+/// # Errors
+///
+/// 读取元数据、清理旧 `.bak` 或重命名失败时返回 `std::io::Error`。
+pub fn rotate_judge_cache_if_oversized(
+    path: &Path,
+    max_cache_mb: u64,
+) -> Result<bool, std::io::Error> {
+    if max_cache_mb == 0 || !path.is_file() {
+        return Ok(false);
+    }
+    let limit_bytes = max_cache_mb.saturating_mul(1024 * 1024);
+    let len = std::fs::metadata(path)?.len();
+    if len <= limit_bytes {
+        return Ok(false);
+    }
+    let mut bak_name = path
+        .file_name()
+        .map(|s| s.to_os_string())
+        .unwrap_or_default();
+    bak_name.push(".bak");
+    let bak_path = path.with_file_name(bak_name);
+    if bak_path.exists() {
+        std::fs::remove_file(&bak_path)?;
+    }
+    std::fs::rename(path, &bak_path)?;
+    tracing::info!(
+        path = %path.display(),
+        backup = %bak_path.display(),
+        size_bytes = len,
+        limit_bytes,
+        "rotated oversized judge cache"
+    );
+    Ok(true)
+}
+
 /// decon 域那本降级账（cap 缺省 `LEDGER_TAIL_CAP`）。
 #[must_use]
 pub fn decon_ledger() -> kernel::schema::port::Ledger {
@@ -762,6 +801,19 @@ pub fn export_material_pack(
     run_dir: &Path,
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<Option<PathBuf>, String> {
+    export_material_pack_with_day(run_dir, None, ledger)
+}
+
+/// Export `<run_dir>/material_pack.json` with an explicit authoritative world `day`.
+///
+/// # Errors
+///
+/// Returns a concise diagnostic string when streams/cards fail to open or pack validation fails.
+pub fn export_material_pack_with_day(
+    run_dir: &Path,
+    day: Option<u32>,
+    ledger: &mut kernel::schema::port::Ledger,
+) -> Result<Option<PathBuf>, String> {
     let event_log =
         kernel::store::eventlog::Log::open(run_dir).map_err(|err| format!("open events: {err}"))?;
     let (events, ev_report) = event_log.scan_lenient();
@@ -818,7 +870,7 @@ pub fn export_material_pack(
         world_state,
         agent_rows: &agent_rows,
     };
-    kernel::store::pack_export::export_pack(inputs, None, ledger)
+    kernel::store::pack_export::export_pack_with_day(inputs, None, day, ledger)
         .map_err(|err| format!("export pack: {err}"))?;
     Ok(Some(run_dir.join(MATERIAL_PACK_FILE)))
 }
