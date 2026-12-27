@@ -9,7 +9,6 @@
 //! **禁用** `llm_client` / `narrative_*` / `novel` / `decon`：判定只经注入的
 //! `&dyn kernel::schema::port::Ask`，本 crate 的依赖表里没有 `llm_client`。
 
-
 /// 本域降级账本的再导出面：账本本体是 L1 的 `kernel::schema::port::Ledger`，
 /// 本 crate 只持有一个实例；本模块另实现 crate 级错误根的 `Error` 形面。
 pub mod degrade;

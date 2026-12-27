@@ -14,16 +14,14 @@
 
 use core::fmt::Write as _;
 use std::collections::BTreeMap;
-use std::task::{Context, Poll, Waker};
 
+use crate::primitives::temporal;
 use kernel::schema::consts::{Domain, Model};
 use kernel::schema::port::{Ask, Ctx, Kind, Request, Sink};
 use kernel::schema::tuning::{
-    HOURS_PER_DAY, MAX_POLLS, NARRATIVE_SIM_WORLDMODEL_DAY_END_HOUR,
-    NARRATIVE_SIM_WORLDMODEL_DAY_START_HOUR,
+    HOURS_PER_DAY, NARRATIVE_SIM_WORLDMODEL_DAY_END_HOUR, NARRATIVE_SIM_WORLDMODEL_DAY_START_HOUR,
     NARRATIVE_SIM_WORLDMODEL_TEMPERATURE, NEUTRAL,
 };
-use crate::primitives::temporal;
 
 /// 常态正午（时代描述里没有日内时辰时的 `hour` 缺省值）。
 const NOON_HOUR: f64 = HOURS_PER_DAY / 2.0;
@@ -212,13 +210,13 @@ impl Contract {
 ///
 /// 规格名由下方 [`derive_normal_baseline`] 的再导出承接（`_plan/error-types.md` E17
 /// 的代码侧残留修法「删或改名」）。
-pub fn adapt_baseline(port: &dyn Ask, era: &str, sink: &mut dyn Sink) -> Baseline {
+pub async fn adapt_baseline(port: &dyn Ask, era: &str, sink: &mut dyn Sink) -> Baseline {
     let ctx = Ctx {
         kind: SITE,
         domain: Domain::Storygen,
         run_dir: None,
     };
-    match ask_reply(port, era) {
+    match ask_reply(port, era).await {
         Answer::Ready {
             // 域表要**收下**（契约面：回包必须带 `domains` 键，见 SCHEMA 的 `required`），
             // 但 `Baseline` 的四字段里没有域事实面 ⇒ 本位点不消费它。
@@ -384,7 +382,7 @@ fn system() -> String {
 }
 
 /// 问一次世界模型：把 `era` 送出去，取回域表与两档数值。
-fn ask_reply(port: &dyn Ask, era: &str) -> Answer {
+async fn ask_reply(port: &dyn Ask, era: &str) -> Answer {
     let request = Request {
         model: MODEL.to_string(),
         kind: SITE,
@@ -394,13 +392,26 @@ fn ask_reply(port: &dyn Ask, era: &str) -> Answer {
         temperature: NARRATIVE_SIM_WORLDMODEL_TEMPERATURE,
         timeout: None,
     };
-    let Some(reply) = settle(port.ask(&request)) else {
-        return Answer::Absent;
-    };
-    let Ok(reply) = reply else {
+    let Ok(reply) = port.ask(&request).await else {
         return Answer::Absent;
     };
     parse_reply(&reply.text)
+}
+
+/// 剥除可选的 Markdown 代码围栏（` ``` ` / ` ```json `），只留正文；围栏不成对时原样返回。
+fn strip_fence(text: &str) -> &str {
+    let Some(open) = text.find("```") else {
+        return text.trim();
+    };
+    let after = open + 3;
+    let Some(rel_newline) = text[after..].find('\n') else {
+        return text;
+    };
+    let body_start = after + rel_newline + 1;
+    let Some(rel_close) = text[body_start..].rfind("```") else {
+        return text;
+    };
+    text[body_start..body_start + rel_close].trim()
 }
 
 /// 解析回包：五支判别（§1.2 的表）。
@@ -415,7 +426,8 @@ fn ask_reply(port: &dyn Ask, era: &str) -> Answer {
 ///    数组长度），嵌套的 `domains.additionalProperties` 上限客户端**不查** ⇒ 该上限改由解析面
 ///    自己判，**不截断、不丢行**。
 fn parse_reply(text: &str) -> Answer {
-    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+    let stripped = strip_fence(text);
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(stripped) else {
         return Answer::Bad;
     };
     let Some(map) = value.as_object() else {
@@ -536,20 +548,4 @@ fn clamp_unit(value: f32) -> f32 {
         return 0.0;
     }
     value.clamp(0.0, 1.0)
-}
-
-/// 有界同步适配：把端口的 future 跑到就绪，未就绪返回 `None`。
-fn settle<F: std::future::Future>(future: F) -> Option<F::Output> {
-    // 空唤醒器取自 `std::task::Waker::noop()`：端口 future 的就绪由本函数轮询推进，
-    // 不依赖唤醒，故不自定义 `Wake` 实现（`clippy::manual_noop_waker`）。
-    let waker = Waker::noop();
-    let mut cx = Context::from_waker(waker);
-    let mut future = std::pin::pin!(future);
-    for _ in 0..MAX_POLLS {
-        match future.as_mut().poll(&mut cx) {
-            Poll::Ready(value) => return Some(value),
-            Poll::Pending => std::thread::yield_now(),
-        }
-    }
-    None
 }

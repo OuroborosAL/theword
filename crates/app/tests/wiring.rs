@@ -236,19 +236,11 @@ async fn run_round_uses_the_injected_port() {
     write_assembly(&run_dir, "甲");
     let fake = Fake::new();
     let spec_args = args(run_dir.clone(), 7);
-    match build_world(&spec_args, &fake) {
-        Ok(mut world) => {
-            let plan = Plan::new("甲", Kind::Act, "推门进屋", Vec::new(), None);
-            let _turn = run_round(&mut world, &plan, None, &fake).await;
-            // 端口是本次注入的 `Fake`（出站次数只读一次，不设阈值：机械相可能不发请求）。
-            let _asked = fake.asked();
-        }
-        Err(_) => {
-            // 装配件约定与实现期不一致时，失败面是装配错误（不是 panic）。
-            // 端口注入面本身已由用例 ① 的静态断言覆盖。
-            assert_ask::<Asker>();
-        }
-    }
+    let mut world = build_world(&spec_args, &fake).expect("build_world should succeed");
+    let plan = Plan::new("甲", Kind::Act, "推门进屋", Vec::new(), None);
+    let _turn = run_round(&mut world, &plan, None, &fake).await;
+    // 端口是本次注入的 `Fake`（出站次数只读一次，不设阈值：机械相可能不发请求）。
+    let _asked = fake.asked();
     let _ = fs::remove_dir_all(&base);
 }
 
@@ -362,15 +354,8 @@ async fn two_worlds_are_independent() {
     let fake = Fake::new();
     let args_a = args(dir_a.clone(), 11);
     let args_b = args(dir_b.clone(), 12);
-    let Ok(mut world_a) = build_world(&args_a, &fake) else {
-        // 装配件约定不一致时，本用例只断言失败面同形（两世界不互相干扰）。
-        // `World` 不带 `Debug`，故这里用 `is_err()` 而非模式断言宏。
-        assert!(build_world(&args_b, &fake).is_err());
-        return;
-    };
-    let Ok(mut world_b) = build_world(&args_b, &fake) else {
-        return;
-    };
+    let mut world_a = build_world(&args_a, &fake).expect("build_world A should succeed");
+    let mut world_b = build_world(&args_b, &fake).expect("build_world B should succeed");
 
     // 两世界并存于同一作用域：owned 值，非借用（`build_world` 返回 `World` 而非 `&World`）。
     fn assert_owned(_: &World) {}
@@ -470,7 +455,10 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
         .with_model("test-model".to_string())
         .with_judge_cache(&cache_path)
         .expect("attach judge cache");
-    assert!(cache_path.is_file(), "judge_cache.jsonl header must be created");
+    assert!(
+        cache_path.is_file(),
+        "judge_cache.jsonl header must be created"
+    );
     drop(asker);
 
     // 3. worldmodel::adapt_baseline
@@ -490,7 +478,7 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
     let ok_ask = BaselineAsk {
         reply: r#"{"domains":{"地理":["山城"]},"temperature":0.25,"crowd":0.75}"#,
     };
-    let baseline = app::pipeline::derive_world_baseline(&ok_ask, "正午", &mut ledger);
+    let baseline = app::pipeline::derive_world_baseline(&ok_ask, "正午", &mut ledger).await;
     assert!((baseline.temperature - 0.25).abs() < 1e-5);
     assert!((baseline.crowd - 0.75).abs() < 1e-5);
 
@@ -505,15 +493,14 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
     let pack = app::pipeline::export_material_pack(&dir, &mut ledger)
         .expect("export pack")
         .expect("pack created");
-    let view = mind::adapter::adapter_worldsim::load_world(
-        mind::adapter::adapter_worldsim::Input {
+    let view =
+        mind::adapter::adapter_worldsim::load_world(mind::adapter::adapter_worldsim::Input {
             pack: Some(pack.as_path()),
             events_path: None,
             per_turn: None,
             strict: false,
-        },
-    )
-    .expect("load_world");
+        })
+        .expect("load_world");
     let mut intent_book = mind::sim::intents::Book::default();
     let evals = app::pipeline::project_agent_eval(&view, &mut intent_book);
     assert!(!evals.is_empty());
@@ -531,13 +518,13 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
     };
     let templates = app::pipeline::persona_axis_templates(&persona);
     assert!(!templates.is_empty());
-    let shift =
-        app::pipeline::evolve_persona_jung(&fake, &mut ledger, &persona, "城门失守").await;
+    let shift = app::pipeline::evolve_persona_jung(&fake, &mut ledger, &persona, "城门失守").await;
     assert_eq!(shift.persona.freud_id, "求生");
 
     // 5. finalize_worldsim_artifacts writes all 3 downstream files consistently
     let (exported, final_evals) =
         app::pipeline::finalize_worldsim_artifacts(&dir, &ok_ask, false, &mut ledger)
+            .await
             .expect("finalize artifacts");
     assert!(exported.is_some());
     assert!(!final_evals.is_empty());
@@ -579,11 +566,7 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
     // 6. plan_for_turn rotates actors & uses spawned goal when available
     let rot_dir = temp_dir("actor-rotation");
     fs::create_dir_all(&rot_dir).expect("create rot dir");
-    fs::write(
-        rot_dir.join("cards.yaml"),
-        "- name: 甲\n- name: 乙\n",
-    )
-    .expect("write cards");
+    fs::write(rot_dir.join("cards.yaml"), "- name: 甲\n- name: 乙\n").expect("write cards");
     let p0 = app::pipeline::plan_for_turn(&rot_dir, 0, &[]).expect("p0");
     let p1 = app::pipeline::plan_for_turn(&rot_dir, 1, &[]).expect("p1");
     assert_eq!(p0.who(), "甲");
@@ -594,8 +577,7 @@ async fn worldsim_pipeline_rep_cache_baseline_and_persona_roundtrip() {
         ranked_actions: Vec::new(),
         intent_count: 1,
     }];
-    let p1_goal =
-        app::pipeline::plan_for_turn(&rot_dir, 1, &eval_with_goal).expect("p1 goal");
+    let p1_goal = app::pipeline::plan_for_turn(&rot_dir, 1, &eval_with_goal).expect("p1 goal");
     assert_eq!(p1_goal.action(), "寻求补给: 觅食与进食");
     let _ = fs::remove_dir_all(&rot_dir);
 
@@ -654,7 +636,10 @@ async fn causal_edge_checkpoint_resume_and_cost_roundtrip() {
         .and_then(serde_json::Value::as_array)
         .expect("edges array");
     assert_eq!(edges.len(), 1);
-    assert_eq!(edges[0].get("rel").and_then(serde_json::Value::as_str), Some("causes"));
+    assert_eq!(
+        edges[0].get("rel").and_then(serde_json::Value::as_str),
+        Some("causes")
+    );
 
     let _ = fs::remove_dir_all(&snap_path);
     let _ = fs::remove_dir_all(&dir);
@@ -756,12 +741,17 @@ async fn phase_b_reaction_move_social_and_memory_roundtrip() {
     let steps = world.move_agent("乙", "后巷").expect("move agent");
     assert_eq!(steps, 1);
 
-    // 5. 乙 在后巷发起反应回合，记录 mem=1
+    // 5. 乙 在后巷发起反应回合（W-18 起 engine::perceive 不再每回合重复全量扫描 events.jsonl 拼接 mem=）
     let p2 = Plan::new("乙", Kind::Act, "检查门锁", Vec::new(), Some(eid1));
     let s2 = world::asm::engine::run_round(&mut world, &p2, Some(next.1), &fake)
         .await
         .expect("turn 2");
-    assert!(s2.settle_notes.contains("mem=1"));
+    assert!(s2.settle_notes.starts_with("settle hours="));
+    assert!(
+        world
+            .recall_agent_memory("乙", 5)
+            .contains(&"递出钥匙".to_string())
+    );
 
     drop(world);
     let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
@@ -801,8 +791,7 @@ async fn phase_c_planner_llm_fallback_move_and_trade_roundtrip() {
     let llm_ask = JsonAsk(
         r#"{"kind":"act","action":"携银前往后巷","others":["乙"],"target_location":"后巷","trade":{"mode":"transfer","dst":"乙","good":"钱","qty":25}}"#,
     );
-    let (proposal, source) =
-        app::planner::propose_action(&perception, &[], &llm_ask, "mock").await;
+    let (proposal, source) = app::planner::propose_action(&perception, &[], &llm_ask, "mock").await;
     assert_eq!(source, app::planner::ProposalSource::Llm);
     assert_eq!(proposal.target_location.as_deref(), Some("后巷"));
     let steps = world
@@ -815,13 +804,9 @@ async fn phase_c_planner_llm_fallback_move_and_trade_roundtrip() {
         .expect("apply trade");
 
     // 2. 离线/非 JSON 回复 → 诚实回退 Fallback 分支，并利用记忆/目标生成可执行计划
-    let (fb, fb_src) = app::planner::propose_action(
-        &perception,
-        &["前往后巷调查".to_string()],
-        &fake,
-        "mock",
-    )
-    .await;
+    let (fb, fb_src) =
+        app::planner::propose_action(&perception, &["前往后巷调查".to_string()], &fake, "mock")
+            .await;
     assert_eq!(fb_src, app::planner::ProposalSource::Fallback);
     assert_eq!(fb.target_location.as_deref(), Some("后巷"));
 
@@ -860,7 +845,8 @@ async fn phase_p1_rumor_faction_debt_weather_and_resume_roundtrip() {
     assert_eq!(world.agent_faction("丙").as_deref(), Some("漕帮"));
 
     // 1. 回合 1：甲在茶馆行动，同格的乙目击并写入 seen_eids；丙在后巷未目击。
-    let p1 = world::asm::turn::Plan::new("甲", world::asm::turn::Kind::Act, "茶馆密谈", vec![], None);
+    let p1 =
+        world::asm::turn::Plan::new("甲", world::asm::turn::Kind::Act, "茶馆密谈", vec![], None);
     let _s1 = world::asm::engine::run_round(&mut world, &p1, None, &fake)
         .await
         .expect("round 1");
@@ -879,10 +865,16 @@ async fn phase_p1_rumor_faction_debt_weather_and_resume_roundtrip() {
     let s2 = world::asm::engine::run_round(&mut world, &p2, None, &fake)
         .await
         .expect("round 2");
-    assert!(s2.settle_notes.contains("rumor="), "notes: {}", s2.settle_notes);
+    assert!(
+        s2.settle_notes.contains("rumor="),
+        "notes: {}",
+        s2.settle_notes
+    );
     let c_mem = world.recall_agent_memory("丙", 5);
     assert!(
-        c_mem.iter().any(|m| m.starts_with("[耳闻]") && m.contains("茶馆密谈")),
+        c_mem
+            .iter()
+            .any(|m| m.starts_with("[耳闻]") && m.contains("茶馆密谈")),
         "丙应听到耳闻：{c_mem:?}"
     );
 
@@ -903,7 +895,10 @@ async fn phase_p1_rumor_faction_debt_weather_and_resume_roundtrip() {
         .expect("pack path");
     let pack_text = fs::read_to_string(&pack_path).expect("read pack");
     let pack: serde_json::Value = serde_json::from_str(&pack_text).expect("parse pack");
-    let agents = pack.get("agents").and_then(serde_json::Value::as_array).expect("agents");
+    let agents = pack
+        .get("agents")
+        .and_then(serde_json::Value::as_array)
+        .expect("agents");
     let c_row = agents
         .iter()
         .find(|row| row.get("name").and_then(serde_json::Value::as_str) == Some("丙"))
@@ -931,11 +926,153 @@ async fn phase_p1_rumor_faction_debt_weather_and_resume_roundtrip() {
     resumed
         .apply_trade("transfer", "甲", "乙", "钱", 20)
         .expect("resumed economy balance replayed");
-    resumed.check_conservation().expect("conservation after resume");
+    resumed
+        .check_conservation()
+        .expect("conservation after resume");
 
     drop(resumed);
     let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// Round 2 回归验证：`anxiety` 数值→闭集映射、Markdown 围栏 JSON 解析、提案校验去重、
+/// `deterministic_fallback` 防往返、`roundlock` 陈旧锁接管、`resume` 参数面。
+#[test]
+fn round2_regression_guards() {
+    use clap::Parser as _;
+    use kernel::schema::material_pack::{Anxiety, Authority, Row as PackRow};
+
+    // 1. anxiety f64 -> Anxiety 四档闭集映射 + sanitize_reply_text 剥围栏
+    assert_eq!(app::wiring::anxiety_from_score(0.0), Anxiety::Calm);
+    assert_eq!(app::wiring::anxiety_from_score(0.3), Anxiety::Uneasy);
+    assert_eq!(app::wiring::anxiety_from_score(0.6), Anxiety::Anxious);
+    assert_eq!(app::wiring::anxiety_from_score(0.9), Anxiety::Panic);
+    assert_eq!(app::wiring::anxiety_from_score(f64::NAN), Anxiety::Calm);
+
+    let (cleaned, tripped) =
+        app::wiring::sanitize_reply_text("<think>推理</think>\n```json\n{\"ok\":true}\n```");
+    assert_eq!(cleaned, "{\"ok\":true}");
+    assert!(tripped.is_none());
+
+    // 2. planner::parse_proposal 围栏解析 + others 去重 + 自身位置清空 + 交易模式/货品/自交易拦截
+    let perception = world::asm::world::Perception {
+        actor: "甲".to_string(),
+        location: Some("门口".to_string()),
+        places: vec!["门口".to_string(), "后巷".to_string()],
+        other_agents: vec!["乙".to_string(), "丙".to_string()],
+        ambient_light: None,
+        reputation: 0.0,
+        memories: Vec::new(),
+        world_rules: Vec::new(),
+        weather_level: 0.0,
+        weather_text: String::new(),
+        turn: 1,
+        hour: Some(8.0),
+    };
+    let fenced = "```json\n{\"kind\":\"act\",\"action\":\"交谈\",\"others\":[\"乙\",\"乙\",\"甲\",\"路人\"],\"target_location\":\"门口\",\"trade\":{\"mode\":\"bogus\",\"dst\":\"乙\",\"good\":\"钱\",\"qty\":10}}\n```";
+    let parsed = app::planner::parse_proposal(fenced, &perception).expect("fenced JSON must parse");
+    assert_eq!(parsed.others, vec!["乙".to_string()]);
+    assert_eq!(parsed.target_location, None);
+    assert_eq!(parsed.trade, None);
+
+    let bad_good = r#"{"kind":"act","action":"赠物","trade":{"mode":"gift","dst":"乙","good":"黄金","qty":1}}"#;
+    assert_eq!(
+        app::planner::parse_proposal(bad_good, &perception)
+            .expect("valid action")
+            .trade,
+        None
+    );
+
+    let valid_trade = r#"{"kind":"act","action":"转账","trade":{"mode":"transfer","dst":"乙","good":"钱","qty":5}}"#;
+    assert!(
+        app::planner::parse_proposal(valid_trade, &perception)
+            .expect("valid trade")
+            .trade
+            .is_some()
+    );
+
+    // 3. deterministic_fallback 对 `"寻求补给: 觅食与进食"` 不再模糊匹配 `"寻"` 盲目往返
+    let fb_no_move =
+        app::planner::deterministic_fallback(&perception, &["寻求补给: 觅食与进食".to_string()]);
+    assert_eq!(fb_no_move.target_location, None);
+
+    let fb_explicit =
+        app::planner::deterministic_fallback(&perception, &["去后巷查看".to_string()]);
+    assert_eq!(fb_explicit.target_location.as_deref(), Some("后巷"));
+
+    // 4. roundlock 陈旧锁接管 + 未过期锁拒收
+    let lock_dir = temp_dir("roundlock-takeover");
+    let lock_path = lock_dir.join(".world-lease");
+    let first = app::roundlock::acquire_round_lock(&lock_path).expect("initial acquire");
+    assert!(matches!(
+        app::roundlock::acquire_round_lock(&lock_path),
+        Err(app::roundlock::Error::Held { .. })
+    ));
+    drop(first);
+
+    let stale = app::roundlock::Lease {
+        owner: app::roundlock::Owner {
+            pid: 999_999,
+            token: "stale-owner".to_string(),
+        },
+        expires_at_ms: 1,
+        ttl_ms: app::roundlock::DEFAULT_TTL_MS,
+    };
+    fs::write(
+        &lock_path,
+        serde_json::to_string(&stale).expect("stale json"),
+    )
+    .expect("write stale");
+    let taken = app::roundlock::acquire_round_lock(&lock_path).expect("stale lock takeover");
+    assert_ne!(taken.lease.owner.token, "stale-owner");
+    drop(taken);
+    let _ = fs::remove_dir_all(&lock_dir);
+
+    // 5. CLI resume 支持 --config-dir 与 --turns
+    let cli = app::cli::Cli::try_parse_from([
+        "app",
+        "resume",
+        "--run-dir",
+        "my-run",
+        "--config-dir",
+        "my-cfg",
+        "--turns",
+        "5",
+    ])
+    .expect("resume CLI args parse");
+    assert_matches!(
+        cli.cmd,
+        app::cli::Command::Resume {
+            run_dir,
+            config_dir: Some(cfg_dir),
+            turns: 5,
+        } if run_dir == Path::new("my-run") && cfg_dir == Path::new("my-cfg")
+    );
+
+    // 6. project_agent_eval 消费真实 Anxiety 枚举四档（不再误配 "high"/"medium"）
+    assert_eq!(Anxiety::Calm.as_str(), "无");
+    assert_eq!(Anxiety::Uneasy.as_str(), "现实");
+    assert_eq!(Anxiety::Anxious.as_str(), "神经症");
+    assert_eq!(Anxiety::Panic.as_str(), "道德");
+    let row = PackRow {
+        name: "甲".to_string(),
+        alive: true,
+        location: "门口".to_string(),
+        needs: None,
+        anxiety: Some(Anxiety::Panic),
+        aggression: Some(0.0),
+        persona: None,
+        goals: Vec::new(),
+        psyche: serde_json::Value::Object(serde_json::Map::new()),
+        orders: Vec::new(),
+        reflections: Vec::new(),
+        trajectory: Vec::new(),
+        debts: Vec::new(),
+        whispers: Vec::new(),
+        state_authority: Authority::Simulation,
+        psyche_authority: Authority::Absent,
+    };
+    assert_eq!(row.anxiety, Some(Anxiety::Panic));
 }
 
 /// 本 crate 的 manifest 目录（`rewrite/crates/app`）。

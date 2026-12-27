@@ -272,8 +272,5 @@ async fn unauthorized_status_maps_to_unauthorized() {
     });
     let transport = common::transport(&mock);
 
-    assert_matches!(
-        transport.health().await,
-        Err(llm::Error::Unauthorized(_))
-    );
+    assert_matches!(transport.health().await, Err(llm::Error::Unauthorized(_)));
 }

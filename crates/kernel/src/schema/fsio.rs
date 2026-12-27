@@ -57,7 +57,19 @@ pub fn atomic_write_text(
     sink: &mut dyn Sink,
 ) -> Result<(), Error> {
     let mut flush = Durable;
-    atomic_write_flushed(path, text, durable, sink, &mut flush)
+    atomic_write_flushed(path, text, durable, true, sink, &mut flush)
+}
+
+/// 原子写原语（跳过写前残 tmp 扫描）：供已自行扫过目录并记账的域内薄壳（`store::fsio`）复用，
+/// 避免同一次写入对同一目录重复 `read_dir`。
+pub fn atomic_write_text_no_scan(
+    path: &Path,
+    text: &str,
+    durable: bool,
+    sink: &mut dyn Sink,
+) -> Result<(), Error> {
+    let mut flush = Durable;
+    atomic_write_flushed(path, text, durable, false, sink, &mut flush)
 }
 
 /// 内部写序实现：`create_new` → `write_all` → `sync_all` → `rename`。
@@ -67,6 +79,7 @@ fn atomic_write_flushed<F: Flush + ?Sized>(
     path: &Path,
     text: &str,
     durable: bool,
+    scan_leftovers: bool,
     sink: &mut dyn Sink,
     flush: &mut F,
 ) -> Result<(), Error> {
@@ -83,7 +96,9 @@ fn atomic_write_flushed<F: Flush + ?Sized>(
         }
     };
     // 残 tmp 记账：崩溃留下的残 tmp 不是失败面，主链仍 Ok。
-    account_leftovers(dir, sink);
+    if scan_leftovers {
+        account_leftovers(dir, sink);
+    }
     let (tmp, mut file) = create_tmp(path, dir, std::process::id(), now_ns())?;
     // 写序第二步（write_all）与第三步（sync_all）串接：`durable` 为假时**不**触发 sync。
     //
@@ -98,10 +113,36 @@ fn atomic_write_flushed<F: Flush + ?Sized>(
     }
     // rename 之前必须关掉句柄（Windows 上开着句柄改名会撞 ERROR_SHARING_VIOLATION）。
     drop(file);
-    if let Err(source) = fs::rename(&tmp, path) {
+    if let Err(source) = rename_with_sharing_retry(&tmp, path) {
         return Err(failed(&tmp, path, source, sink));
     }
     Ok(())
+}
+
+/// 原子改名：在 Windows 上对瞬态共享冲突（`ERROR_SHARING_VIOLATION`=32 /
+/// `ERROR_ACCESS_DENIED`=5 / `PermissionDenied`）做有界重试（无墙钟超时）。
+fn rename_with_sharing_retry(tmp: &Path, path: &Path) -> std::io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..TMP_RETRY {
+        match fs::rename(tmp, path) {
+            Ok(()) => return Ok(()),
+            Err(err) if is_transient_sharing_error(&err) && attempt + 1 < TMP_RETRY => {
+                last_err = Some(err);
+                std::thread::yield_now();
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| std::io::Error::other("rename retry exhausted")))
+}
+
+/// 判别是否为 Windows 常见瞬态文件锁/共享冲突。
+fn is_transient_sharing_error(err: &std::io::Error) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    err.kind() == std::io::ErrorKind::PermissionDenied
+        || matches!(err.raw_os_error(), Some(5) | Some(32))
 }
 
 /// 私有 seam：sync 动作的注入点（公开签名不变）。
@@ -545,7 +586,7 @@ mod tests {
         fs::write(&target, "旧全量").unwrap();
         let mut sink = Null::default();
         let mut recorder = Recorder::new(target.clone());
-        atomic_write_flushed(&target, "新全量", true, &mut sink, &mut recorder).unwrap();
+        atomic_write_flushed(&target, "新全量", true, true, &mut sink, &mut recorder).unwrap();
         assert_eq!(recorder.calls.get(), 1);
         let seen = recorder.seen.borrow();
         let seen = seen.as_ref().unwrap();
@@ -561,7 +602,7 @@ mod tests {
         let target = dir.join("pack.json");
         let mut sink = Null::default();
         let mut recorder = Recorder::new(target.clone());
-        atomic_write_flushed(&target, "新全量", false, &mut sink, &mut recorder).unwrap();
+        atomic_write_flushed(&target, "新全量", false, true, &mut sink, &mut recorder).unwrap();
         assert_eq!(recorder.calls.get(), 0);
         assert_eq!(fs::read_to_string(&target).unwrap(), "新全量");
     }
@@ -572,7 +613,15 @@ mod tests {
         let name = format!("rel-pack-{}-{}.json", std::process::id(), now_ns());
         let target = PathBuf::from(&name);
         let mut sink = Null::default();
-        atomic_write_flushed(&target, "内容", false, &mut sink, &mut recorder_stub()).unwrap();
+        atomic_write_flushed(
+            &target,
+            "内容",
+            false,
+            true,
+            &mut sink,
+            &mut recorder_stub(),
+        )
+        .unwrap();
         assert_eq!(fs::read_to_string(&target).unwrap(), "内容");
         fs::remove_file(&target).unwrap();
     }
@@ -583,7 +632,7 @@ mod tests {
         let target = dir.join("pack.json");
         let mut sink = Null::default();
         let mut recorder = Recorder::new(target.clone());
-        atomic_write_flushed(&target, "新全量", true, &mut sink, &mut recorder).unwrap();
+        atomic_write_flushed(&target, "新全量", true, true, &mut sink, &mut recorder).unwrap();
         let seen = recorder.seen.borrow();
         let seen = seen.as_ref().unwrap();
         let name = seen
@@ -610,7 +659,15 @@ mod tests {
         fs::write(&stale, "半截").unwrap();
         let target = dir.join("pack.json");
         let mut sink = Null::default();
-        atomic_write_flushed(&target, "新全量", true, &mut sink, &mut recorder_stub()).unwrap();
+        atomic_write_flushed(
+            &target,
+            "新全量",
+            true,
+            true,
+            &mut sink,
+            &mut recorder_stub(),
+        )
+        .unwrap();
         assert_eq!(sink.events, 1);
     }
 
@@ -631,8 +688,9 @@ mod tests {
         let target = dir.join("target-dir");
         fs::create_dir_all(&target).unwrap();
         let mut sink = Null::default();
-        let err = atomic_write_flushed(&target, "内容", true, &mut sink, &mut recorder_stub())
-            .unwrap_err();
+        let err =
+            atomic_write_flushed(&target, "内容", true, true, &mut sink, &mut recorder_stub())
+                .unwrap_err();
         assert_matches!(err, Error::Io { .. });
         for entry in fs::read_dir(&dir).unwrap() {
             let name = entry.unwrap().file_name().to_string_lossy().into_owned();

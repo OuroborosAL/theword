@@ -9,7 +9,6 @@
 //! `rng::Error` / `rng_book::Error` / `schedule::Error` / `space::Exceeded`；调用方写
 //! 全路径。
 
-
 // 模块声明按依赖方向排序（规格 §2 依赖边：daylight ← clock ← {timeenv, schedule}；
 // rng ← rng_book；space 独立；face 依赖 daylight；lib 声明全部）。
 pub mod clock;

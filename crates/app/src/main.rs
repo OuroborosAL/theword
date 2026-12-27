@@ -15,25 +15,62 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use app::cli::{Cli, Command, Exit, exit_code};
 use app::config::Config;
 use app::wiring::Asker;
 use clap::Parser as _;
-// 退出码常量：定义点在 `kernel::schema::tuning`（`refactor-spec-v2/02-crate与目标文件.md:17`
-// 「数值可调项单源」），本文件只 `use`。`USAGE_CODE`（64 / `EX_USAGE`）**不进** [`Exit`]
-// 闭集：2 是配置错误的语义位，用法错误必须可与之判别
-// （`refactor-spec-v2/02-crate与目标文件.md:421`）；配置错误的码值走 `Exit::Config` 的
-// `code()`，别处不再取字面量。
-use kernel::schema::port::Ledger;
+use kernel::schema::port::{Cancel, Ledger};
 use kernel::schema::tuning::{LLM_CLIENT_READY_BUDGET_S, USAGE_CODE};
+use llm::client::Health;
 use world::asm::engine::Refuse;
 
-/// run_dir 级租约的文件名（与 `world_asm` 装配期租约同源：
-/// `refactor-spec-v2/specs/world_asm.md:376` 的「守卫载体升级为**租约文件**
-/// （`run_dir/.world-lease`）」）。
+/// run_dir 级租约的文件名（与 `world` 装配期租约同源：`run_dir/.world-lease`）。
 const LEASE_FILE: &str = ".world-lease";
+
+/// 持久化 LLM 判定缓存文件名（随 `run_dir` 走）。
+const JUDGE_CACHE_FILE: &str = "judge_cache.jsonl";
+
+/// 未显式传入 `--config-dir` 时的缺省配置目录。
+const DEFAULT_CONFIG_DIR: &str = "configs";
+
+/// 感知快照携带的私有记忆最大条数。
+const PLANNER_MEM_LIMIT: usize = 5;
+
+/// 跨格移动每步折算小时数。
+const TRAVEL_HOURS_PER_STEP: f64 = 0.25;
+
+/// 天气强度对移动耗时的放大系数（`1 + weather * 0.75`）。
+const TRAVEL_WEATHER_WEIGHT: f64 = 0.75;
+
+/// 单次跨格移动推进权威逻辑钟的上限（小时）。
+const TRAVEL_MAX_HOURS: f64 = 6.0;
+
+/// 租约续租周期下限（毫秒）。
+const LEASE_RENEW_FLOOR_MS: u64 = 1_000;
+
+/// 运行期共享上下文（健康探针 + 租约失守标志 + 活跃取消句柄槽位）。
+struct RunContext<'a> {
+    health_rx: &'a tokio::sync::watch::Receiver<Health>,
+    lease_lost: &'a AtomicBool,
+    cancel_slot: &'a Mutex<Option<Cancel>>,
+}
+
+/// 进程级租约续租句柄的 RAII 守卫：在作用域结束前清空活跃取消槽位。
+struct CancelSlotGuard<'a>(&'a Mutex<Option<Cancel>>);
+
+impl Drop for CancelSlotGuard<'_> {
+    fn drop(&mut self) {
+        let mut slot = match self.0.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *slot = None;
+    }
+}
 
 /// tracing 初始化；级别来源是 `Config.log_level`（**本函数不读 env**）。
 fn init_tracing(
@@ -72,14 +109,7 @@ async fn main() -> ExitCode {
         return finish(Exit::Failure);
     }
 
-    // ④ 接线：判定端口（Client 的唯一构造点）→ 传输对象 → decon 侧账本 → 显存采样任务。
-    let reasoning_effort = match app::config::model_reasoning_effort(&config_dir) {
-        Ok(effort) => effort,
-        Err(err) => {
-            eprintln!("app: config: strata reasoning_effort 读取失败：{err}");
-            return finish(Exit::Config);
-        }
-    };
+    // ④ 接线：判定端口（Client 的唯一构造点）→ 传输对象 → 账本 → 显存采样任务。
     let mut asker = match app::wiring::llm_ask_port(&cfg.strata) {
         Ok(asker) => asker.with_model(cfg.model_name.clone()),
         Err(err) => {
@@ -87,7 +117,7 @@ async fn main() -> ExitCode {
             return finish(Exit::Failure);
         }
     };
-    if let Some(effort) = reasoning_effort.clone() {
+    if let Some(effort) = cfg.reasoning_effort.clone() {
         asker = asker.with_reasoning_effort(Some(effort));
     }
     let transport = asker.client().transport().clone();
@@ -153,7 +183,23 @@ async fn main() -> ExitCode {
         }
     };
 
-    // ⑦ 子命令分派：三变体穷尽（§11.15.1 的「`--help` 恰列三个子命令」验收的编译期穷尽判据）。
+    let lease_ttl_ms = lease.lease.ttl_ms;
+    let lease_arc = Arc::new(Mutex::new(lease));
+    let lease_lost = Arc::new(AtomicBool::new(false));
+    let cancel_slot: Arc<Mutex<Option<Cancel>>> = Arc::new(Mutex::new(None));
+    let renew_task = spawn_lease_renewer(
+        Arc::clone(&lease_arc),
+        lease_ttl_ms,
+        Arc::clone(&cancel_slot),
+        Arc::clone(&lease_lost),
+    );
+    let run_ctx = RunContext {
+        health_rx: &health_rx,
+        lease_lost: &lease_lost,
+        cancel_slot: &cancel_slot,
+    };
+
+    // ⑦ 子命令分派：三变体穷尽（`--help` 恰列三个子命令）。
     let outcome = match &cli.cmd {
         Command::Chain {
             run_dir,
@@ -161,32 +207,52 @@ async fn main() -> ExitCode {
             seed,
             ..
         } => {
-            if let Err(err) = asker.attach_judge_cache(&run_dir.join("judge_cache.jsonl")) {
+            if let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE)) {
                 eprintln!("app: wiring: 判定缓存打开失败（继续无缓存）：{err}");
             }
-            chain(run_dir, *turns, *seed, &cfg, &asker, &gate, &mut ledger).await
+            chain(
+                run_dir,
+                *turns,
+                *seed,
+                &cfg,
+                &asker,
+                &gate,
+                &mut ledger,
+                &run_ctx,
+            )
+            .await
         }
-        Command::Resume { run_dir } => {
-            if let Err(err) = asker.attach_judge_cache(&run_dir.join("judge_cache.jsonl")) {
+        Command::Resume { run_dir, turns, .. } => {
+            if let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE)) {
                 eprintln!("app: wiring: 判定缓存打开失败（继续无缓存）：{err}");
             }
-            resume(run_dir, &cfg.model_name, &asker, &gate, &mut ledger).await
+            resume(
+                run_dir,
+                *turns,
+                &cfg.model_name,
+                &asker,
+                &gate,
+                &mut ledger,
+                &run_ctx,
+            )
+            .await
         }
         // 上面已早退；保留本臂使 `Command` 新增变体时仍在编译期报错。
         Command::CheckRunDir { .. } => finish(Exit::Ok),
     };
 
-    // ⑨ 关闭序（M9 三段，**序不可换**——`refactor-spec-v2/specs/app.md:90`-`:92`）：
+    // ⑧ 停掉租约续租任务并汇总未消费的账本条目（不静默丢弃 `ledger`）。
+    renew_task.abort();
+    let _ = renew_task.await;
+    report_ledger(&ledger);
+
+    // ⑨ 关闭序（M9 三段，**序不可换**）：
     //    ① 控制面卸载 → ② drop 客户端 → ③ 终止进程。
-    //    ① 卸载按**实例**卸：驻留实例即服务进程启动时那一实例，其 id 是服务端的 `--model`
-    //    实参（`rewrite/flint_engine/src/server/mod.rs:786`），而配置面把 `--model` 与
-    //    `strata.toml` 的 `[model].name` 钉成同一值（`rewrite/configs/inference.toml` 头注的
-    //    「模型 id 两处同改」不变量）⇒ 传 `Config.model_name`。
     //    卸载失败**打印后继续**：后两段（drop 客户端、终止进程）必须执行，否则子进程泄漏。
     if let Err(err) = app::wiring::unload_models(&transport, &cfg.model_name).await {
         eprintln!("app: wiring: 推理服务控制面卸载失败：{err}");
     }
-    // ② drop 客户端：连接池随最后一个句柄释放（`refactor-spec-v2/03-推理后端与客户端.md:211`）。
+    // ② drop 客户端：连接池随最后一个句柄释放。
     //    探针与显存采样任务各持一份传输对象克隆，故一并停掉 / 丢弃，让句柄真正归零。
     vram.abort();
     drop(health_rx);
@@ -197,10 +263,77 @@ async fn main() -> ExitCode {
         eprintln!("app: wiring: 推理服务进程终止失败：{err}");
     }
     // 租约随本作用域结束释放（`Lock` 的 `Drop` 只删「owner 仍是本 owner」的锁文件）。
-    drop(lease);
+    if let Ok(mut guard) = lease_arc.lock()
+        && let Err(err) = app::roundlock::release_round_lock(&mut guard)
+    {
+        eprintln!("app: wiring: 运行目录租约释放失败：{err}");
+    }
+    drop(lease_arc);
 
     // ⑩ 退出码映射（分派处已按 Exit / exit_code 折好）。
     outcome
+}
+
+/// 后台周期续租任务：每 `ttl_ms / 3` 续租一次；失守则置位 `lease_lost` 并取消活跃世界。
+fn spawn_lease_renewer(
+    lease: Arc<Mutex<app::roundlock::Lock>>,
+    ttl_ms: u64,
+    cancel_slot: Arc<Mutex<Option<Cancel>>>,
+    lease_lost: Arc<AtomicBool>,
+) -> tokio::task::JoinHandle<()> {
+    let period_ms = (ttl_ms / 3).max(LEASE_RENEW_FLOOR_MS);
+    tokio::spawn(async move {
+        let mut ticker = tokio::time::interval(Duration::from_millis(period_ms));
+        // 首拍立即触发，先消费掉，避免刚取得租约即多余重写一次磁盘。
+        ticker.tick().await;
+        loop {
+            ticker.tick().await;
+            let result = {
+                let mut guard = match lease.lock() {
+                    Ok(guard) => guard,
+                    Err(poisoned) => poisoned.into_inner(),
+                };
+                app::roundlock::renew_round_lock(&mut guard)
+            };
+            if let Err(err) = result {
+                eprintln!("app: wiring: 运行目录租约续租失败（中止运行）：{err}");
+                lease_lost.store(true, Ordering::SeqCst);
+                let active = {
+                    let slot = match cancel_slot.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    slot.clone()
+                };
+                if let Some(cancel) = active {
+                    cancel.cancel();
+                }
+                break;
+            }
+        }
+    })
+}
+
+/// 将进程级账本中记录的降级/丢弃计数与尾部明细输出到 stderr（避免静默丢弃）。
+fn report_ledger(ledger: &Ledger) {
+    if ledger.counts().is_empty() {
+        return;
+    }
+    let mut out = String::new();
+    let _ = writeln!(out, "app: ledger: non-empty entries detected:");
+    for ((ns, kind), count) in ledger.counts() {
+        let _ = writeln!(out, "  [{ns}] {}: {count}", kind.as_str());
+    }
+    for entry in ledger.tail() {
+        let _ = writeln!(
+            out,
+            "  detail [{}] {}: {}",
+            entry.ns.as_str(),
+            entry.kind.as_str(),
+            entry.note
+        );
+    }
+    eprint!("{out}");
 }
 
 /// 取 `run_dir` 级租约：`Chain` / `Resume` 取，`CheckRunDir` 不取。
@@ -215,7 +348,7 @@ async fn main() -> ExitCode {
 /// `Error::Unreadable`。两者都是**运行期**失败 ⇒ 调用点折 `Exit::Failure`（退出码 1）。
 fn acquire_lease(cmd: &Command) -> Result<app::roundlock::Lock, app::roundlock::Error> {
     let run_dir = match cmd {
-        Command::Chain { run_dir, .. } | Command::Resume { run_dir } => run_dir,
+        Command::Chain { run_dir, .. } | Command::Resume { run_dir, .. } => run_dir,
         // `CheckRunDir` 不取租约；调用点已早退，本臂只为穷尽 `match` 而在。
         Command::CheckRunDir { .. } => return Ok(unused_lease()),
     };
@@ -243,21 +376,45 @@ fn unused_lease() -> app::roundlock::Lock {
     }
 }
 
+/// 校验健康探针与租约状态；异常时打印诊断并中止当前运行。
+fn ensure_runtime_healthy(ctx: &RunContext<'_>, cancel: &Cancel) -> Result<(), ExitCode> {
+    if ctx.lease_lost.load(Ordering::SeqCst) {
+        eprintln!("app: wiring: 运行目录租约已失守，中止后续回合");
+        return Err(finish(Exit::Failure));
+    }
+    if cancel.is_cancelled() {
+        eprintln!("app: wiring: 收到取消信号，中止后续回合");
+        return Err(finish(Exit::Failure));
+    }
+    if let Health::Unhealthy { consecutive } = *ctx.health_rx.borrow()
+        && consecutive >= app::wiring::HEALTH_FAIL_STREAK
+    {
+        eprintln!("app: wiring: 推理服务连续健康探针失败 ({consecutive})，中止后续回合");
+        return Err(finish(Exit::Failure));
+    }
+    Ok(())
+}
+
 /// `chain` 与 `resume` 共用的单回合闭环：
-/// 调度（Reaction → Queue → 轮转）→ 感知快照 → 自主规划 → 移动与耗时推进 → 回合引擎 → 交易执行 → 断点落盘。
+/// 健康/租约检查 → 调度（Reaction → Queue → 轮转）→ 感知快照 → 自主规划 → 移动与耗时推进 → 回合引擎 → 交易执行 → 断点落盘。
 async fn step_turn(
     world: &mut world::World,
-    run_dir: &Path,
+    actor_names: &[String],
     turn_idx: usize,
     prior_evals: &[app::pipeline::AgentEval],
     model_name: &str,
     asker: &Asker,
+    ctx: &RunContext<'_>,
 ) -> Result<world::Summary, ExitCode> {
+    let cancel = world.cancel_handle();
+    ensure_runtime_healthy(ctx, &cancel)?;
+
     let scheduled = world.next_scheduled_turn();
     let (actor, turn_class, cause_eid) = match scheduled {
         Some((actor, class, cause_eid)) => (actor, Some(class), cause_eid),
         None => {
-            let Some(fallback_plan) = app::pipeline::plan_for_turn(run_dir, turn_idx, prior_evals)
+            let Some(fallback_plan) =
+                app::pipeline::plan_for_turn_with_actors(actor_names, turn_idx, prior_evals)
             else {
                 return Err(finish(Exit::Failure));
             };
@@ -269,31 +426,33 @@ async fn step_turn(
         .find(|e| e.agent == actor)
         .map(|e| e.spawned_goals.clone())
         .unwrap_or_default();
-    let perception = world.perceive_snapshot(&actor, 5);
+    let perception = world.perceive_snapshot(&actor, PLANNER_MEM_LIMIT);
     let (proposal, source) =
         app::planner::propose_action(&perception, &goals, asker, model_name).await;
-    if let Some(dest) = proposal.target_location.as_deref() {
+
+    ensure_runtime_healthy(ctx, &cancel)?;
+
+    let mut moved_from: Option<String> = None;
+    if let Some(dest) = proposal.target_location.as_deref()
+        && Some(dest) != perception.location.as_deref()
+    {
         match world.move_agent(&actor, dest) {
             Ok(steps) if steps > 0 => {
-                // 跨格移动按步数及当前天气强度推进权威逻辑钟（上限 6h），避免零成本瞬移。
-                let weather_mult = 1.0 + world.weather_level().clamp(0.0, 1.0) * 0.75;
+                moved_from = perception.location.clone();
+                // 跨格移动按步数及当前天气强度推进权威逻辑钟（上限 TRAVEL_MAX_HOURS），避免零成本瞬移。
+                let weather_mult =
+                    1.0 + world.weather_level().clamp(0.0, 1.0) * TRAVEL_WEATHER_WEIGHT;
                 let travel_h = (f64::from(u32::try_from(steps).unwrap_or(u32::MAX))
-                    * 0.25
+                    * TRAVEL_HOURS_PER_STEP
                     * weather_mult)
-                    .min(6.0);
+                    .min(TRAVEL_MAX_HOURS);
                 if world.advance(Some(travel_h)).is_err() {
-                    world.record_degrade(
-                        kernel::schema::port::Kind::StoreCorruptRow,
-                        "planner: move clock advance failed",
-                    );
+                    tracing::warn!(actor, dest, travel_h, "planner: move clock advance failed");
                 }
             }
             Ok(_) => {}
             Err(_) => {
-                world.record_degrade(
-                    kernel::schema::port::Kind::StoreCorruptRow,
-                    &format!("planner: move rejected ({actor} -> {dest})"),
-                );
+                tracing::warn!(actor, dest, "planner: move rejected");
             }
         }
     }
@@ -307,31 +466,63 @@ async fn step_turn(
                     .apply_trade(&trade.mode, &actor, &trade.dst, &trade.good, trade.qty)
                     .is_err()
             {
-                world.record_degrade(
-                    kernel::schema::port::Kind::StoreCorruptRow,
-                    &format!("planner: trade rejected ({actor} -> {})", trade.dst),
+                tracing::warn!(
+                    actor,
+                    mode = %trade.mode,
+                    dst = %trade.dst,
+                    good = %trade.good,
+                    qty = trade.qty,
+                    "planner: trade rejected"
                 );
             }
             if let Err(err) = world.save_checkpoint(summary.turn) {
-                eprintln!("app: wiring: 第 {} 回合后写断点档失败（中止）：{err}", summary.turn);
+                eprintln!(
+                    "app: wiring: 第 {} 回合后写断点档失败（中止）：{err}",
+                    summary.turn
+                );
                 return Err(finish(Exit::Failure));
             }
             Ok(summary)
         }
-        Err(Refuse::State(fault)) => {
-            eprintln!("app: wiring: 第 {turn_idx} 回合被中止：{fault}");
-            Err(finish(exit_code(&fault)))
-        }
         Err(err) => {
-            eprintln!("app: wiring: 第 {turn_idx} 回合失败：{err}");
-            Err(finish(Exit::Failure))
+            // 回合失败时尽量回滚本拍跨格位移（完整时钟回滚需 `world::World` 暴露 `day()`）。
+            if let Some(prev) = moved_from.as_deref()
+                && world.move_agent(&actor, prev).is_err()
+            {
+                tracing::warn!(
+                    actor,
+                    prev,
+                    "planner: failed to roll back move_agent after turn failure"
+                );
+            }
+            match err {
+                Refuse::State(fault) => {
+                    eprintln!("app: wiring: 第 {turn_idx} 回合被中止：{fault}");
+                    Err(finish(exit_code(&fault)))
+                }
+                other => {
+                    eprintln!("app: wiring: 第 {turn_idx} 回合失败：{other}");
+                    Err(finish(Exit::Failure))
+                }
+            }
         }
     }
 }
 
+/// 绑定活跃世界的取消句柄至租约续租槽位。
+fn bind_cancel_slot(slot: &Mutex<Option<Cancel>>, cancel: Cancel) {
+    let mut guard = match slot.lock() {
+        Ok(guard) => guard,
+        Err(poisoned) => poisoned.into_inner(),
+    };
+    *guard = Some(cancel);
+}
+
 /// ⑥ `chain`：装配世界 → 轮转推进 `turns` 回合并每回合落断点档 → 导出 `material_pack.json` / `world_baseline.json` / `agent_eval.json`。
-///
-/// 停机接线（第 ⑧ 步）是「`ctrl_c` ⇒ `Cancel::cancel()`」，这里把同一取消令牌交给监听任务。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "薄壳子命令入口聚合配置、账本与运行上下文"
+)]
 async fn chain(
     run_dir: &Path,
     turns: u32,
@@ -340,48 +531,67 @@ async fn chain(
     asker: &Asker,
     gate: &app::wiring::Gate,
     ledger: &mut Ledger,
+    ctx: &RunContext<'_>,
 ) -> ExitCode {
     let args = app::wiring::Args {
         run_dir: run_dir.to_path_buf(),
         seed,
         config: cfg.worldsim.clone(),
     };
-    let mut registry = kernel::engine::rng_book::Registry::default();
-    let mut world = match app::wiring::build_world_with_registry(&args, asker, &mut registry) {
+    let mut world = match app::wiring::build_world(&args, asker) {
         Ok(world) => world,
         Err(err) => {
             eprintln!("app: wiring: 世界装配失败（{}）：{err}", run_dir.display());
             return finish(Exit::Failure);
         }
     };
-    let prior_evals = app::pipeline::load_agent_eval(run_dir);
-    if app::pipeline::plan_for_turn(run_dir, 0, &prior_evals).is_none() {
+    let actor_names = app::pipeline::load_actor_names(run_dir);
+    let mut prior_evals = app::pipeline::load_agent_eval(run_dir);
+    if app::pipeline::plan_for_turn_with_actors(&actor_names, 0, &prior_evals).is_none() {
         eprintln!(
             "app: wiring: 运行目录缺回合计划输入（{}cards.yaml 的角色卡）",
             run_dir.display()
         );
         return finish(Exit::Failure);
     }
+    bind_cancel_slot(ctx.cancel_slot, world.cancel_handle());
+    let _slot_guard = CancelSlotGuard(ctx.cancel_slot);
     let stop = spawn_stop(world.cancel_handle());
     for turn in 0..turns {
         let idx = usize::try_from(turn).unwrap_or(0);
-        if let Err(code) =
-            step_turn(&mut world, run_dir, idx, &prior_evals, &cfg.model_name, asker).await
+        if let Err(code) = step_turn(
+            &mut world,
+            &actor_names,
+            idx,
+            &prior_evals,
+            &cfg.model_name,
+            asker,
+            ctx,
+        )
+        .await
         {
             stop.abort();
             return code;
         }
+        // 多回合运行中刷新角色涌现目标（纯本地零 LLM）。
+        if turn + 1 < turns {
+            match app::pipeline::refresh_agent_eval(run_dir, gate.strict(), ledger) {
+                Ok((_, evals)) if !evals.is_empty() => prior_evals = evals,
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(turn = idx, error = %err, "failed to refresh agent_eval mid-chain");
+                }
+            }
+        }
     }
     stop.abort();
-    if world.check_conservation().is_err() {
-        world.record_degrade(
-            kernel::schema::port::Kind::StoreCorruptRow,
-            "audit: conservation mismatch at chain end",
-        );
+    let conservation_err = world.check_conservation().is_err();
+    if conservation_err {
+        eprintln!("app: audit: 守恒对账不一致（chain 结束）");
     }
     // 释放世界句柄后再打开流件导出素材包与评估快照，确保单写者边界清晰。
     drop(world);
-    match app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger) {
+    match app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger).await {
         Ok((Some(path), evals)) => {
             eprintln!(
                 "app: worldsim: 完成（pack={}, agents={}）",
@@ -395,19 +605,24 @@ async fn chain(
             return finish(Exit::Failure);
         }
     }
+    if conservation_err && gate.strict() {
+        return finish(Exit::Failure);
+    }
     finish(Exit::Ok)
 }
 
-/// ⑦ `resume`：从既有 `run_dir` 的 checkpoint 恢复出世界并走统一 `step_turn` 闭环推进一回合。
+/// ⑦ `resume`：从既有 `run_dir` 的 checkpoint 恢复出世界并走统一 `step_turn` 闭环推进 `turns` 回合。
 ///
 /// 无 checkpoint ⇒ `world::asm::engine::resume` 的 `Rewind::MissingCheckpoint`，退出码非 0，
 /// **不静默新建世界**。
 async fn resume(
     run_dir: &Path,
+    turns: u32,
     model_name: &str,
     asker: &Asker,
     gate: &app::wiring::Gate,
     ledger: &mut Ledger,
+    ctx: &RunContext<'_>,
 ) -> ExitCode {
     let mut world = match world::asm::engine::resume(run_dir, asker).await {
         Ok(world) => world,
@@ -419,27 +634,51 @@ async fn resume(
             return finish(Exit::Failure);
         }
     };
-    let turn_idx = usize::try_from(world.turn()).unwrap_or(0);
-    let prior_evals = app::pipeline::load_agent_eval(run_dir);
+    let actor_names = app::pipeline::load_actor_names(run_dir);
+    let start_turn = usize::try_from(world.turn()).unwrap_or(0);
+    let mut prior_evals = app::pipeline::load_agent_eval(run_dir);
+    bind_cancel_slot(ctx.cancel_slot, world.cancel_handle());
+    let _slot_guard = CancelSlotGuard(ctx.cancel_slot);
     let stop = spawn_stop(world.cancel_handle());
-    if let Err(code) =
-        step_turn(&mut world, run_dir, turn_idx, &prior_evals, model_name, asker).await
-    {
-        stop.abort();
-        return code;
+    for offset in 0..turns {
+        let turn_idx = start_turn.saturating_add(usize::try_from(offset).unwrap_or(0));
+        if let Err(code) = step_turn(
+            &mut world,
+            &actor_names,
+            turn_idx,
+            &prior_evals,
+            model_name,
+            asker,
+            ctx,
+        )
+        .await
+        {
+            stop.abort();
+            return code;
+        }
+        if offset + 1 < turns {
+            match app::pipeline::refresh_agent_eval(run_dir, gate.strict(), ledger) {
+                Ok((_, evals)) if !evals.is_empty() => prior_evals = evals,
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(turn = turn_idx, error = %err, "failed to refresh agent_eval mid-resume");
+                }
+            }
+        }
     }
     stop.abort();
-    if world.check_conservation().is_err() {
-        world.record_degrade(
-            kernel::schema::port::Kind::StoreCorruptRow,
-            "audit: conservation mismatch at resume end",
-        );
+    let conservation_err = world.check_conservation().is_err();
+    if conservation_err {
+        eprintln!("app: audit: 守恒对账不一致（resume 结束）");
     }
     drop(world);
     if let Err(err) =
-        app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger)
+        app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger).await
     {
         eprintln!("app: worldsim: 续跑后导出失败：{err}");
+        return finish(Exit::Failure);
+    }
+    if conservation_err && gate.strict() {
         return finish(Exit::Failure);
     }
     finish(Exit::Ok)
@@ -483,18 +722,24 @@ fn spawn_stop(cancel: kernel::schema::port::Cancel) -> tokio::task::JoinHandle<(
 
 // plan_for 已收敛至 `app::pipeline::plan_for_turn`（支持多角色轮转与涌现目标消费）。
 
-/// 配置目录：`chain` 的 `--config-dir`；其余情形取相对目录 `configs`（模块文档第 3 条）。
+/// 配置目录：`chain` / `resume` 的 `--config-dir`；其余情形取缺省相对目录 `configs`。
 fn config_dir(cmd: &Command) -> PathBuf {
     match cmd {
         Command::Chain {
+            config_dir: Some(dir),
+            ..
+        }
+        | Command::Resume {
             config_dir: Some(dir),
             ..
         } => dir.clone(),
         Command::Chain {
             config_dir: None, ..
         }
-        | Command::Resume { .. }
-        | Command::CheckRunDir { .. } => PathBuf::from("configs"),
+        | Command::Resume {
+            config_dir: None, ..
+        }
+        | Command::CheckRunDir { .. } => PathBuf::from(DEFAULT_CONFIG_DIR),
     }
 }
 

@@ -84,6 +84,30 @@ fn map_status_409_without_retry_after_is_bad_status() {
     assert_matches!(err, Error::BadStatus { status: 409, .. });
 }
 
+/// `429` ⇒ `BadStatusRetry`（限流同样携带 `Retry-After` 秒数）。
+#[test]
+fn map_status_429_is_retryable_with_retry_after() {
+    let err = map_status(429, Some(2), b"rate limit");
+    assert_matches!(
+        err,
+        Error::BadStatusRetry {
+            status: 429,
+            retry_after_s: Some(2),
+            ..
+        }
+    );
+
+    let err = map_status(429, None, b"rate limit");
+    assert_matches!(
+        err,
+        Error::BadStatusRetry {
+            status: 429,
+            retry_after_s: None,
+            ..
+        }
+    );
+}
+
 /// `502` 也落在 `BadStatus`：本函数**不**把 502 变成别的变体（`jsonsafe` 依
 /// `status == 502` 包成 `Reply::failed`，§11.7.10）。
 #[test]

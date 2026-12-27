@@ -254,7 +254,7 @@ fn relative_coord(raw: &str) -> Option<Coord> {
         // 无方向的「五年/一个年」是时长量或碎片（「年青」切出「一个年」
         // 生产实证 131x 假标记）, 不是锚定坐标——放行会把垃圾坐标灌进
         // 整条时间轴继承链。零方向 = 零坐标, 与「认不出不造数」同款纪律。
-        if direction == ' ' {
+        if direction == '\0' {
             start = number_end;
             continue;
         }

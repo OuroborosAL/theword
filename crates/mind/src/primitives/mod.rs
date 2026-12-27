@@ -13,7 +13,6 @@
 //! 最终形态在 crate-root-and-gates 片核对（`02-crate与目标文件.md:56`、`:449`：
 //! crate 根无 §5.4 登记行，但文件必须实建，且是本 crate 唯一的导出面）。
 
-
 /// 闸维度与漂移类型的闭集（[`textsets::Dim`] / [`textsets::Kind`]；零词表）。
 pub mod textsets;
 

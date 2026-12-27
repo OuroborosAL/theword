@@ -231,7 +231,7 @@ impl Cache {
 
     /// 取出 `open` 期记录的坏行号（供无 `Sink` 上下文记录日志）。
     pub fn drain_corrupt(&mut self) -> Vec<u32> {
-        self.corrupt.drain(..).collect()
+        std::mem::take(&mut self.corrupt)
     }
 
     /// 按键查询有效命中（排除失败行）。

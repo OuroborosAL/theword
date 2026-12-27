@@ -171,6 +171,20 @@ impl Config {
     ///
     /// 白名单空表是**构造期**失败（`Why::EmptyAllowHosts`），不是发请求时才失败。
     pub fn validate(&self) -> Result<(), Why> {
+        self.validate_static()?;
+        // 主机闸：解析全部地址 + 逐个「白名单先判、分类后判」。
+        // IP 字面量走零分配的单地址闸；域名主机才走解析路径。
+        match self.host.parse::<std::net::IpAddr>() {
+            Ok(ip) => crate::transport::check_ip(self, ip)?,
+            Err(_) => {
+                crate::transport::check_host(self)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 纯配置校验（零 DNS、零 IO）：协议 / 主机字面 / 白名单非空 / 超时 / 端口。
+    pub(crate) fn validate_static(&self) -> Result<(), Why> {
         // 协议白名单：只 http / https。
         if !matches!(self.scheme.as_str(), "http" | "https") {
             return Err(Why::BadScheme {
@@ -206,18 +220,6 @@ impl Config {
                 raw: self.port.to_string(),
             });
         }
-        // 主机闸：解析全部地址 + 逐个「白名单先判、分类后判」。域名主机在这里就解析并逐个
-        // 校验 ⇒ `host = "localhost"` 而白名单不含环回段时，构造期即拒收（不出现
-        // 「白名单闸对域名主机失效」的漏口）。
-        //
-        // IP 字面量走零分配的单地址闸（热路径的配置成功面，`--test error_no_alloc` 的零分配
-        // 窗口覆盖本函数）；域名主机才走解析路径。
-        match self.host.parse::<std::net::IpAddr>() {
-            Ok(ip) => crate::transport::check_ip(self, ip)?,
-            Err(_) => {
-                crate::transport::check_host(self)?;
-            }
-        }
         Ok(())
     }
 
@@ -233,17 +235,57 @@ impl Config {
         let raw = std::env::var(name).map_err(|_err| Why::MissingEnv {
             name: name.to_string(),
         })?;
-        let assembled = format!("Bearer {raw}");
-        let value =
-            reqwest::header::HeaderValue::from_str(&assembled).map_err(|_err| Why::MissingEnv {
-                name: name.to_string(),
-            })?;
-        Ok(Some(value))
+        parse_credential(name, &raw).map(Some)
     }
 
     /// 端口（缺省 [`DEFAULT_PORT`]）。
     pub fn port(&self) -> u16 {
         self.port
+    }
+}
+
+fn parse_credential(name: &str, raw: &str) -> Result<reqwest::header::HeaderValue, Why> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(Why::MissingEnv {
+            name: name.to_string(),
+        });
+    }
+    let assembled = format!("Bearer {trimmed}");
+    reqwest::header::HeaderValue::from_str(&assembled).map_err(|_err| Why::MissingEnv {
+        name: name.to_string(),
+    })
+}
+
+#[cfg(test)]
+mod credential_tests {
+    use super::parse_credential;
+    use crate::error::Why;
+
+    #[test]
+    fn empty_or_whitespace_credential_is_rejected() {
+        assert_eq!(
+            parse_credential("TEST_KEY", ""),
+            Err(Why::MissingEnv {
+                name: "TEST_KEY".to_string()
+            })
+        );
+        assert_eq!(
+            parse_credential("TEST_KEY", "   \n\t "),
+            Err(Why::MissingEnv {
+                name: "TEST_KEY".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn valid_credential_is_trimmed_into_bearer_header() {
+        let header = parse_credential("TEST_KEY", "  tok-123  ");
+        assert!(header.is_ok());
+        assert_eq!(
+            header.ok().and_then(|v| v.to_str().ok().map(str::to_owned)),
+            Some("Bearer tok-123".to_string())
+        );
     }
 }
 
@@ -340,15 +382,12 @@ impl Client {
     /// 构造：建一次 HTTP 客户端（rustls / 禁系统代理 / 禁重定向 / **地址钉定**）并装配
     /// 传输对象。
     ///
-    /// 顺序：`cfg.validate()`（五条纯配置拒收）→ `build_http_client(&cfg)`（**凭据在此
-    /// 拼装**：读一次 `api_key_env` 指向的环境变量，命中即 `default_headers` 追加
-    /// `Authorization: Bearer <值>`，读不到 ⇒ `Why::MissingEnv { name }`；随后解析全部
-    /// 地址 → 逐个 `validate_target` → 把已校验的 `SocketAddr` 用 `resolve_to_addrs`
-    /// 钉进客户端）→ `Transport::new`（协议闸 + 主机闸复跑）。
+    /// 顺序：`cfg.validate_static()`（纯配置拒收，零 DNS）→ `build_http_client(&cfg)`
+    /// （单次 DNS 解析、校验并钉定地址）→ `Transport::new_verified`（跳过重复 DNS）。
     pub fn new(cfg: Config) -> Result<Client, Error> {
-        cfg.validate().map_err(|why| Error::Config { why })?;
+        cfg.validate_static().map_err(|why| Error::Config { why })?;
         let http = crate::transport::build_http_client(&cfg)?;
-        let transport = Transport::new(&http, cfg.clone())?;
+        let transport = Transport::new_verified(&http, cfg.clone())?;
         Ok(Client {
             transport,
             cfg,
@@ -454,33 +493,6 @@ impl Client {
     /// Effective model name after applying the configured override.
     pub fn effective_model<'a>(&'a self, requested: &'a str) -> &'a str {
         self.model_override.as_deref().unwrap_or(requested)
-    }
-
-    /// Check the rendered deconstruction request against its input budgets.
-    pub async fn decon_request_fits(&self, req: &Request) -> Result<bool, Loud> {
-        let mut selected = req.clone();
-        if let Some(model) = &self.model_override {
-            selected.model.clone_from(model);
-        }
-        let _schema: Option<serde_json::Value> = selected
-            .schema_json
-            .as_deref()
-            .map(serde_json::from_str)
-            .transpose()
-            .map_err(|err| Loud {
-                kind: Kind::JsonCallError,
-                note: format!("invalid JSON schema: {err}"),
-            })?;
-        let call = crate::jsonsafe::Call::of_request(&selected);
-        let (system, prompt, input) =
-            crate::jsonsafe::decon_budget(&self.transport, &call).await?;
-        if system > 4096 {
-            return Err(Loud {
-                kind: Kind::JsonCallError,
-                note: format!("deconstruction system budget exceeded: {system}"),
-            });
-        }
-        Ok(input && prompt <= 8192)
     }
 
     fn apply_model_override<'a>(&self, req: &'a Request) -> std::borrow::Cow<'a, Request> {

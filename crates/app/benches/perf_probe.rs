@@ -216,6 +216,7 @@ fn measure_rounds() -> Result<(f64, f64, u64, u64), Error> {
     let _ = std::fs::remove_dir_all(&run_dir);
 
     let mean_ms = timings.iter().sum::<f64>() / count_as_f64(timings.len());
+    timings.sort_by(f64::total_cmp);
     let p95_ms = percentile(&timings, 950);
     // 每回合常驻增长：工作集字节差 ÷ 回合数，换算成 KiB（整数向上取整，不做浮点截断）。
     let growth_kib = match (resident_before, resident_after) {
@@ -324,6 +325,27 @@ fn snapshot() -> Snapshot {
     }
     flags.insert("economy.pitch_vote_enabled".to_string(), false);
     values.insert("economy.ledger_sources.0".to_string(), Arc::from("cash"));
+
+    // agents 段（与生产配置同值；World::new 装配期必读）。
+    for need in [
+        "libido_supply",
+        "narcissistic_supply",
+        "safety",
+        "superego_pressure",
+    ] {
+        numbers.insert(format!("agents.needs_baseline.{need}"), 0.5);
+        numbers.insert(format!("agents.decay_per_hour.{need}"), 0.01);
+        numbers.insert(format!("agents.threshold.{need}"), 0.2);
+    }
+    for (key, value) in [
+        ("agents.goal_cap", 3.0),
+        ("agents.anxiety_max", 1.0),
+        ("agents.aggression_max", 1.0),
+        ("agents.upkeep_safety_drop", 0.1),
+        ("agents.upkeep_aggression_bump", 0.1),
+    ] {
+        numbers.insert(key.to_string(), value);
+    }
 
     Snapshot {
         values,

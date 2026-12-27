@@ -114,10 +114,10 @@ fn apply_dict_rejects_broken_key_faces() {
         c.apply_dict(&serde_json::json!({ "hour": 1.0 })),
         Err(Error::BadInitial { field: "turn" })
     );
-    // 多键：field 取未知的键名。
+    // 多键：field 返回静态哨兵 "<unknown>"（避免不可信键名泄漏内存）。
     assert_matches!(
         c.apply_dict(&serde_json::json!({ "hour": 1.0, "turn": 0, "extra": 1 })),
-        Err(Error::BadInitial { field }) if field == "extra"
+        Err(Error::BadInitial { field }) if field == "<unknown>"
     );
     // 非对象：field 取 "hour"。
     assert_matches!(

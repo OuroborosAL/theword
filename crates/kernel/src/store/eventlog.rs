@@ -23,7 +23,7 @@
 
 #![forbid(unsafe_code)]
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write as _};
@@ -83,6 +83,8 @@ pub struct Log {
     readonly: bool,
     /// 降级账本出口（恢复读的坏行记账走这里）。
     sink: Mutex<Box<dyn Sink>>,
+    /// 缓存的追加文件句柄（首次写入时打开并复用，避免每次追加重开文件）。
+    file: Mutex<Option<File>>,
 }
 
 impl fmt::Debug for Log {
@@ -128,6 +130,7 @@ impl Log {
             events,
             readonly: false,
             sink: Mutex::new(sink),
+            file: Mutex::new(None),
         })
     }
 
@@ -169,6 +172,9 @@ impl Log {
                     Ok(Some((line, offset, no))) => {
                         if no == 1 && is_header_line(&line) {
                             // 首行是头行（不是数据行），跳过。
+                            continue;
+                        }
+                        if line.is_empty() {
                             continue;
                         }
                         return Some(match parse_event_row(&line) {
@@ -241,6 +247,9 @@ impl Log {
             if no == 1 && is_header_line(line) {
                 continue;
             }
+            if line.is_empty() {
+                continue;
+            }
             scanned += 1;
             match parse_event_row(line) {
                 Ok(event) => {
@@ -288,6 +297,15 @@ impl Log {
         self.next_eid
     }
 
+    /// 按 `eid` 集合批量读取事件（按 `eid` 升序返回，零盘 IO）。
+    #[must_use]
+    pub fn events_by_eids(&self, wanted: &BTreeSet<i64>) -> Vec<Event> {
+        wanted
+            .iter()
+            .filter_map(|eid| self.events.get(eid).cloned())
+            .collect()
+    }
+
     /// 追加的内部实现（durable 面只差一次 `sync_data`）。
     fn append_inner(&mut self, ev: &Event, durable: bool) -> Result<i64, Error> {
         // 闸一：回放闸（可恢复：捕获后继续回放）。
@@ -300,13 +318,23 @@ impl Log {
         row.eid = eid;
         row.validate().map_err(Error::Schema)?;
         let line = canonical_line(&row)?;
-        // 落盘：追加写（缺件则建；本件不写头行）。
+        // 落盘：复用缓存的追加句柄（缺则首次打开并缓存；本件不写头行）。
         let path = self.path();
-        let mut file = OpenOptions::new()
-            .append(true)
-            .create(true)
-            .open(&path)
-            .map_err(|source| io_error(&path, source))?;
+        let mut handle = crate::store::lock(&self.file);
+        if handle.is_none() {
+            let opened = OpenOptions::new()
+                .append(true)
+                .create(true)
+                .open(&path)
+                .map_err(|source| io_error(&path, source))?;
+            *handle = Some(opened);
+        }
+        let Some(file) = handle.as_mut() else {
+            return Err(io_error(
+                &path,
+                std::io::Error::other("event log file handle unavailable"),
+            ));
+        };
         file.write_all(line.as_bytes())
             .map_err(|source| io_error(&path, source))?;
         file.write_all(b"\n")
@@ -315,6 +343,7 @@ impl Log {
         if durable {
             file.sync_data().map_err(|source| io_error(&path, source))?;
         }
+        drop(handle);
         // 内存面：只增不改。
         self.events.insert(eid, row);
         self.next_eid = eid + 1;
@@ -363,6 +392,9 @@ fn rebuild(path: &Path) -> Result<(BTreeMap<i64, Event>, i64), Error> {
     };
     for (line, offset, no) in Lines::new(&bytes) {
         if no == 1 && is_header_line(line) {
+            continue;
+        }
+        if line.is_empty() {
             continue;
         }
         let event = parse_event_row(line).map_err(|why| corrupt(path, no, offset, why))?;

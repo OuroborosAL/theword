@@ -14,7 +14,6 @@
 //! S3（`quote_attr`）、S10（`adapter_worldsim` / `minigen_example`）；各片写手按自己的片
 //! 增量补写本文件的 `pub mod` 声明，只追加、不重写。
 
-
 /// 创作侧配置单源：`Config` 与知识压缩预算常量（S0）。
 pub mod config;
 

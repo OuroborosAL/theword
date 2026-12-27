@@ -200,8 +200,7 @@ async fn schema_references_are_local_only() {
         mock.enqueue(sse(&format!("data: {event}\n\ndata: [DONE]\n\n")));
         let mut req = request();
         req.schema_json = Some(schema.into());
-        let result =
-            llm::jsonsafe::chat_json(&common::transport(&mock), &req, &context(), 0).await;
+        let result = llm::jsonsafe::chat_json(&common::transport(&mock), &req, &context(), 0).await;
         assert_eq!(result.is_ok(), succeeds);
         if !succeeds {
             assert!(mock.recorded().is_empty());
@@ -246,8 +245,7 @@ async fn mixed_errors_and_root_reference_preserve_closed_classification() {
             let mut req = request();
             req.schema_json = Some(schema.into());
             let result =
-                llm::jsonsafe::chat_json(&common::transport(&mock), &req, &context(), 0)
-                    .await;
+                llm::jsonsafe::chat_json(&common::transport(&mock), &req, &context(), 0).await;
             if loud {
                 assert!(result.is_err());
             } else {
@@ -277,10 +275,9 @@ async fn salvaged_empty_object_has_empty_state() {
     mock.enqueue(sse(
         "data: {\"choices\":[{\"delta\":{\"content\":\"{} trailing\"}}]}\n\ndata: [DONE]\n\n",
     ));
-    let reply =
-        llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 0)
-            .await
-            .expect("salvaged empty");
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 0)
+        .await
+        .expect("salvaged empty");
     assert_matches!(reply.state(), State::Empty);
     assert!(reply.salvaged());
 }
@@ -360,10 +357,9 @@ async fn recovered_response_remains_available_and_is_marked() {
 async fn length_finish_reason_is_marked_even_when_json_is_complete() {
     let mock = Mock::start();
     mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}\n\ndata: [DONE]\n\n"));
-    let reply =
-        llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 0)
-            .await
-            .expect("response");
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 0)
+        .await
+        .expect("response");
     assert!(reply.incomplete());
 }
 
@@ -377,10 +373,9 @@ async fn complete_json_with_length_finish_parses_without_cap_or_retry() {
 data: [DONE]
 
 "));
-    let reply =
-        llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 1)
-            .await
-            .expect("response");
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 1)
+        .await
+        .expect("response");
     assert!(reply.incomplete());
     assert_matches!(reply.state(), State::Ok);
     let recorded = mock.recorded();
@@ -399,10 +394,9 @@ async fn length_finish_with_complete_json_never_triggers_retry() {
 data: [DONE]
 
 "));
-    let reply =
-        llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 2)
-            .await
-            .expect("response");
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 2)
+        .await
+        .expect("response");
     assert!(reply.incomplete());
     assert_eq!(mock.recorded().len(), 1);
 }
@@ -429,17 +423,10 @@ data: [DONE]
 }
 
 #[tokio::test]
-async fn decon_counts_full_prompt_without_cap_arithmetic() {
-    // Input-side budget validation stays (system/prompt token bounds); output-side
-    // cap arithmetic is gone - no max_tokens, length finish completes in one shot.
+async fn single_turn_skips_decon_three_rpc_overhead() {
+    // L-06: retired 3-RPC decon_budget overhead is removed; short single-turn
+    // ConstructionIdentityBatch requests go straight to generation in 1 HTTP call.
     let mock = Mock::start();
-    mock.enqueue(Response::json(
-        "{\"model\":\"test-model\",\"prompt_tokens\":2000}",
-    ));
-    mock.enqueue(Response::json(
-        "{\"model\":\"test-model\",\"prompt_tokens\":6000}",
-    ));
-    mock.enqueue(Response::json("{\"model\":\"test-model\",\"tokens\":4}"));
     mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"},\"finish_reason\":\"length\"}]}
 
 data: [DONE]
@@ -455,34 +442,27 @@ data: [DONE]
     assert!(reply.incomplete());
     assert_matches!(reply.state(), State::Ok);
     let recorded = mock.recorded();
-    assert_eq!(recorded.len(), 4);
-    let body = String::from_utf8_lossy(&recorded[3].body);
+    assert_eq!(recorded.len(), 1);
+    let body = String::from_utf8_lossy(&recorded[0].body);
     assert!(!body.contains("max_tokens"));
-    let counted: serde_json::Value =
-        serde_json::from_slice(&recorded[1].body).expect("count request json");
-    assert!(counted.get("response_format").is_some());
 }
 
 #[tokio::test]
-async fn decon_rejects_over_budget_before_generation() {
+async fn single_turn_rejects_oversized_input_before_generation() {
+    // Unified input-packing guard: user message > 3500 chars triggers a single
+    // /v1/tokenize/text-count call and rejects > 8192 real tokens before generation.
     let mock = Mock::start();
-    mock.enqueue(Response::json(
-        "{\"model\":\"test-model\",\"prompt_tokens\":2000}",
-    ));
-    mock.enqueue(Response::json(
-        "{\"model\":\"test-model\",\"prompt_tokens\":8193}",
-    ));
-    mock.enqueue(Response::json("{\"model\":\"test-model\",\"tokens\":4}"));
+    mock.enqueue(Response::json("{\"model\":\"test-model\",\"tokens\":8193}"));
     let mut req = request();
     req.kind = Model::ConstructionIdentityBatch;
+    req.user = "x".repeat(3_600);
     let mut ctx = context();
     ctx.kind = req.kind;
-    assert!(
-        llm::jsonsafe::chat_json(&common::transport(&mock), &req, &ctx, 1)
-            .await
-            .is_err()
-    );
-    assert_eq!(mock.recorded().len(), 3);
+    let err = llm::jsonsafe::chat_json(&common::transport(&mock), &req, &ctx, 1)
+        .await
+        .expect_err("oversized input must fail closed");
+    assert!(err.note.contains("input-packing contract violated"));
+    assert_eq!(mock.recorded().len(), 1);
 }
 
 /// 空结果路径：`state == State::Empty`，载荷是 `{}`（与 `None` 不二义）。
@@ -697,14 +677,10 @@ async fn queue_timeout_is_a_hard_failure() {
     let transport = transport_for(port);
     let mut req = request();
     req.timeout = Some(Duration::from_millis(200));
-    let err = llm::jsonsafe::chat_json(
-        &transport,
-        &req,
-        &context(),
-        llm::jsonsafe::DEFAULT_RETRIES,
-    )
-    .await
-    .expect_err("排队超时是硬失败");
+    let err =
+        llm::jsonsafe::chat_json(&transport, &req, &context(), llm::jsonsafe::DEFAULT_RETRIES)
+            .await
+            .expect_err("排队超时是硬失败");
     assert_eq!(err.kind, Kind::LlmTimeout);
 }
 
@@ -739,10 +715,9 @@ async fn uncapped_requests_never_carry_max_tokens() {
     // no max_tokens key in the wire body, whatever the outcome.
     let mock = Mock::start();
     mock.enqueue(sse(SSE_OK));
-    let reply =
-        llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 1)
-            .await
-            .expect("response");
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 1)
+        .await
+        .expect("response");
     assert_matches!(reply.state(), State::Ok);
     let recorded = mock.recorded();
     assert_eq!(recorded.len(), 1);
@@ -801,6 +776,34 @@ async fn state_wire_literals_are_snake_case() {
         receipt_json(&reply).get("state"),
         Some(&serde_json::json!("failed"))
     );
+}
+
+/// `<think>...</think>` 内含 `{` 噪声时先剥除思考段，不误触发 salvage。
+#[tokio::test]
+async fn think_block_with_braces_is_stripped_before_json_parse() {
+    let mock = Mock::start();
+    mock.enqueue(sse(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<think>{\\\"noise\\\":1}</think>{\\\"choice\\\":2}\"}}]}\n\ndata: [DONE]\n\n",
+    ));
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 0)
+        .await
+        .expect("ok after stripping think");
+    assert_matches!(reply.state(), State::Ok);
+    assert!(!reply.salvaged());
+    assert_eq!(reply.obj().map(|obj| obj.get()), Some("{\"choice\":2}"));
+}
+
+/// HTTP 429 触发退避重试并在第二次成功。
+#[tokio::test]
+async fn status_429_retries_and_recovers() {
+    let mock = Mock::start();
+    mock.enqueue(error(429));
+    mock.enqueue(sse(SSE_OK));
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &request(), &context(), 1)
+        .await
+        .expect("recovered after 429");
+    assert_matches!(reply.state(), State::Ok);
+    assert_eq!(mock.recorded().len(), 2);
 }
 
 /// 指向给定端口的传输对象（白名单列环回 ⇒ 环回放行，§6.8）。

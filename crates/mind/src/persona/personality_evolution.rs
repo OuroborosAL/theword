@@ -15,9 +15,7 @@ use core::fmt::Write as _;
 
 use kernel::schema::consts::{Domain, Model};
 use kernel::schema::port::{Ask, Ctx, Kind, Request, Sink};
-use kernel::schema::tuning::{
-    NARRATIVE_AGENT_PERSONALITY_EVOLUTION_TEMPERATURE,
-};
+use kernel::schema::tuning::NARRATIVE_AGENT_PERSONALITY_EVOLUTION_TEMPERATURE;
 use serde::Deserialize;
 
 use crate::persona::error::Error;

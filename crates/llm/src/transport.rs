@@ -99,6 +99,9 @@ pub const PROBE_BUDGET: Duration = Duration::from_secs(LLM_CLIENT_PROBE_BUDGET_S
 /// 流式分片空闲上限（§6.6）：**不**配成 `ClientBuilder::timeout`，只作分片级预算。
 pub const IDLE_TIMEOUT: Duration = Duration::from_secs(LLM_CLIENT_IDLE_TIMEOUT_S);
 
+/// 应答体字节上限（32 MiB）：流式与非流式均按增量字节计，防止失控应答耗尽内存。
+pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
+
 /// 端点路径的编译期单源（§11.7.3）。
 ///
 /// `path()` 返回 `&'static str` 常量——调用方不得自传路径（`Url::join` 对绝对 URL 会
@@ -317,6 +320,42 @@ struct ThrottlePermit {
     _inflight: Option<OwnedSemaphorePermit>,
 }
 
+/// Drop guard that rolls back a throttle reservation if `acquire()` is cancelled
+/// while sleeping outside the mutex.
+struct ReservationGuard<'a> {
+    state: &'a std::sync::Arc<TokioMutex<ThrottleState>>,
+    prev_next_request_at: Option<(tokio::time::Instant, tokio::time::Instant)>,
+    reserved_tokens: Option<(f64, f64)>,
+    armed: bool,
+}
+
+impl Drop for ReservationGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let Ok(mut state) = self.state.try_lock() else {
+            return;
+        };
+        if let Some((prev, assigned)) = self.prev_next_request_at
+            && state.next_request_at == assigned
+        {
+            state.next_request_at = prev;
+        }
+        if let Some((cost, capacity)) = self.reserved_tokens {
+            state.tokens = (state.tokens + cost).min(capacity);
+        }
+    }
+}
+
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "token bucket rate math accepts IEEE-754 f64 rounding for counts > 2^53"
+)]
+const fn u64_to_f64(value: u64) -> f64 {
+    value as f64
+}
+
 impl Throttle {
     fn new(config: crate::client::ThrottleConfig) -> Self {
         let now = tokio::time::Instant::now();
@@ -359,33 +398,42 @@ impl Throttle {
                 _inflight: inflight,
             });
         }
-        let mut state = self.state.lock().await;
-        let now = tokio::time::Instant::now();
-        let mut wait = Duration::ZERO;
-        if let Some(interval) = self.request_interval {
-            if state.next_request_at > now {
-                wait = wait.max(state.next_request_at.duration_since(now));
+        let mut guard = ReservationGuard {
+            state: &self.state,
+            prev_next_request_at: None,
+            reserved_tokens: None,
+            armed: true,
+        };
+        let wait = {
+            let mut state = self.state.lock().await;
+            let now = tokio::time::Instant::now();
+            let mut wait = Duration::ZERO;
+            if let Some(interval) = self.request_interval {
+                let prev = state.next_request_at;
+                if prev > now {
+                    wait = wait.max(prev.duration_since(now));
+                }
+                let assigned = prev.max(now) + interval;
+                state.next_request_at = assigned;
+                guard.prev_next_request_at = Some((prev, assigned));
             }
-            let base = state.next_request_at.max(now);
-            state.next_request_at = base + interval;
-        }
-        if let Some(rate) = self.token_rate {
-            let cost = estimated_tokens as f64;
-            refill_tokens(&mut state, now, rate, rate.max(cost));
-            if state.tokens < cost {
-                wait = wait.max(Duration::from_secs_f64((cost - state.tokens) / rate));
+            if let Some(rate) = self.token_rate {
+                let cost = u64_to_f64(estimated_tokens);
+                let capacity = rate.max(cost);
+                refill_tokens(&mut state, now, rate, capacity);
+                if state.tokens < cost {
+                    wait = wait.max(Duration::from_secs_f64((cost - state.tokens) / rate));
+                }
+                state.tokens -= cost;
+                guard.reserved_tokens = Some((cost, capacity));
             }
-        }
+            wait
+        };
+        // Release the mutex before sleeping so concurrent callers do not serialize behind us.
         if !wait.is_zero() {
             tokio::time::sleep(wait).await;
         }
-        if let Some(rate) = self.token_rate {
-            let after_wait = tokio::time::Instant::now();
-            let cost = estimated_tokens as f64;
-            refill_tokens(&mut state, after_wait, rate, rate.max(cost));
-            state.tokens = (state.tokens - cost).max(0.0);
-        }
-        drop(state);
+        guard.armed = false;
         Ok(ThrottlePermit {
             _inflight: inflight,
         })
@@ -573,11 +621,7 @@ impl ChatBody {
     ///
     /// 采样面：`top_p` / `top_k` 留 `None` ⇒ **整个键不出现** ⇒ 服务端按缺省采样
     /// （`arch-flint.md` **D11**）。
-    pub(crate) fn streaming(
-        model: String,
-        messages: Vec<Message>,
-        temperature: f64,
-    ) -> ChatBody {
+    pub(crate) fn streaming(model: String, messages: Vec<Message>, temperature: f64) -> ChatBody {
         ChatBody {
             model,
             messages,
@@ -598,11 +642,7 @@ impl ChatBody {
         dead_code,
         reason = "规格 §6.5 要求两个构造器；非流式出口尚未落地，调用点随后续片引入"
     )]
-    pub(crate) fn plain(
-        model: String,
-        messages: Vec<Message>,
-        temperature: f64,
-    ) -> ChatBody {
+    pub(crate) fn plain(model: String, messages: Vec<Message>, temperature: f64) -> ChatBody {
         ChatBody {
             model,
             messages,
@@ -757,13 +797,11 @@ pub fn check_hostname(host: &str) -> Result<(), Reject> {
     if METADATA_HOSTS.iter().any(|blocked| lowered == *blocked) {
         return Err(Reject::MetadataHost);
     }
-    // ② 标签后缀命中：`*.internal` / `*.intranet`（容器 / 内网网关别名；云元数据面
-    //    的 `metadata.google.internal` 也落这一档）。用 `array_windows::<2>()` 取相邻
-    //    定长窗口判**末标签**，不手写下标（`rewrite/RUST-FEATURES.md:27` F2）。
-    let labels: Vec<&str> = lowered.split('.').collect();
-    if labels
-        .array_windows::<2>()
-        .any(|pair| pair[1] == "internal" || pair[1] == "intranet")
+    // ② 尾标签命中：`*.internal` / `*.intranet`（容器 / 内网网关别名；云元数据面
+    //    的 `metadata.google.internal` 也落这一档）。只检查末标签，避免误杀
+    //    `foo.internal.example.com` 这类子域名。
+    if let Some(last_label) = lowered.split('.').next_back()
+        && matches!(last_label, "internal" | "intranet")
     {
         return Err(Reject::MetadataHost);
     }
@@ -908,6 +946,26 @@ impl Transport {
                 check_host(&cfg).map_err(|why| Error::Config { why })?;
             }
         }
+        Ok(Transport {
+            client: client.clone(),
+            base,
+            cfg,
+            usage_events: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            response_diagnostics: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            throttle: Throttle::disabled(),
+            reasoning_effort: Some("none".to_owned()),
+        })
+    }
+
+    /// 供 [`crate::client::Client::new`] 复用已经完成 DNS 解析与地址钉定的客户端，
+    /// 避免在构造期重复做阻塞 DNS 查询。
+    pub(crate) fn new_verified(client: &reqwest::Client, cfg: Config) -> Result<Transport, Error> {
+        let base = base_url(&cfg)?;
+        check_scheme(&base).map_err(|_reject| Error::Config {
+            why: Why::BadScheme {
+                scheme: cfg.scheme.clone(),
+            },
+        })?;
         Ok(Transport {
             client: client.clone(),
             base,
@@ -1066,21 +1124,16 @@ impl Transport {
         let retry_after_s = retry_after_s(&response);
         let remaining = timeout.saturating_sub(started.elapsed());
         if !(200..300).contains(&status) {
-            // 错误体也要包 I/O 预算（§6.6 不变量 1：每一次 I/O 等待都被包住）。
-            let payload = tokio::time::timeout(remaining, response.bytes())
-                .await
-                .map_err(|_elapsed| Error::QueueBudget {
-                    waited_ms: millis(timeout),
-                })?
-                .map_err(Error::Transport)?;
+            // 错误体也要包 I/O 预算与字节上限（§6.6 不变量 1）。
+            let payload = read_limited_bytes(response, remaining, MAX_BODY_BYTES).await?;
             return Err(map_status(status, retry_after_s, &payload));
         }
         if body.stream {
             let chunks = response
                 .bytes_stream()
                 .map(|item| item.map(|bytes| bytes.to_vec()).map_err(Error::Transport));
-            let payloads = read_sse(chunks, remaining, IDLE_TIMEOUT).await?;
-            let reply = aggregate(payloads);
+            let parsed = read_sse_parsed(chunks, remaining, IDLE_TIMEOUT, MAX_BODY_BYTES).await?;
+            let reply = aggregate_parsed(parsed);
             tracing::debug!(
                 saw_done = reply.saw_done,
                 chars = reply.text.chars().count(),
@@ -1089,21 +1142,17 @@ impl Transport {
             );
             Ok(reply)
         } else {
-            let payload = tokio::time::timeout(remaining, response.bytes())
-                .await
-                .map_err(|_elapsed| Error::QueueBudget {
-                    waited_ms: millis(timeout),
-                })?
-                .map_err(Error::Transport)?;
+            let payload = read_limited_bytes(response, remaining, MAX_BODY_BYTES).await?;
             let usage = usage_of_body(&payload);
-            // 有损解码**只用于 LLM 响应字节**；源是 `bytes::Bytes` ⇒ `from_utf8_lossy(&x)`
-            // 借用得 `Cow`（合法 UTF-8 时零拷贝），需要拥有时再 `into_owned`
-            // （`refactor-spec-v2/03-推理后端与客户端.md:326`；**禁**
-            // `from_utf8_lossy_owned(x.to_vec())` 那种「先拷一份再 owned」的形态）。
             let raw = String::from_utf8_lossy(&payload).into_owned();
             let reasoning_chars = reasoning_chars_of_message(&raw);
             let incomplete = finish_reason_is_length(raw.as_bytes());
-            let text = content_of(&raw).unwrap_or(raw);
+            let Some(text) = content_of(&raw) else {
+                return Err(Error::BadStatus {
+                    status,
+                    body_head: body_head(&payload),
+                });
+            };
             let reply = RawReply {
                 text,
                 usage,
@@ -1168,17 +1217,43 @@ impl Transport {
     ) -> Result<(u16, Vec<u8>), Error> {
         let status = response.status().as_u16();
         let retry_after_s = retry_after_s(&response);
-        let body = tokio::time::timeout(budget, response.bytes())
-            .await
-            .map_err(|_elapsed| Error::QueueBudget {
-                waited_ms: millis(budget),
-            })?
-            .map_err(Error::Transport)?;
+        let body = read_limited_bytes(response, budget, MAX_BODY_BYTES).await?;
         if !(200..300).contains(&status) {
             return Err(map_status(status, retry_after_s, &body));
         }
-        Ok((status, body.to_vec()))
+        Ok((status, body))
     }
+}
+
+/// 增量读取 HTTP 应答体，强制 `budget` 与 `limit` 字节上限。
+async fn read_limited_bytes(
+    response: reqwest::Response,
+    budget: Duration,
+    limit: usize,
+) -> Result<Vec<u8>, Error> {
+    let limit_u64 = u64::try_from(limit).unwrap_or(u64::MAX);
+    if let Some(len) = response.content_length()
+        && len > limit_u64
+    {
+        return Err(Error::BodyTooLarge { limit: limit_u64 });
+    }
+    let deadline = tokio::time::Instant::now() + budget;
+    let mut stream = response.bytes_stream();
+    let mut out = Vec::new();
+    while let Some(item) = tokio::time::timeout_at(deadline, stream.next())
+        .await
+        .map_err(|_elapsed| Error::QueueBudget {
+            waited_ms: millis(budget),
+        })?
+    {
+        let chunk = item.map_err(Error::Transport)?;
+        let next_len = out.len().saturating_add(chunk.len());
+        if next_len > limit {
+            return Err(Error::BodyTooLarge { limit: limit_u64 });
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
 
 /// 从应答头取 `Retry-After` 的秒数（delta-seconds 形态）。
@@ -1212,19 +1287,89 @@ fn retry_after_s(response: &reqwest::Response) -> Option<u64> {
 /// `chat_completions` 触达流式读取。本函数只吃字节（`Vec<u8>`）与公开错误变体，
 /// 不暴露任何请求体件；与 notes 第 6 条同族（内部面写 `pub`、不进 crate 根的
 /// 12 名再导出清单）。
-pub async fn read_sse<S>(stream: S, queue: Duration, idle: Duration) -> Result<Vec<Vec<u8>>, Error>
+/// 单次解析后的 SSE 数据载荷（避免在 `read_sse` 与 `aggregate` 间重复 JSON 解析）。
+struct ParsedChunk {
+    delta: Option<String>,
+    reasoning_chars: u32,
+    usage: Option<Usage>,
+    finish_reason_length: bool,
+}
+
+fn parse_sse_chunk(payload: &[u8]) -> Result<Option<ParsedChunk>, Error> {
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(payload) else {
+        return Ok(None);
+    };
+    if let Some(error_val) = value.get("error") {
+        if let Some(error) = error_val.as_object() {
+            let field = |key: &str| {
+                error
+                    .get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            return Err(Error::StreamError {
+                code: field("code"),
+                kind: field("type"),
+                message: field("message"),
+            });
+        }
+        if let Some(message) = error_val.as_str() {
+            return Err(Error::StreamError {
+                code: "stream_error".to_owned(),
+                kind: "stream_error".to_owned(),
+                message: message.to_owned(),
+            });
+        }
+    }
+    let choice0 = value.get("choices").and_then(|choices| choices.get(0));
+    let finish_reason_length = choice0
+        .and_then(|choice| choice.get("finish_reason"))
+        .and_then(serde_json::Value::as_str)
+        == Some("length");
+    let delta_obj = choice0.and_then(|choice| choice.get("delta"));
+    let delta = delta_obj
+        .and_then(|d| d.get("content"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::to_owned);
+    let reasoning_chars = delta_obj.and_then(reasoning_in).map_or(0, char_count);
+    let usage = value.get("usage").map(|u| Usage {
+        prompt_tokens: count_of(u.get("prompt_tokens")),
+        completion_tokens: count_of(u.get("completion_tokens")),
+        total_tokens: count_of(u.get("total_tokens")),
+    });
+    Ok(Some(ParsedChunk {
+        delta,
+        reasoning_chars,
+        usage,
+        finish_reason_length,
+    }))
+}
+
+async fn read_sse_inner<S>(
+    stream: S,
+    queue: Duration,
+    idle: Duration,
+    max_bytes: usize,
+) -> Result<(Vec<Vec<u8>>, Vec<ParsedChunk>), Error>
 where
     S: Stream<Item = Result<Vec<u8>, Error>>,
 {
+    let limit_u64 = u64::try_from(max_bytes).unwrap_or(u64::MAX);
     let mut sse = Sse::new();
     let mut stream = std::pin::pin!(stream);
     let mut payloads: Vec<Vec<u8>> = Vec::new();
+    let mut parsed_chunks: Vec<ParsedChunk> = Vec::new();
     let mut content_seen = false;
+    let mut content_acc = String::new();
+    let mut rep_guard = crate::rep::Guard::new(None);
+    // 绝对排队截止时间：空增量/保活评论不得重置首字前的排队预算。
+    let queue_deadline = tokio::time::Instant::now() + queue;
     loop {
         let item = if content_seen {
             tokio::time::timeout(idle, stream.next()).await
         } else {
-            tokio::time::timeout(queue, stream.next()).await
+            tokio::time::timeout_at(queue_deadline, stream.next()).await
         };
         let Ok(item) = item else {
             return Err(if content_seen {
@@ -1241,34 +1386,91 @@ where
             break;
         };
         let chunk = item?;
-        for payload in sse.push(&chunk) {
-            if let Ok(value) = serde_json::from_slice::<serde_json::Value>(&payload)
-                && let Some(error) = value.get("error").and_then(serde_json::Value::as_object)
-            {
-                let field = |key: &str| {
-                    error
-                        .get(key)
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default()
-                        .to_owned()
-                };
-                return Err(Error::StreamError {
-                    code: field("code"),
-                    kind: field("type"),
-                    message: field("message"),
-                });
-            }
-            if !content_seen && delta_of(&payload).is_some_and(|delta| !delta.is_empty()) {
-                content_seen = true;
-            }
-            payloads.push(payload);
+        if sse
+            .got
+            .saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX))
+            > limit_u64
+        {
+            return Err(Error::BodyTooLarge { limit: limit_u64 });
         }
+        let emitted = sse.push(&chunk);
+        handle_sse_payloads(
+            emitted,
+            &mut payloads,
+            &mut parsed_chunks,
+            &mut content_seen,
+            &mut content_acc,
+            &mut rep_guard,
+        )?;
         if sse.saw_done {
             break;
         }
     }
-    sse.finish()?;
-    Ok(payloads)
+    let trailing = sse.finish_trailing()?;
+    handle_sse_payloads(
+        trailing,
+        &mut payloads,
+        &mut parsed_chunks,
+        &mut content_seen,
+        &mut content_acc,
+        &mut rep_guard,
+    )?;
+    sse.ensure_done()?;
+    Ok((payloads, parsed_chunks))
+}
+
+fn handle_sse_payloads(
+    emitted: Vec<Vec<u8>>,
+    payloads: &mut Vec<Vec<u8>>,
+    parsed_chunks: &mut Vec<ParsedChunk>,
+    content_seen: &mut bool,
+    content_acc: &mut String,
+    rep_guard: &mut crate::rep::Guard,
+) -> Result<(), Error> {
+    for payload in emitted {
+        if let Some(parsed) = parse_sse_chunk(&payload)? {
+            if let Some(delta) = parsed.delta.as_deref()
+                && !delta.is_empty()
+            {
+                *content_seen = true;
+                content_acc.push_str(delta);
+                if let Some(window) = rep_guard.check(content_acc) {
+                    return Err(Error::StreamError {
+                        code: "repetition_loop".to_owned(),
+                        kind: "client_abort".to_owned(),
+                        message: format!("repetition loop detected in response tail: {window}"),
+                    });
+                }
+            }
+            parsed_chunks.push(parsed);
+        }
+        payloads.push(payload);
+    }
+    Ok(())
+}
+
+async fn read_sse_parsed<S>(
+    stream: S,
+    queue: Duration,
+    idle: Duration,
+    max_bytes: usize,
+) -> Result<Vec<ParsedChunk>, Error>
+where
+    S: Stream<Item = Result<Vec<u8>, Error>>,
+{
+    Ok(read_sse_inner(stream, queue, idle, max_bytes).await?.1)
+}
+
+/// 读取 SSE 字节流，返回按 `\n` 切出且已剥 `data:` 前缀的数据载荷列表。
+///
+/// 执行四条纪律：跨块切行、`data:` 字节层判定、`[DONE]` 完整性核验（兼容 EOF 无换行）、
+/// 以及绝对 `queue_deadline` + 首字后 `idle` 两段预算，并强制 [`MAX_BODY_BYTES`] 与
+/// 增量复读熔断。
+pub async fn read_sse<S>(stream: S, queue: Duration, idle: Duration) -> Result<Vec<Vec<u8>>, Error>
+where
+    S: Stream<Item = Result<Vec<u8>, Error>>,
+{
+    Ok(read_sse_inner(stream, queue, idle, MAX_BODY_BYTES).await?.0)
 }
 
 /// SSE 行缓冲（§6.10 纪律 ①②③）。
@@ -1332,8 +1534,26 @@ impl Sse {
         payloads
     }
 
+    /// 流末冲刷未以 `\n` 结尾的残留行（兼容 EOF 紧跟 `data: [DONE]` 无换行）。
+    fn finish_trailing(&mut self) -> Result<Vec<Vec<u8>>, Error> {
+        if self.saw_done || self.buf.is_empty() {
+            return Ok(Vec::new());
+        }
+        let line = sse_payload(&self.buf);
+        self.buf.clear();
+        self.scan = 0;
+        match line {
+            Line::Data(payload) => Ok(vec![payload]),
+            Line::Done => {
+                self.saw_done = true;
+                Ok(Vec::new())
+            }
+            Line::Skip => Ok(Vec::new()),
+        }
+    }
+
     /// 收流结束：未见 `[DONE]` ⇒ `Err(Error::Incomplete { got })`（纪律 ③）。
-    fn finish(self) -> Result<(), Error> {
+    fn ensure_done(self) -> Result<(), Error> {
         if self.saw_done {
             Ok(())
         } else {
@@ -1386,8 +1606,8 @@ pub fn map_status(status: u16, retry_after_s: Option<u64>, body: &[u8]) -> Error
     match (status, retry_after_s) {
         (401, _) => Error::Unauthorized(body_head(body)),
         (404, _) => Error::UnknownModel(body_head(body)),
-        // 503：服务端队列非空时的「值得重试的拒绝」（带头时携带秒数，无头时为 `None`）。
-        (503, _) => Error::BadStatusRetry {
+        // 429 / 503：服务端限流或队列忙（带头时携带秒数，无头时为 `None`）。
+        (429 | 503, _) => Error::BadStatusRetry {
             status,
             retry_after_s,
             body_head: body_head(body),
@@ -1554,26 +1774,23 @@ fn decode_json<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Option<T> {
     serde_json::from_slice(body).ok()
 }
 
-/// 聚合流式载荷：文本按增量拼接，`usage` 取最后一条带 `usage` 的载荷，
+/// 聚合单次解析后的流式载荷：文本按增量拼接，`usage` 取最后一条带 `usage` 的载荷，
 /// reasoning **只计数不回退**（三别名全读，见 [`REASONING_ALIASES`]）。
-fn aggregate(payloads: Vec<Vec<u8>>) -> RawReply {
+fn aggregate_parsed(chunks: Vec<ParsedChunk>) -> RawReply {
     let mut text = String::new();
     let mut usage = Usage::default();
     let mut usage_present = false;
     let mut reasoning_chars: u32 = 0;
     let mut incomplete = false;
-    for payload in &payloads {
-        incomplete |= finish_reason_is_length(payload);
-        // let-链（F1，`rewrite/RUST-FEATURES.md:15`）：空增量不进正文。
-        if let Some(delta) = delta_of(payload)
+    for chunk in chunks {
+        incomplete |= chunk.finish_reason_length;
+        if let Some(delta) = chunk.delta
             && !delta.is_empty()
         {
             text.push_str(&delta);
         }
-        if let Some(reasoning) = reasoning_of_delta(payload) {
-            reasoning_chars = reasoning_chars.saturating_add(char_count(&reasoning));
-        }
-        if let Some(seen) = usage_of_payload(payload) {
+        reasoning_chars = reasoning_chars.saturating_add(chunk.reasoning_chars);
+        if let Some(seen) = chunk.usage {
             usage = seen;
             usage_present = true;
         }
@@ -1607,13 +1824,6 @@ fn finish_reason_is_length(payload: &[u8]) -> bool {
 /// 本表次序即读取次序。
 const REASONING_ALIASES: [&str; 3] = ["reasoning_content", "reasoning", "reasoning_text"];
 
-/// 取一条 SSE 载荷里的 reasoning 文本（`choices[0].delta` 下，三别名取首个非空）。
-fn reasoning_of_delta(payload: &[u8]) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_slice(payload).ok()?;
-    let delta = value.get("choices")?.get(0)?.get("delta")?;
-    reasoning_in(delta).map(str::to_string)
-}
-
 /// 取一个容器（`delta` / `message`）下的 reasoning 文本：三别名全读、按
 /// [`REASONING_ALIASES`] 的次序取**首个非空**。
 fn reasoning_in(container: &serde_json::Value) -> Option<&str> {
@@ -1641,18 +1851,6 @@ fn reasoning_chars_of_message(raw: &str) -> u32 {
 /// 字符计数（`u32` 口径，越界落 `u32::MAX`，不用 `as` 截断——F17）。
 fn char_count(text: &str) -> u32 {
     u32::try_from(text.chars().count()).unwrap_or(u32::MAX)
-}
-
-/// 取一条 SSE 载荷里的增量文本（`choices[0].delta.content`）。
-fn delta_of(payload: &[u8]) -> Option<String> {
-    let value: serde_json::Value = serde_json::from_slice(payload).ok()?;
-    let content = value
-        .get("choices")?
-        .get(0)?
-        .get("delta")?
-        .get("content")?
-        .as_str()?;
-    Some(content.to_string())
 }
 
 /// 取非流式应答里的模型文本（`choices[0].message.content`）。
@@ -1842,8 +2040,24 @@ mod throttle_tests {
         Ok(())
     }
 
+    #[tokio::test]
+    async fn cancelled_acquire_rolls_back_next_request_at() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let throttle = Throttle::new(ThrottleConfig::new(0, 2, 0));
+        // First request consumes slot immediately (500ms interval).
+        throttle.acquire(1).await?;
+        let after_first = throttle.state.lock().await.next_request_at;
+        // Second request reserves next slot (+500ms) and is cancelled during sleep.
+        let cancelled =
+            tokio::time::timeout(std::time::Duration::from_millis(20), throttle.acquire(1)).await;
+        assert!(cancelled.is_err());
+        let after_cancel = throttle.state.lock().await.next_request_at;
+        assert_eq!(after_cancel, after_first);
+        Ok(())
+    }
+
     #[test]
-    fn token_estimate_includes_output_reservation_and_input_chars() {
+    fn token_estimate_counts_input_chars_only() {
         let body = super::ChatBody::streaming(
             "model".into(),
             vec![
@@ -1859,9 +2073,6 @@ mod throttle_tests {
             0.0,
         );
         // 生成无帽后估值只含输入（输出不再预留）。
-        assert_eq!(
-            estimated_chat_tokens(&body),
-            (6 + 4 + 4) + (4 + 2 + 4)
-        );
+        assert_eq!(estimated_chat_tokens(&body), (6 + 4 + 4) + (4 + 2 + 4));
     }
 }

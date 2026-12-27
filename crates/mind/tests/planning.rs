@@ -11,6 +11,22 @@
 )]
 
 use std::collections::BTreeMap;
+use std::future::Future;
+use std::pin::pin;
+use std::task::{Context, Poll, Waker};
+
+/// 最小同步执行器：测试里的 `Fake` future 恒立即就绪。
+fn block_on<F: Future>(future: F) -> F::Output {
+    let waker = Waker::noop();
+    let mut cx = Context::from_waker(waker);
+    let mut future = pin!(future);
+    for _ in 0..64 {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut cx) {
+            return output;
+        }
+    }
+    panic!("测试用 future 未就绪：Fake 端口必须立即返回");
+}
 
 use kernel::schema::consts::{Domain, Model};
 use kernel::schema::port::{Ask, Ctx, Kind, Ledger, Loud, Pending, Reply, Request, Sink};
@@ -274,8 +290,8 @@ fn normal_baseline_is_derived_and_reproducible() {
         r#"{"domains":{"气候":["多雨"],"社会":["城中有集市"]},"temperature":0.2,"crowd":0.8}"#;
     let fake = Fake::replying(text);
     let mut book = ledger();
-    let first = derive_normal_baseline(&fake, "临海的城", &mut book);
-    let second = derive_normal_baseline(&fake, "临海的城", &mut book);
+    let first = block_on(derive_normal_baseline(&fake, "临海的城", &mut book));
+    let second = block_on(derive_normal_baseline(&fake, "临海的城", &mut book));
     // 同参两次同结果（零随机、库件不持全局缓存）。
     assert_eq!(first, second);
     // 两档取自回包。
@@ -292,7 +308,11 @@ fn normal_baseline_is_derived_and_reproducible() {
 fn baseline_falls_back_and_degrades_when_inference_is_unavailable() {
     let mut broken_book = ledger();
     let broken = Fake::broken();
-    let fallback = derive_normal_baseline(&broken, "临海的城", &mut broken_book);
+    let fallback = block_on(derive_normal_baseline(
+        &broken,
+        "临海的城",
+        &mut broken_book,
+    ));
     // 走降级记账，不返回 Err（§3 worldmodel 错误面）。
     let count = broken_book
         .counts()
@@ -306,7 +326,7 @@ fn baseline_falls_back_and_degrades_when_inference_is_unavailable() {
 
     let mut bad_book = ledger();
     let bad = Fake::replying("不是 JSON");
-    let _ = derive_normal_baseline(&bad, "临海的城", &mut bad_book);
+    let _ = block_on(derive_normal_baseline(&bad, "临海的城", &mut bad_book));
     let bad_count = bad_book
         .counts()
         .get(&("degrade", Kind::AdapterBadJson))
@@ -316,7 +336,7 @@ fn baseline_falls_back_and_degrades_when_inference_is_unavailable() {
     // 空域表是契约内的合法答案：不记账、不用地理事实顶替（§1.2 口径 3）。
     let mut empty_book = ledger();
     let empty = Fake::replying(r#"{"domains":{},"temperature":0.5,"crowd":0.5}"#);
-    let empty_baseline = derive_normal_baseline(&empty, "临海的城", &mut empty_book);
+    let empty_baseline = block_on(derive_normal_baseline(&empty, "临海的城", &mut empty_book));
     assert!(
         empty_book.counts().is_empty(),
         "空域表是合法答案，不记降级账：{:?}",
@@ -331,7 +351,11 @@ fn baseline_faults_map_to_five_distinct_kinds() {
     // ② 契约外键（六域之外的域名键）⇒ adapter_unknown_key（不是 adapter_bad_json）。
     let mut unknown_book = ledger();
     let unknown = Fake::replying(r#"{"domains":{"星象":["不该出现的域"]}}"#);
-    let _ = derive_normal_baseline(&unknown, "临海的城", &mut unknown_book);
+    let _ = block_on(derive_normal_baseline(
+        &unknown,
+        "临海的城",
+        &mut unknown_book,
+    ));
     assert_eq!(
         unknown_book
             .counts()
@@ -351,7 +375,11 @@ fn baseline_faults_map_to_five_distinct_kinds() {
     // ③ 必填键（`domains`）缺失 ⇒ adapter_missing_key。
     let mut missing_book = ledger();
     let missing = Fake::replying(r#"{"temperature":0.5,"crowd":0.5}"#);
-    let _ = derive_normal_baseline(&missing, "临海的城", &mut missing_book);
+    let _ = block_on(derive_normal_baseline(
+        &missing,
+        "临海的城",
+        &mut missing_book,
+    ));
     assert_eq!(
         missing_book
             .counts()
@@ -363,7 +391,11 @@ fn baseline_faults_map_to_five_distinct_kinds() {
     // ④ 取值越集（两档数值越出 schema 给定的取值域）⇒ adapter_kind_out_of_set。
     let mut out_set_book = ledger();
     let out_set = Fake::replying(r#"{"domains":{"气候":["多雨"]},"temperature":1.5,"crowd":0.5}"#);
-    let _ = derive_normal_baseline(&out_set, "临海的城", &mut out_set_book);
+    let _ = block_on(derive_normal_baseline(
+        &out_set,
+        "临海的城",
+        &mut out_set_book,
+    ));
     assert_eq!(
         out_set_book
             .counts()
@@ -378,7 +410,11 @@ fn baseline_faults_map_to_five_distinct_kinds() {
     let over_cap = Fake::replying(
         r#"{"domains":{"气候":["一","二","三","四","五"]},"temperature":0.5,"crowd":0.5}"#,
     );
-    let over_cap_baseline = derive_normal_baseline(&over_cap, "临海的城", &mut over_cap_book);
+    let over_cap_baseline = block_on(derive_normal_baseline(
+        &over_cap,
+        "临海的城",
+        &mut over_cap_book,
+    ));
     assert_eq!(
         over_cap_book
             .counts()
@@ -395,7 +431,7 @@ fn baseline_tiers_come_from_the_reply_and_default_to_neutral_when_missing() {
     // 两档取自回包。
     let mut book = ledger();
     let fake = Fake::replying(r#"{"domains":{"气候":["多雨"]},"temperature":0.15,"crowd":0.65}"#);
-    let baseline = derive_normal_baseline(&fake, "临海的城", &mut book);
+    let baseline = block_on(derive_normal_baseline(&fake, "临海的城", &mut book));
     assert!((baseline.temperature - 0.15).abs() < f32::EPSILON);
     assert!((baseline.crowd - 0.65).abs() < f32::EPSILON);
     assert!(book.counts().is_empty(), "两档齐备时不记账");
@@ -403,7 +439,11 @@ fn baseline_tiers_come_from_the_reply_and_default_to_neutral_when_missing() {
     // 两档缺失 ⇒ 取中性值并逐次记一笔 adapter_missing_key（不静默取默认）。
     let mut missing_book = ledger();
     let missing = Fake::replying(r#"{"domains":{"气候":["多雨"]}}"#);
-    let missing_baseline = derive_normal_baseline(&missing, "临海的城", &mut missing_book);
+    let missing_baseline = block_on(derive_normal_baseline(
+        &missing,
+        "临海的城",
+        &mut missing_book,
+    ));
     assert_eq!(missing_baseline.temperature, 0.5);
     assert_eq!(missing_baseline.crowd, 0.5);
     assert_eq!(
@@ -413,6 +453,21 @@ fn baseline_tiers_come_from_the_reply_and_default_to_neutral_when_missing() {
             .copied(),
         Some(1)
     );
+    let fenced = Fake::replying(
+        "```json\n{\"domains\":{\"气候\":[\"多雨\"]},\"temperature\":0.3,\"crowd\":0.7}\n```",
+    );
+    let mut fenced_book = ledger();
+    let fenced_baseline = block_on(derive_normal_baseline(
+        &fenced,
+        "临海的城",
+        &mut fenced_book,
+    ));
+    assert!(
+        fenced_book.counts().is_empty(),
+        "围栏 JSON 应剥除后正常解析"
+    );
+    assert!((fenced_baseline.temperature - 0.3).abs() < f32::EPSILON);
+    assert!((fenced_baseline.crowd - 0.7).abs() < f32::EPSILON);
 }
 
 #[test]

@@ -233,12 +233,7 @@ allow_hosts = ["127.0.0.1/32", "::1/128"]
 
 [model]
 name = "qwen3-4b"
-"#;
-
-/// `decon.toml` 夹具：键面闭集恰三项（`decon::core::config`，`06:332`）。
-const DECON: &str = r#"max_workers = 4
-batch_width = 8
-hypo_enabled = false
+reasoning_effort = "low"
 "#;
 
 /// `narrative.toml` 夹具：键面逐字取 `mind::adapter::config::Config`（两字段 + 拒未知键）。
@@ -246,41 +241,39 @@ const NARRATIVE: &str = r#"aux_enabled = false
 aux_api_base = ""
 "#;
 
-/// 配置装载的契约：七份配置一次读定、`RUST_LOG` → `log_level`、`DECON_CORPUS_ROOT` →
-/// `corpus_root`、`DEGRADE_STRICT` → `degrade_strict()`（§11.15.2 / §11.15.10 / 偏离 ③）。
+/// 配置装载的契约：六份配置一次读定、`RUST_LOG` → `log_level`、`DEGRADE_STRICT` →
+/// `degrade_strict()`、`[model].reasoning_effort` 一次解析进 `Config`。
 #[test]
-fn load_once_reads_three_env_keys() {
+fn load_once_reads_env_and_reasoning_effort() {
     let dir = root();
     std::fs::create_dir_all(&dir).expect("建夹具目录");
-    let corpus = dir.join("corpus");
-    std::fs::create_dir_all(&corpus).expect("建语料根目录");
-    let corpus_text = corpus.to_str().expect("临时目录路径是 UTF-8").to_string();
 
     put(&dir, "strata.toml", STRATA);
-    put(&dir, "decon.toml", DECON);
     put(&dir, "narrative.toml", NARRATIVE);
 
-    // 四份 worldsim YAML 在 `config_dir/worldsim/` 子目录里
-    // （`crates/app/src/config.rs:28-34` 的 `WORLDSIM_DIR`；读盘面表见 `specs/app.md:221-231`）。
+    // 四份 worldsim YAML 在 `config_dir/worldsim/` 子目录里。
     let worldsim_dir = dir.join("worldsim");
     put(&worldsim_dir, "worldsim.yaml", &worldsim(6.0));
     put(&worldsim_dir, "budget.yaml", BUDGET);
     put(&worldsim_dir, "schedule.yaml", SCHEDULE);
     put(&worldsim_dir, "sight.yaml", SIGHT);
 
-    // env 前置：`STRATA_API_KEY` 供 `api_key_env` 指向的变量名（`03:285` 的读点在 app）；
-    // `RUST_LOG` / `DEGRADE_STRICT` 先清空，走各自的缺省口径。
+    // env 前置：`STRATA_API_KEY` 供 `api_key_env` 指向的变量名；`RUST_LOG` / `DEGRADE_STRICT` 先清空。
     set("STRATA_API_KEY", "test-key");
-    set("DECON_CORPUS_ROOT", &corpus_text);
     unset("RUST_LOG");
     unset("DEGRADE_STRICT");
 
-    // ① 七份配置装载成功；`RUST_LOG` 未设置 ⇒ INFO（§3 config.rs 的 env 表）。
+    // ① 六份配置装载成功；`RUST_LOG` 未设置 ⇒ INFO。
     let cfg = config::load(&dir).expect("夹具合法，装载必须成功");
     assert_eq!(cfg.log_level, Level::INFO, "RUST_LOG 未设置 ⇒ INFO");
     assert_eq!(
         cfg.model_name, "qwen3-4b",
         "model_name 取自 strata.toml 的 [model].name"
+    );
+    assert_eq!(
+        cfg.reasoning_effort.as_deref(),
+        Some("low"),
+        "reasoning_effort 随同一次 strata.toml 读取进 Config"
     );
 
     // 三份承载段的配置件各贡献一条键 ⇒ 三份都被读进来了。
@@ -356,7 +349,6 @@ fn load_once_reads_three_env_keys() {
 
     // 收尾：清 env、删夹具目录（清理失败不影响已完成的断言）。
     unset("DEGRADE_STRICT");
-    unset("DECON_CORPUS_ROOT");
     unset("STRATA_API_KEY");
     if let Err(err) = std::fs::remove_dir_all(&dir) {
         eprintln!("清理夹具目录失败（不影响断言）：{err}");
@@ -459,11 +451,31 @@ fn inference_spec_is_read_once_with_the_four_variant_failure_face() {
     }
 }
 
-/// env 读点的**文件集合**判据：`std::env::var(` 的命中文件集合恰为
-/// `{app/src/config.rs, llm_client/src/client.rs}`。
-///
-/// 判据形态：**源码级扫描**（本用例把 `crates/*/src` 逐文件读一遍，命中 `std::env::var(`
-/// 的文件收进集合），与集成阶段的 `rg` 判据同口径（模式带左括号 ⇒ 只数调用点）。
+/// 递归收集目录下所有 `.rs` 文件中含 `std::env::var(` 的相对路径。
+fn scan_env_var_calls(crates: &std::path::Path, dir: &std::path::Path, hit: &mut Vec<String>) {
+    for entry in std::fs::read_dir(dir).expect("目录可读") {
+        let path = entry.expect("目录项可读").path();
+        if path.is_dir() {
+            scan_env_var_calls(crates, &path, hit);
+            continue;
+        }
+        if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).expect("源文件可读");
+        if text.contains("std::env::var(") {
+            hit.push(
+                path.strip_prefix(crates)
+                    .expect("命中路径在 crates 之下")
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+        }
+    }
+}
+
+/// env 读点的**文件集合**判据：递归扫描 `crates/*/src/**/*.rs`，命中 `std::env::var(`
+/// 的文件集合恰为 `{app/src/config.rs, llm/src/client.rs}`。
 #[test]
 fn env_read_points_live_only_in_config_and_the_client_credential_face() {
     let crates = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -478,21 +490,7 @@ fn env_read_points_live_only_in_config_and_the_client_credential_face() {
         if !src.is_dir() {
             continue;
         }
-        for file in std::fs::read_dir(&src).expect("src 目录可读") {
-            let path = file.expect("文件项可读").path();
-            if path.extension().and_then(|ext| ext.to_str()) != Some("rs") {
-                continue;
-            }
-            let text = std::fs::read_to_string(&path).expect("源文件可读");
-            if text.contains("std::env::var(") {
-                hit.push(
-                    path.strip_prefix(&crates)
-                        .expect("命中路径在 crates 之下")
-                        .to_string_lossy()
-                        .replace('\\', "/"),
-                );
-            }
-        }
+        scan_env_var_calls(&crates, &src, &mut hit);
     }
     hit.sort();
 

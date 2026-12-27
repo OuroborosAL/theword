@@ -129,7 +129,6 @@ fn config_failure_exits_with_two() {
     let output = Spawn::new(binary())
         .current_dir(&base)
         .args(["chain", "--run-dir", "run", "--config-dir", "empty-configs"])
-        .env_remove("DECON_CORPUS_ROOT")
         .env_remove("DEGRADE_STRICT")
         .env_remove("RUST_LOG")
         .output()

@@ -88,10 +88,7 @@ fn spawn_mock(tokens: usize) -> (u16, Recorded) {
                 )
             } else if path == "/v1/tokenize/text-count" {
                 // 输入闸实测：mock 返回小计数（远低于 8192）让合规输入通过。
-                (
-                    "application/json",
-                    "{\"tokens\":100}".to_string(),
-                )
+                ("application/json", "{\"tokens\":100}".to_string())
             } else {
                 sink.lock()
                     .unwrap()
@@ -245,9 +242,10 @@ async fn turns_reasoning_effort_is_configurable() {
     let client = client_for(port).with_reasoning_effort(Some("low".to_owned()));
     let request = turns(ordered_messages(), 1_000);
     client.chat_turns_audit(&request, &context()).await.unwrap();
-    let requests = recorded.lock().unwrap();
-    assert_eq!(requests[0]["reasoning_effort"], "low");
-    drop(requests);
+    {
+        let requests = recorded.lock().unwrap();
+        assert_eq!(requests[0]["reasoning_effort"], "low");
+    }
 
     let (port_omit, recorded_omit) = spawn_mock(100);
     let client_omit = client_for(port_omit).with_reasoning_effort(None);

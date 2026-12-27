@@ -29,13 +29,16 @@ const SITE: &str = "app::wiring";
 const PLACES_FILE: &str = "places.yaml";
 
 /// 角色卡表装配件（待定口径同 [`PLACES_FILE`]）。
-const CARDS_FILE: &str = "cards.yaml";
+pub(crate) const CARDS_FILE: &str = "cards.yaml";
 
 /// 书载光线观察行表装配件（待定口径同 [`PLACES_FILE`]）。
 const LIGHT_FILE: &str = "light_obs.yaml";
 
 /// 世界背景文件名（随 `run_dir` 走）。
-const AF_WORLD_FILE: &str = "af_world.yaml";
+pub(crate) const AF_WORLD_FILE: &str = "af_world.yaml";
+
+/// 导出素材包文件名（随 `run_dir` 走）。
+const MATERIAL_PACK_FILE: &str = "material_pack.json";
 
 /// 本地 newtype：把 `Client` 实现成判定端口（本地类型 ⇒ 合法）。
 ///
@@ -146,7 +149,12 @@ impl Ask for Asker {
             }
             match Port::chat_json(&self.inner, req, &ctx).await {
                 Ok(reply) => {
-                    let (text, loop_window) = sanitize_reply_text(reply.text());
+                    // 优先取客户端已剥围栏/已抢救的 JSON 载荷；空态/无载荷时退回原文。
+                    let candidate = reply
+                        .obj()
+                        .map(serde_json::value::RawValue::get)
+                        .unwrap_or_else(|| reply.text());
+                    let (text, loop_window) = sanitize_reply_text(candidate);
                     if let Some(window) = loop_window {
                         let note = format!("repetition loop detected in response tail: {window}");
                         eprintln!("app: wiring: rep::Guard tripped: {note}");
@@ -181,7 +189,8 @@ impl Ask for Asker {
                             Ok(guard) => guard,
                             Err(poisoned) => poisoned.into_inner(),
                         };
-                        if let Err(err) = guard.record_failed(req.kind.as_str(), parts, &loud.note) {
+                        if let Err(err) = guard.record_failed(req.kind.as_str(), parts, &loud.note)
+                        {
                             eprintln!("app: wiring: judge cache failed write failed: {err}");
                         }
                     }
@@ -256,12 +265,14 @@ impl Gate {
     }
 }
 
-/// 响应文本清洗：先剥除 `<think>...</think>`（含截断思考段），再运行复读熔断检测。
+/// 响应文本清洗：先剥除 `<think>...</think>`（含截断思考段），再剥除 Markdown 代码围栏，
+/// 最后运行复读熔断检测。
 ///
 /// 返回 `(清洗后文本, 命中的复读尾窗)`；`None` 表示未触发复读熔断。
 #[must_use]
 pub fn sanitize_reply_text(text: &str) -> (String, Option<String>) {
-    let cleaned = llm::rep::strip_think(text);
+    let without_think = llm::rep::strip_think(text);
+    let cleaned = llm::parse::strip_fence(without_think.trim()).to_string();
     // 完整应答按尾窗长度立即检测（流式缺省 1500 字会放过短复读死循环）。
     let mut guard = llm::rep::Guard::new(Some(kernel::schema::tuning::REP_WINDOW));
     let tripped = guard.check(&cleaned);
@@ -274,12 +285,12 @@ pub use crate::pipeline::{
 };
 
 /// 建卡期世界观常态基线推导（`Model::BaselineDerive`；结果由 `pipeline::save_world_baseline` 持久化）。
-pub fn derive_world_baseline(
+pub async fn derive_world_baseline(
     port: &dyn Ask,
     era: &str,
     sink: &mut dyn Sink,
 ) -> mind::sim::worldmodel::Baseline {
-    mind::sim::worldmodel::adapt_baseline(port, era, sink)
+    mind::sim::worldmodel::adapt_baseline(port, era, sink).await
 }
 
 /// 多世界并存的构造面：三字段固定（§11.15.8 签名块，
@@ -322,9 +333,9 @@ pub fn build_world<'a>(args: &Args, llm: &'a dyn Ask) -> Result<World, Error> {
 
 /// 装配一个 owned `World`，并使用调用方持有的共享 [`Registry`](kernel::engine::rng_book::Registry)
 /// 拦截跨世界同 `seed` 复用。
-pub fn build_world_with_registry<'a>(
+pub fn build_world_with_registry(
     args: &Args,
-    llm: &'a dyn Ask,
+    llm: &dyn Ask,
     registry: &mut kernel::engine::rng_book::Registry,
 ) -> Result<World, Error> {
     std::fs::create_dir_all(&args.run_dir)
@@ -386,10 +397,15 @@ fn load_cards(dir: &Path) -> Result<Vec<Card>, Error> {
     Ok(load_cards_with_extras(dir)?.0)
 }
 
+/// `load_cards_with_extras` 返回的三元组别名（消除 `clippy::type_complexity`）。
+type LoadedCards = (
+    Vec<Card>,
+    Vec<(String, OpeningAssets)>,
+    Vec<(String, String)>,
+);
+
 /// 读取角色卡表及可选开局资产与阵营（`cards.yaml` 的 `assets` / `faction`）。
-fn load_cards_with_extras(
-    dir: &Path,
-) -> Result<(Vec<Card>, Vec<(String, OpeningAssets)>, Vec<(String, String)>), Error> {
+fn load_cards_with_extras(dir: &Path) -> Result<LoadedCards, Error> {
     let Some(raw) = read_optional(dir, CARDS_FILE)? else {
         return Ok((Vec::new(), Vec::new(), Vec::new()));
     };
@@ -399,10 +415,18 @@ fn load_cards_with_extras(
     let mut opening = Vec::new();
     let mut factions = Vec::new();
     for actor in actors {
-        if let Some(assets) = actor.assets
-            && (assets.money > 0 || assets.food > 0 || assets.material > 0)
-        {
-            opening.push((actor.name.clone(), assets));
+        if let Some(assets) = actor.assets {
+            if assets.money < 0 || assets.food < 0 || assets.material < 0 {
+                return Err(Error::Config(world::mech::config::Error::BadValue {
+                    key: "cards.assets",
+                    why: world::mech::Config::OutOfRange {
+                        key: "cards.assets",
+                    },
+                }));
+            }
+            if assets.money > 0 || assets.food > 0 || assets.material > 0 {
+                opening.push((actor.name.clone(), assets));
+            }
         }
         if let Some(faction) = actor.faction
             && !faction.trim().is_empty()
@@ -612,10 +636,7 @@ pub fn stop_inference(child: &mut Child) -> Result<(), Error> {
 /// # Errors
 ///
 /// 客户端侧的控制面失败（协议级等待超出 [`UNLOAD_BUDGET`] ⇒ 客户端的 `QueueBudget`）原样上抛。
-pub async fn unload_models(
-    t: &Transport,
-    instance_id: &str,
-) -> Result<(), llm::error::Error> {
+pub async fn unload_models(t: &Transport, instance_id: &str) -> Result<(), llm::error::Error> {
     t.model_unload(instance_id).await.map(|_health| ())
 }
 
@@ -675,6 +696,27 @@ pub fn spawn_vram_probe(t: Transport) -> tokio::task::JoinHandle<()> {
     })
 }
 
+/// 将 `world::mech::agents` 落盘的数值焦虑值（`0.0..=1.0`）映射为 `material_pack::Anxiety` 四档闭集。
+#[must_use]
+pub fn anxiety_from_score(score: f64) -> kernel::schema::material_pack::Anxiety {
+    use kernel::schema::material_pack::Anxiety;
+
+    let ratio = if score.is_finite() {
+        score.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    if ratio < 0.25 {
+        Anxiety::Calm
+    } else if ratio < 0.50 {
+        Anxiety::Uneasy
+    } else if ratio < 0.75 {
+        Anxiety::Anxious
+    } else {
+        Anxiety::Panic
+    }
+}
+
 /// Export `<run_dir>/material_pack.json` from the persisted streams and state store.
 ///
 /// Returns `Ok(None)` when `events.jsonl` has no events yet (so zero-event runs stay honest).
@@ -688,14 +730,46 @@ pub fn export_material_pack(
 ) -> Result<Option<PathBuf>, String> {
     let event_log =
         kernel::store::eventlog::Log::open(run_dir).map_err(|err| format!("open events: {err}"))?;
-    let (events, _ev_report) = event_log.scan_lenient();
+    let (events, ev_report) = event_log.scan_lenient();
+    if ev_report.corrupt > 0 {
+        let note = format!(
+            "events.jsonl corrupt={} first_bad_byte_offset={:?}",
+            ev_report.corrupt, ev_report.first_bad_byte_offset
+        );
+        tracing::warn!(run_dir = %run_dir.display(), %note, "corrupt rows skipped during pack export");
+        ledger.degrade(
+            Kind::StoreCorruptRow,
+            Ctx {
+                kind: kernel::schema::consts::Model::JudgeAgency,
+                domain: Domain::Storygen,
+                run_dir: Some(run_dir),
+            },
+            &note,
+        );
+    }
     if events.is_empty() {
         return Ok(None);
     }
     let atom_log =
-        kernel::store::atomlog::Log::open(run_dir, kernel::schema::port::LEDGER_TAIL_CAP)
+        kernel::store::atomlog::Log::open(run_dir, kernel::schema::tuning::MAX_ATOMS_IN_MEMORY)
             .map_err(|err| format!("open atoms: {err}"))?;
-    let (atoms, _atom_report) = atom_log.scan_lenient();
+    let (atoms, atom_report) = atom_log.scan_lenient();
+    if atom_report.corrupt > 0 {
+        let note = format!(
+            "atoms.jsonl corrupt={} first_bad_byte_offset={:?}",
+            atom_report.corrupt, atom_report.first_bad_byte_offset
+        );
+        tracing::warn!(run_dir = %run_dir.display(), %note, "corrupt rows skipped during pack export");
+        ledger.degrade(
+            Kind::StoreCorruptRow,
+            Ctx {
+                kind: kernel::schema::consts::Model::JudgeAgency,
+                domain: Domain::Storygen,
+                run_dir: Some(run_dir),
+            },
+            &note,
+        );
+    }
     let edges = atom_log.edges().to_vec();
     let state_store = kernel::store::state::Store::open(run_dir, atom_log.stream())
         .map_err(|err| format!("open state: {err}"))?;
@@ -712,7 +786,7 @@ pub fn export_material_pack(
     };
     kernel::store::pack_export::export_pack(inputs, None, ledger)
         .map_err(|err| format!("export pack: {err}"))?;
-    Ok(Some(run_dir.join("material_pack.json")))
+    Ok(Some(run_dir.join(MATERIAL_PACK_FILE)))
 }
 
 /// Build honest 16-key `material_pack::Row` records from `cards.yaml` + persisted `state.store`.
@@ -755,12 +829,30 @@ fn build_agent_rows(
             };
             let anxiety = state
                 .read(&format!("agent/{name}/anxiety"))
-                .and_then(|entry| entry.value.as_str())
-                .and_then(|raw| Anxiety::try_from(raw).ok());
+                .and_then(|entry| {
+                    entry.value.as_f64().map(anxiety_from_score).or_else(|| {
+                        entry
+                            .value
+                            .as_str()
+                            .and_then(|raw| Anxiety::try_from(raw).ok())
+                    })
+                });
             let aggression = read_f64(state, &format!("agent/{name}/aggression"));
             let has_persona = !card.persona.freud_id.is_empty()
                 || !card.persona.freud_core_conflict.is_empty()
+                || !card.persona.freud_defenses.is_empty()
+                || card
+                    .persona
+                    .freud_superego
+                    .as_ref()
+                    .is_some_and(|s| !s.is_empty())
                 || !card.persona.jung_archetype.is_empty()
+                || !card.persona.jung_individuation_stage.is_empty()
+                || card
+                    .persona
+                    .jung_shadow
+                    .as_ref()
+                    .is_some_and(|s| !s.is_empty())
                 || !card.persona.consistency_rules.is_empty();
             let read_strings = |s: &kernel::store::state::Store, key: &str| -> Vec<String> {
                 s.read(key)
@@ -789,7 +881,7 @@ fn build_agent_rows(
                             let good = v
                                 .get("good")
                                 .and_then(serde_json::Value::as_str)
-                                .unwrap_or("钱");
+                                .filter(|s| !s.trim().is_empty())?;
                             Some(kernel::schema::material_pack::Debt {
                                 who: creditor.to_string(),
                                 amount: qty,

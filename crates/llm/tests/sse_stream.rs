@@ -271,3 +271,64 @@ async fn role_only_chunk_does_not_switch_budget() {
     .unwrap_err();
     assert_matches!(err, Error::QueueBudget { .. });
 }
+
+/// EOF 紧跟 `data: [DONE]` 无换行时仍视为正常收流。
+#[tokio::test]
+async fn trailing_done_without_newline_succeeds() {
+    let block = b"data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: [DONE]".to_vec();
+    let payloads = read_sse(
+        stream::iter(vec![Ok(block)]),
+        Duration::from_secs(1),
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(payloads.len(), 1);
+}
+
+/// 字符串形态的 SSE 错误帧（`{"error": "..."}`）也能中止并上抛。
+#[tokio::test]
+async fn string_typed_sse_error_aborts_stream() {
+    let block = b"data: {\"error\":\"rate limit hit\"}\n\n".to_vec();
+    let err = read_sse(
+        stream::iter(vec![Ok(block)]),
+        Duration::from_secs(1),
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err();
+    assert_matches!(err, Error::StreamError { message, .. } if message.contains("rate limit hit"));
+}
+
+/// 首字前持续收到空增量不得重置排队预算（绝对 `queue_deadline`）。
+#[tokio::test]
+async fn empty_deltas_do_not_reset_queue_deadline() {
+    let empty_delta = b"data: {\"choices\":[{\"delta\":{\"content\":\"\"}}]}\n\n".to_vec();
+    let chunks = stream::unfold(empty_delta, |item| async move {
+        tokio::time::sleep(Duration::from_millis(25)).await;
+        Some((Ok(item.clone()), item))
+    });
+    let err = tokio::time::timeout(
+        Duration::from_secs(2),
+        read_sse(chunks, Duration::from_millis(90), Duration::from_secs(1)),
+    )
+    .await
+    .unwrap()
+    .unwrap_err();
+    assert_matches!(err, Error::QueueBudget { .. });
+}
+
+/// 流式应答体超 `MAX_BODY_BYTES` 时提前中止并报 `Error::BodyTooLarge`。
+#[tokio::test]
+async fn sse_stream_enforces_max_body_bytes() {
+    let limit = llm::transport::MAX_BODY_BYTES;
+    let oversized = vec![b' '; limit + 1];
+    let err = read_sse(
+        stream::iter(vec![Ok(oversized)]),
+        Duration::from_secs(1),
+        Duration::from_secs(1),
+    )
+    .await
+    .unwrap_err();
+    assert_matches!(err, Error::BodyTooLarge { limit: got } if got == u64::try_from(limit).unwrap());
+}

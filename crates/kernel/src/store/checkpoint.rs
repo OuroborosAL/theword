@@ -206,6 +206,38 @@ pub fn fingerprint(round_no: i64, next_aid: i64, next_eid: i64, created_wall: &s
     }
 }
 
+/// 含分区内容指纹的回合级指纹：在基础元数据之外绑入 `partitions` 的 canonical JSON 摘要，
+/// 确保同秒同回合号下内容不同的快照不会撞指纹。
+fn fingerprint_with_partitions(
+    round_no: i64,
+    next_aid: i64,
+    next_eid: i64,
+    created_wall: &str,
+    partitions: &BTreeMap<String, Value>,
+) -> Digest {
+    let mut obj = serde_json::Map::new();
+    obj.insert(
+        "created_wall".to_string(),
+        Value::String(created_wall.to_string()),
+    );
+    obj.insert("next_aid".to_string(), Value::from(next_aid));
+    obj.insert("next_eid".to_string(), Value::from(next_eid));
+    obj.insert(
+        "partitions".to_string(),
+        Value::Object(
+            partitions
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect(),
+        ),
+    );
+    obj.insert("round_no".to_string(), Value::from(round_no));
+    match canonical_json(&Value::Object(obj)) {
+        Ok(text) => Digest::of_text(&text),
+        Err(_) => fingerprint(round_no, next_aid, next_eid, created_wall),
+    }
+}
+
 impl<S> Checkpointer<S> {
     /// 建册：目录过路径闸；读回 `meta.json`（缺则建，键集越界即 `Err`）。
     ///
@@ -249,7 +281,8 @@ impl<S> Checkpointer<S> {
         }
         let created_wall = crate::store::fsio::now_iso8601();
         let prev_fingerprint = self.head_of_chain()?;
-        let head_fingerprint = fingerprint(round_no, 0, 0, &created_wall);
+        let head_fingerprint =
+            fingerprint_with_partitions(round_no, 0, 0, &created_wall, &partitions);
         let checkpoint = Checkpoint {
             version: SCHEMA_VERSION,
             producer: PRODUCER.to_string(),
@@ -305,53 +338,41 @@ impl<S> Checkpointer<S> {
                 want: SCHEMA_VERSION,
             });
         }
-        let archives = list_archives(&self.dir)?;
-        let Some(archive) = archives.last().cloned() else {
+        let mut archives = list_archives(&self.dir)?;
+        let Some(latest) = archives.pop() else {
             return Err(Snap::LoadFailed {
                 path: meta_path.clone(),
                 source: io::Error::new(io::ErrorKind::NotFound, "档目录内没有快照档"),
             });
         };
+        let mut orphan_warning: Option<String> = None;
+        let (archive, checkpoint) = match read_and_check_archive(&latest, &meta, &meta_path) {
+            Ok(cp) => (latest, cp),
+            Err(latest_err) => {
+                // 若崩溃落在「新档已落盘、meta.json 尚未切换」窗口，允许回退到与 meta 精确对账的上一份已提交档。
+                // 若没有任何档与 meta 对账（例如 meta 被篡改），仍 fail-closed 返回 latest_err。
+                let mut matched = None;
+                while let Some(candidate) = archives.pop() {
+                    if let Ok(cp) = read_and_check_archive(&candidate, &meta, &meta_path) {
+                        let mut note = String::with_capacity(64);
+                        let _ = write!(
+                            note,
+                            "忽略未提交的孤立快照档：{}（回退至已提交档 {}）",
+                            latest.path.display(),
+                            candidate.path.display()
+                        );
+                        orphan_warning = Some(note);
+                        matched = Some((candidate, cp));
+                        break;
+                    }
+                }
+                match matched {
+                    Some(pair) => pair,
+                    None => return Err(latest_err),
+                }
+            }
+        };
         let path = archive.path.clone();
-        let checkpoint = read_checkpoint(&path)?;
-        if checkpoint.version != SCHEMA_VERSION {
-            return Err(Snap::VersionMismatch {
-                got: checkpoint.version,
-                want: SCHEMA_VERSION,
-            });
-        }
-        if checkpoint.validate().is_err() {
-            return Err(Snap::Corrupt {
-                path: path.clone(),
-                why: Why::HeaderRejected,
-            });
-        }
-        // `meta.json` 与档面是同一次 `save` 一并写下的：代际 / 墙钟 / 两枚指纹四者必须逐项对上。
-        // （`bump_generation` 只推进册内代际、不落盘，故 `meta.json` 的代际仍与最新档一致。）
-        if checkpoint.generation != meta.generation {
-            return Err(Snap::Corrupt {
-                path: meta_path.clone(),
-                why: Why::HeaderRejected,
-            });
-        }
-        if checkpoint.created_wall != meta.created_wall {
-            return Err(Snap::Corrupt {
-                path: meta_path.clone(),
-                why: Why::HeaderRejected,
-            });
-        }
-        if checkpoint.head_fingerprint != meta.head_fingerprint {
-            return Err(Snap::Corrupt {
-                path: meta_path.clone(),
-                why: Why::HeaderRejected,
-            });
-        }
-        if checkpoint.prev_fingerprint != meta.prev_fingerprint {
-            return Err(Snap::Corrupt {
-                path: meta_path.clone(),
-                why: Why::HeaderRejected,
-            });
-        }
         if let Some(want) = expect_generation
             && checkpoint.generation != want
         {
@@ -374,6 +395,9 @@ impl<S> Checkpointer<S> {
         // 闸全过，才动世界。
         let mut partitions_loaded = Vec::new();
         let mut warnings = Vec::new();
+        if let Some(note) = orphan_warning {
+            warnings.push(note);
+        }
         for (name, spec) in &self.registry.specs {
             let Some(value) = checkpoint.partitions.get(*name) else {
                 let mut note = String::with_capacity(32);
@@ -502,6 +526,38 @@ fn parse_meta_snap(path: &Path, text: &str) -> Result<Meta, Snap> {
         path: path.to_path_buf(),
         why: Why::HeaderRejected,
     })
+}
+
+/// 读取并校验单份快照档与 `meta.json` 的对账关系。
+fn read_and_check_archive(
+    archive: &Archive,
+    meta: &Meta,
+    meta_path: &Path,
+) -> Result<Checkpoint, Snap> {
+    let checkpoint = read_checkpoint(&archive.path)?;
+    if checkpoint.version != SCHEMA_VERSION {
+        return Err(Snap::VersionMismatch {
+            got: checkpoint.version,
+            want: SCHEMA_VERSION,
+        });
+    }
+    if checkpoint.validate().is_err() {
+        return Err(Snap::Corrupt {
+            path: archive.path.clone(),
+            why: Why::HeaderRejected,
+        });
+    }
+    if checkpoint.generation != meta.generation
+        || checkpoint.created_wall != meta.created_wall
+        || checkpoint.head_fingerprint != meta.head_fingerprint
+        || checkpoint.prev_fingerprint != meta.prev_fingerprint
+    {
+        return Err(Snap::Corrupt {
+            path: meta_path.to_path_buf(),
+            why: Why::HeaderRejected,
+        });
+    }
+    Ok(checkpoint)
 }
 
 /// 读快照档并校八键面。

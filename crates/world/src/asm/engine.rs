@@ -56,7 +56,6 @@ use kernel::schema::value::canonical_json;
 // 本 crate 的 crate 级错误根是 `crate::asm::turn::Error`，本文件内一律以全路径
 // `crate::asm::turn::Error` 引用，故此处直接引入 `crate::mech::Error` 不撞名。
 use crate::mech::Error;
-use crate::mech::audit::Counters;
 use crate::mech::config::Snapshot;
 use crate::mech::consistency::{self, Finding};
 // `Kind` 是判定类型闭集（胜 / 败）：定义在 `crate::mech::judge`，旧名复合名 `VerdictType`
@@ -320,9 +319,15 @@ impl<'a> Engine<'a> {
             return Err(Aborted::rejected(Refuse::Budget { turn_class: class }));
         }
 
-        // —— T2.1 跳时（先跳时、后跑组件）——
+        // —— T2.1 跳时（先校验步长范围，再推进逻辑钟）——
         let old_hour = world.clock_mut().hour();
         let old_day = world.clock_mut().day();
+        if old_hour.is_some() && !(0.0..=MAX_FORWARD_HOURS).contains(&HOURS_PER_ROUND) {
+            return Err(Aborted::rejected(Refuse::Clock(Time::Backwards {
+                from: old_hour.unwrap_or(0.0),
+                to: old_hour.unwrap_or(0.0),
+            })));
+        }
         if world.clock_mut().advance(None).is_err() {
             return Err(Aborted::rejected(Refuse::Clock(Time::NotFinite {
                 hours: 0.0,
@@ -331,11 +336,7 @@ impl<'a> Engine<'a> {
         let new_hour = world.clock_mut().hour();
         let new_day = world.clock_mut().day();
 
-        // —— T2.2 倒退闸与经过时间（两端小时都已知才比较）——
-        // 世界小时未知时，本回合的经过时间取回合时长（回合时间不等于世界时间）。
-        // 2026-12-15 日坐标裁决：经过时间以日差精确结算——`rem_euclid(24)` 只量
-        // 日内钟点距离，跨午夜进位由日差补齐；单回合推进在 12h 上限内时两口径
-        // 同值，此改是纯精确化无行为回退。
+        // —— T2.2 经过时间（两端小时都已知才比较，跨午夜由日差补齐）——
         let hours_advanced = match (old_hour, new_hour) {
             (Some(from), Some(to)) => {
                 let elapsed = f64::from(new_day.saturating_sub(old_day)) * 24.0 + (to - from);
@@ -356,11 +357,10 @@ impl<'a> Engine<'a> {
         }
         let plan_digest = Digest::of_text(plan.action());
         let reputation = world.agent_reputation(plan.who());
-        let recalled_count = world.recall_agent_memory(plan.who(), 5).len();
         let ctx = Ctx {
             time: world.clock_mut().hour(),
             reputation,
-            digest: plan_digest.clone(),
+            digest: plan_digest,
             cfg: &snapshot,
             schedule: &schedule_cfg,
             cancel: cancel.clone(),
@@ -394,10 +394,17 @@ impl<'a> Engine<'a> {
         };
         rec.components_ran.push(Part::Judge);
         let calls_used = u64::from(usage.used());
+        let action_chars = u64::try_from(plan.action().chars().count()).unwrap_or(0);
+        let reply_chars = verdict
+            .as_ref()
+            .and_then(|v| u64::try_from(v.text.chars().count()).ok())
+            .unwrap_or(0);
         let cost = world.cost_mut();
         if calls_used > 0 {
             let entry = cost.calls_by_task.entry("judge".to_string()).or_insert(0);
             *entry = entry.saturating_add(calls_used);
+            let char_entry = cost.chars_by_task.entry("judge".to_string()).or_insert(0);
+            *char_entry = char_entry.saturating_add(action_chars.saturating_add(reply_chars));
             cost.budget_spent = cost.budget_spent.saturating_add(calls_used);
         }
         if verdict.is_some() {
@@ -462,8 +469,9 @@ impl<'a> Engine<'a> {
             tags: Vec::new(),
         };
         let event_aid = match world.store.append_atom(&atom) {
-            Ok(aid) => i64::try_from(aid)
-                .map_err(|_| Aborted::rejected(Refuse::State(Fault::NotOpen)))?,
+            Ok(aid) => {
+                i64::try_from(aid).map_err(|_| Aborted::rejected(Refuse::State(Fault::NotOpen)))?
+            }
             Err(_) => return Err(Aborted::rejected(Refuse::State(Fault::NotOpen))),
         };
         // 记录事件 `eid -> atom.aid` 映射，便于后续因果边跨回合/跨 `resume` 精准落入 `edges.jsonl`。
@@ -476,7 +484,10 @@ impl<'a> Engine<'a> {
             )
             .is_err()
         {
-            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+            return Err(Aborted::rejected_with_eids(
+                Refuse::State(Fault::NotOpen),
+                rec.eids.clone(),
+            ));
         }
         if let Some(cause_eid) = plan.cause_id()
             && let Some(src_aid) = world
@@ -495,12 +506,14 @@ impl<'a> Engine<'a> {
                 })
                 .is_err()
         {
-            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+            return Err(Aborted::rejected_with_eids(
+                Refuse::State(Fault::NotOpen),
+                rec.eids.clone(),
+            ));
         }
 
         // 行动者游标载入（状态仓是真源）：本回合的驱力落账与 needs 衰减都作用在
-        // 行动者身上；非行动者不衰减（规格 T3.4 输入为单 `&mut Agent`，逐字口径；
-        // 多角色全时衰减的物理口径已登记待决）。
+        // 行动者身上。
         world.load_agent_cursor(plan.who());
 
         // 驱力落账（`04-世界推演.md:451`）：判定在场才把 `drive_delta` 写进 needs——
@@ -508,21 +521,29 @@ impl<'a> Engine<'a> {
         if let Some(verdict) = verdict.as_ref()
             && world.apply_verdict_drive(&verdict.drive_delta).is_err()
         {
-            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+            return Err(Aborted::rejected_with_eids(
+                Refuse::State(Fault::NotOpen),
+                rec.eids.clone(),
+            ));
         }
         rec.components_ran.push(Part::Act);
 
         // —— T3.4 settle（天气 tick + 经济结算 + 天光/目击者记录 + needs 衰减 + 死亡判定）——
         if cancel.is_cancelled() {
-            return Err(Aborted::interrupted(Refuse::State(Fault::NotOpen)));
+            return Err(Aborted::interrupted_with_eids(
+                Refuse::State(Fault::NotOpen),
+                rec.eids.clone(),
+            ));
         }
         let ambient_light = world.ambient_light();
         let witnesses = world.record_witnesses(event_eid, plan.who(), &where_, ambient_light);
         let Ok(round_no) = u64::try_from(rec.turn) else {
-            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+            return Err(Aborted::rejected_with_eids(
+                Refuse::State(Fault::NotOpen),
+                rec.eids.clone(),
+            ));
         };
-        // 天况推进：返回的 `Sky` 进 settle_notes（五档文案是回合的人读产出面），
-        // 不再是「推进了就丢」。
+        // 天况推进：返回的 `Sky` 进 settle_notes（五档文案是回合的人读产出面）。
         let sky = world.weather_mut().tick(round_no);
         let mut settle_notes = String::with_capacity(64);
         let _ = write!(
@@ -532,9 +553,6 @@ impl<'a> Engine<'a> {
         );
         if let Some(light) = ambient_light {
             let _ = write!(settle_notes, " light={light:.2}");
-        }
-        if recalled_count > 0 {
-            let _ = write!(settle_notes, " mem={recalled_count}");
         }
         if !witnesses.is_empty() {
             let _ = write!(settle_notes, " witnesses={}", witnesses.len());
@@ -548,9 +566,7 @@ impl<'a> Engine<'a> {
                 social_targets.push(w.clone());
             }
         }
-        let superego_violation = verdict
-            .as_ref()
-            .is_some_and(|v| v.superego_violation);
+        let superego_violation = verdict.as_ref().is_some_and(|v| v.superego_violation);
         if matches!(plan.kind(), crate::asm::turn::Kind::Speech) && !social_targets.is_empty() {
             let rumor_n = world.propagate_rumor(plan.who(), &social_targets, 3);
             if rumor_n > 0 {
@@ -603,11 +619,23 @@ impl<'a> Engine<'a> {
                             }
                         }
                         Err(_) => {
-                            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+                            return Err(Aborted::rejected_with_eids(
+                                Refuse::State(Fault::NotOpen),
+                                rec.eids.clone(),
+                            ));
                         }
                     }
-                    if matches!(world.check_and_apply_death(name, &when, &where_), Ok(true)) {
-                        let _ = write!(settle_notes, " {name}:dead");
+                    match world.check_and_apply_death(name, &when, &where_) {
+                        Ok(true) => {
+                            let _ = write!(settle_notes, " {name}:dead");
+                        }
+                        Ok(false) => {}
+                        Err(_) => {
+                            world.record_degrade(
+                                kernel::schema::port::Kind::StoreCorruptRow,
+                                &format!("settle: death check/write failed ({name})"),
+                            );
+                        }
                     }
                 }
                 // 衰减迭代结束时游标停在注册表末位；reflect 步判的是行动者，载回。
@@ -631,7 +659,10 @@ impl<'a> Engine<'a> {
 
         // —— T3.5 reflect（零 LLM 的纯函数；产出 findings）——
         if cancel.is_cancelled() {
-            return Err(Aborted::interrupted(Refuse::State(Fault::NotOpen)));
+            return Err(Aborted::interrupted_with_eids(
+                Refuse::State(Fault::NotOpen),
+                rec.eids.clone(),
+            ));
         }
         let findings = reflect(world, &snapshot, &text);
         for finding in &findings {
@@ -650,7 +681,12 @@ impl<'a> Engine<'a> {
             };
             match world.store.events_mut().append(&event) {
                 Ok(eid) => rec.eids.push(eid),
-                Err(_) => return Err(Aborted::rejected(Refuse::State(Fault::NotOpen))),
+                Err(_) => {
+                    return Err(Aborted::rejected_with_eids(
+                        Refuse::State(Fault::NotOpen),
+                        rec.eids.clone(),
+                    ));
+                }
             }
         }
 
@@ -661,13 +697,19 @@ impl<'a> Engine<'a> {
         rec.hour_after = new_hour;
 
         // —— T4.1 提交原子 + T4.2 推进回合号（`turn` 的唯一写点在回合面）——
+        let eids_before_commit = rec.eids.clone();
         let committed = match world.commit(machine, rec) {
             Ok(summary) => summary,
-            Err(err) => return Err(Aborted::rejected(turn_to_refuse(err))),
+            Err(err) => {
+                return Err(Aborted::rejected_with_eids(
+                    turn_to_refuse(err),
+                    eids_before_commit,
+                ));
+            }
         };
         let turn_record = committed.record;
 
-        // —— T4.3 状态同步（`Type::State` 原子）——
+        // —— T4.3 状态同步（已提交，失败记降级而不对 Idle 态机误调 abort）——
         let mut clock_state = serde_json::Map::new();
         clock_state.insert(
             "turn".to_string(),
@@ -687,12 +729,18 @@ impl<'a> Engine<'a> {
             .write_entry("clock", &serde_json::Value::Object(clock_state), "engine")
             .is_err()
         {
-            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+            world.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                "post-commit: clock state sync failed",
+            );
         }
 
-        // —— T4.4 成本落账（七键；只落增量）——
+        // —— T4.4 成本落账（七键；只落增量；已提交，失败记降级）——
         if write_cost_row(world, turn_record.turn).await.is_err() {
-            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+            world.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                "post-commit: cost.jsonl append failed",
+            );
         }
 
         // —— T4.5 出摘要 ——
@@ -782,19 +830,29 @@ struct Aborted {
 impl Aborted {
     /// 被拒绝（上游拒绝 / 配置不合）：中止原因 `Abort::Rejected`。
     fn rejected(error: Refuse) -> Self {
+        Self::rejected_with_eids(error, Vec::new())
+    }
+
+    /// 被拒绝且携带已产出事件号。
+    fn rejected_with_eids(error: Refuse, eids: Vec<i64>) -> Self {
         Aborted {
             error,
             reason: kernel::schema::model::Abort::Rejected,
-            eids: Vec::new(),
+            eids,
         }
     }
 
     /// 被取消令牌打断：中止原因 `Abort::Interrupted`。
     fn interrupted(error: Refuse) -> Self {
+        Self::interrupted_with_eids(error, Vec::new())
+    }
+
+    /// 被取消且携带已产出事件号。
+    fn interrupted_with_eids(error: Refuse, eids: Vec<i64>) -> Self {
         Aborted {
             error,
             reason: kernel::schema::model::Abort::Interrupted,
-            eids: Vec::new(),
+            eids,
         }
     }
 }
@@ -832,47 +890,20 @@ fn reflect(world: &mut World, snapshot: &Snapshot, turn_text: &str) -> Vec<Findi
     consistency::check_turn(&world.agents, turn_text, &ctx)
 }
 
-/// 成本落账：七键成本行追加到 `run_dir/audit/cost.jsonl`（只落增量）。
-///
-/// 行键恰七项：`{round, calls_by_task, chars_by_task, degrade_n, judge_ok, judge_failed,
-/// budget_spent}`（`04-世界推演.md:268`）。增量口径：与上一行的差（累计面之差）。
+/// 成本落账：七键成本行追加到 `run_dir/audit/cost.jsonl`（内存累计基线 O(1)，只落增量）。
 async fn write_cost_row(world: &mut World, turn_no: i64) -> Result<(), ()> {
     let Ok(round_no) = u64::try_from(turn_no) else {
         return Err(());
     };
-    let counters: &Counters = world.cost();
-    let degrade_n = degrade_count(world);
-    let mut row = serde_json::Map::new();
-    row.insert("round".to_string(), serde_json::Value::from(round_no));
-    row.insert(
-        "calls_by_task".to_string(),
-        serde_json::to_value(&counters.calls_by_task).map_err(|_| ())?,
-    );
-    row.insert(
-        "chars_by_task".to_string(),
-        serde_json::to_value(&counters.chars_by_task).map_err(|_| ())?,
-    );
-    row.insert("degrade_n".to_string(), serde_json::Value::from(degrade_n));
-    row.insert(
-        "judge_ok".to_string(),
-        serde_json::to_value(counters.judge_ok).map_err(|_| ())?,
-    );
-    row.insert(
-        "judge_failed".to_string(),
-        serde_json::to_value(counters.judge_failed).map_err(|_| ())?,
-    );
-    row.insert(
-        "budget_spent".to_string(),
-        serde_json::to_value(counters.budget_spent).map_err(|_| ())?,
-    );
-    let mut value = serde_json::Value::Object(row);
-    // 增量口径：与上一行的差（只落增量，不重记）。
-    let path = cost_path(world.run_dir());
-    if let Some(previous) = last_cost_row(&path) {
-        value = delta_row(&value, &previous);
-    }
+    let current = world.cost().clone();
+    let degrade_total = degrade_count(world);
+    let (base_counters, base_degrade) = &world.cost_baseline;
+    let degrade_delta = degrade_total.saturating_sub(*base_degrade);
+    let value =
+        crate::mech::audit::cost_delta_value(round_no, base_counters, &current, degrade_delta);
     let text = canonical_json(&value).map_err(|_| ())?;
     let line = format!("{text}\n");
+    let path = crate::mech::audit::cost_file_path(world.run_dir());
     let dir = world.run_dir().join("audit");
     // 阻塞写走 `spawn_blocking`（禁在 async 上下文直接阻塞 IO；禁 `block_on`、禁自建 Runtime）。
     tokio::task::spawn_blocking(move || -> Result<(), ()> {
@@ -889,99 +920,8 @@ async fn write_cost_row(world: &mut World, turn_no: i64) -> Result<(), ()> {
     })
     .await
     .map_err(|_| ())??;
+    world.cost_baseline = (current, degrade_total);
     Ok(())
-}
-
-/// 成本台账路径：`run_dir/audit/cost.jsonl`（`04-世界推演.md:268`）。
-fn cost_path(run_dir: &Path) -> PathBuf {
-    run_dir.join("audit").join("cost.jsonl")
-}
-
-/// 汇总既有成本台账各行（增量行还原为累计基准；无行 ⇒ `None`）。
-fn last_cost_row(path: &Path) -> Option<serde_json::Value> {
-    let text = fs::read_to_string(path).ok()?;
-    let mut total = serde_json::Map::new();
-    let mut saw_any = false;
-    for line in text.lines() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let Ok(serde_json::Value::Object(map)) = serde_json::from_str::<serde_json::Value>(line)
-        else {
-            continue;
-        };
-        saw_any = true;
-        for (key, value) in map {
-            if key == "round" {
-                continue;
-            }
-            match value {
-                serde_json::Value::Number(n) => {
-                    let prev = total
-                        .get(&key)
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or(0);
-                    let add = n.as_u64().unwrap_or(0);
-                    total.insert(key, serde_json::Value::from(prev.saturating_add(add)));
-                }
-                serde_json::Value::Object(sub) => {
-                    let entry = total
-                        .entry(key)
-                        .or_insert_with(|| serde_json::Value::Object(serde_json::Map::new()));
-                    if let Some(acc) = entry.as_object_mut() {
-                        for (k, v) in sub {
-                            let prev = acc.get(&k).and_then(serde_json::Value::as_u64).unwrap_or(0);
-                            let add = v.as_u64().unwrap_or(0);
-                            acc.insert(k, serde_json::Value::from(prev.saturating_add(add)));
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    saw_any.then_some(serde_json::Value::Object(total))
-}
-
-/// 增量口径：`round` 保持当前回合号，其余标量键/映射键对累计基准取差。
-fn delta_row(current: &serde_json::Value, previous: &serde_json::Value) -> serde_json::Value {
-    let Some(current) = current.as_object() else {
-        return current.clone();
-    };
-    let empty = serde_json::Map::new();
-    let previous = previous.as_object().unwrap_or(&empty);
-    let mut out = serde_json::Map::new();
-    for (key, value) in current {
-        if key == "round" {
-            out.insert(key.clone(), value.clone());
-            continue;
-        }
-        let prior = previous.get(key);
-        let diff = match (value, prior) {
-            (serde_json::Value::Object(now), Some(serde_json::Value::Object(before))) => {
-                let mut map = serde_json::Map::new();
-                for (name, item) in now {
-                    let old = before
-                        .get(name)
-                        .and_then(serde_json::Value::as_u64)
-                        .unwrap_or(0);
-                    let new = item.as_u64().unwrap_or(0);
-                    map.insert(
-                        name.clone(),
-                        serde_json::Value::from(new.saturating_sub(old)),
-                    );
-                }
-                serde_json::Value::Object(map)
-            }
-            (serde_json::Value::Number(now), Some(prior)) => {
-                let old = prior.as_u64().unwrap_or(0);
-                serde_json::Value::from(now.as_u64().unwrap_or(0).saturating_sub(old))
-            }
-            _ => value.clone(),
-        };
-        out.insert(key.clone(), diff);
-    }
-    serde_json::Value::Object(out)
 }
 
 /// 降级笔数：世界域降级账本里 `degrade` 命名空间的计数合计。

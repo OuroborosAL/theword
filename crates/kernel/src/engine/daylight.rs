@@ -36,7 +36,14 @@ pub use crate::schema::tuning::SHICHEN_HOURS;
 #[inline]
 pub fn wrap_hour(hour: f64) -> f64 {
     let h = hour % HOURS_PER_DAY;
-    if h < 0.0 { h + HOURS_PER_DAY } else { h }
+    let wrapped = if h < 0.0 { h + HOURS_PER_DAY } else { h };
+    // Tiny negative inputs (e.g. -1e-17) round `h + 24.0` up to `24.0` in f64;
+    // clamp to `0.0` so the postcondition `[0.0, 24.0)` always holds.
+    if wrapped >= HOURS_PER_DAY || wrapped == 0.0 {
+        0.0
+    } else {
+        wrapped
+    }
 }
 
 /// 该时刻天光强度（0..1）。公式形禁改。

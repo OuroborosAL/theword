@@ -257,8 +257,9 @@ impl<'de> Deserialize<'de> for Kind {
             Wire::Num(0) => Ok(Kind::Door),
             Wire::Num(1) => Ok(Kind::Lamp),
             Wire::Num(2) => Ok(Kind::Prop),
+            Wire::Num(3) => Ok(Kind::Corpse),
             Wire::Num(other) => Err(DeError::custom(format!(
-                "物件种类判别值只收 0 / 1 / 2，得 {other}"
+                "物件种类判别值只收 0 / 1 / 2 / 3，得 {other}"
             ))),
             Wire::Word(word) => match word_of(
                 &word,
@@ -272,6 +273,59 @@ impl<'de> Deserialize<'de> for Kind {
     }
 }
 
+/// 一层网格反序列化校验用线形结构（与 [`Layer`] 逐字段同形，并校验维度与列长）。
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LayerWire {
+    z: i32,
+    w: i32,
+    h: i32,
+    terrain: Vec<Terrain>,
+    blocked: Vec<bool>,
+    #[serde(rename = "struct")]
+    r#struct: Vec<Form>,
+    open: Vec<bool>,
+    dust: Vec<u8>,
+}
+
+impl TryFrom<LayerWire> for Layer {
+    type Error = String;
+
+    fn try_from(raw: LayerWire) -> Result<Self, Self::Error> {
+        let (Ok(w), Ok(h)) = (usize::try_from(raw.w), usize::try_from(raw.h)) else {
+            return Err(format!("层尺寸不可为负：w={}, h={}", raw.w, raw.h));
+        };
+        let Some(expected) = w.checked_mul(h) else {
+            return Err(format!("层尺寸溢出：w={}, h={}", raw.w, raw.h));
+        };
+        if raw.terrain.len() != expected
+            || raw.blocked.len() != expected
+            || raw.r#struct.len() != expected
+            || raw.open.len() != expected
+            || raw.dust.len() != expected
+        {
+            return Err(format!(
+                "层列长与 w*h={expected} 不一致（terrain={}, blocked={}, struct={}, open={}, dust={}）",
+                raw.terrain.len(),
+                raw.blocked.len(),
+                raw.r#struct.len(),
+                raw.open.len(),
+                raw.dust.len()
+            ));
+        }
+        Ok(Layer {
+            z: raw.z,
+            w: raw.w,
+            h: raw.h,
+            terrain: raw.terrain,
+            blocked: raw.blocked,
+            r#struct: raw.r#struct,
+            open: raw.open,
+            dust: raw.dust,
+        })
+    }
+}
+
 /// 一层网格：八键档面，字段私有。
 ///
 /// 键面：`z` / `w` / `h` / `terrain` / `blocked` / `struct` / `open` / `dust`（`04-世界推演.md:425`）。
@@ -281,7 +335,7 @@ impl<'de> Deserialize<'de> for Kind {
 /// 与物件种类闭集 [`Kind`] 不是同一个域；缺省整列填 `Form::None`（参照 `worldsim/space.py:63`
 /// 的 `STRUCT_NONE = 0`）。
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "LayerWire")]
 pub struct Layer {
     /// 层号。
     z: i32,
@@ -371,7 +425,7 @@ impl Layer {
         &self.r#struct
     }
 
-    /// 结构列可写切片。
+    /// 结构列可写切片（直改几何后须调 [`Space::invalidate`]）。
     pub fn structs_mut(&mut self) -> &mut [Form] {
         &mut self.r#struct
     }
@@ -381,7 +435,7 @@ impl Layer {
         &self.open
     }
 
-    /// 跨层开口列可写切片。
+    /// 跨层开口列可写切片（直改几何后须调 [`Space::invalidate`]）。
     pub fn open_mut(&mut self) -> &mut [bool] {
         &mut self.open
     }
@@ -512,13 +566,68 @@ struct Cache {
     comp: Option<Arc<HashMap<Cell, u32>>>,
 }
 
+/// 空间反序列化校验用线形结构（校验 `version == VERSION` 及维度非负）。
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SpaceWire {
+    version: u32,
+    producer: String,
+    w: i32,
+    h: i32,
+    origin: (i32, i32),
+    layers: BTreeMap<i32, Layer>,
+    place_cells: BTreeMap<String, Cell>,
+    place_areas: BTreeMap<String, Vec<Cell>>,
+    sources: Vec<(Cell, f64, Role)>,
+    objects: Vec<Object>,
+    rev: u32,
+    city: BTreeMap<String, serde_json::Value>,
+    entrance: BTreeMap<String, Cell>,
+    groups: BTreeMap<String, Vec<Cell>>,
+    footprint: BTreeMap<String, (i32, i32, i32, i32)>,
+}
+
+impl TryFrom<SpaceWire> for Space {
+    type Error = String;
+
+    fn try_from(raw: SpaceWire) -> Result<Self, Self::Error> {
+        if raw.version != VERSION {
+            return Err(format!(
+                "空间档面版本不符：期望 {VERSION}，得 {}",
+                raw.version
+            ));
+        }
+        if raw.w < 0 || raw.h < 0 {
+            return Err(format!("空间尺寸不可为负：w={}, h={}", raw.w, raw.h));
+        }
+        Ok(Space {
+            version: raw.version,
+            producer: raw.producer,
+            w: raw.w,
+            h: raw.h,
+            origin: raw.origin,
+            layers: raw.layers,
+            place_cells: raw.place_cells,
+            place_areas: raw.place_areas,
+            sources: raw.sources,
+            objects: raw.objects,
+            rev: raw.rev,
+            city: raw.city,
+            entrance: raw.entrance,
+            groups: raw.groups,
+            footprint: raw.footprint,
+            cache: RefCell::new(Cache::default()),
+        })
+    }
+}
+
 /// 分层空间：十五键档面，字段私有。
 ///
 /// 键面：`version` / `producer` / `w` / `h` / `origin` / `layers` / `place_cells` /
 /// `place_areas` / `sources` / `objects` / `rev` / `city` / `entrance` / `groups` /
 /// `footprint`（`04-世界推演.md:378`）。
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(try_from = "SpaceWire")]
 pub struct Space {
     /// 档面版本。
     version: u32,
@@ -667,14 +776,7 @@ impl Space {
         if ca != cb {
             return Ok(None);
         }
-        let Some(route) = self.search(from, to) else {
-            return Ok(None);
-        };
-        let steps = route.array_windows::<2>().count();
-        if steps > max_len {
-            return Err(Exceeded::Budget { max_len });
-        }
-        Ok(Some(route))
+        self.search_bounded(from, to, max_len)
     }
 
     /// 网格尺寸。
@@ -735,7 +837,8 @@ impl Space {
                     let mut queue: VecDeque<Cell> = VecDeque::new();
                     queue.push_back(p);
                     while let Some(k) = queue.pop_front() {
-                        for nb in self.step_cells(&k) {
+                        let (neighbors, count) = self.step_cells(&k);
+                        for nb in neighbors.into_iter().take(count) {
                             if comp.contains_key(&nb) || !self.passable(&nb) {
                                 continue;
                             }
@@ -749,49 +852,66 @@ impl Space {
         comp
     }
 
-    /// 一步可达的邻格：同层四邻 + 上下层同格（跨层只走脚下 `open` 的格）。
-    fn step_cells(&self, cell: &Cell) -> Vec<Cell> {
+    /// 一步可达的邻格（栈上 `[Cell; 6]`，零堆分配）：同层四邻 + 上下层同格（跨层只走脚下 `open` 的格）。
+    fn step_cells(&self, cell: &Cell) -> ([Cell; 6], usize) {
         let Cell(z, x, y) = *cell;
-        let mut out: Vec<Cell> = Vec::new();
+        let mut out = [*cell; 6];
+        let mut len = 0usize;
         let Some(layer) = self.layers.get(&z) else {
-            return out;
+            return (out, 0);
         };
         for (dx, dy) in NEIGHBOR_OFFSETS {
             let (nx, ny) = (x + dx, y + dy);
-            if layer.in_bounds(nx, ny) {
-                out.push(Cell(z, nx, ny));
+            if layer.in_bounds(nx, ny)
+                && let Some(slot) = out.get_mut(len)
+            {
+                *slot = Cell(z, nx, ny);
+                len += 1;
             }
         }
         if layer.open_at(x, y).unwrap_or(false) {
             for dz in LEVEL_OFFSETS {
                 let nz = z + dz;
-                if self.layers.contains_key(&nz) {
-                    out.push(Cell(nz, x, y));
+                if self.layers.contains_key(&nz)
+                    && let Some(slot) = out.get_mut(len)
+                {
+                    *slot = Cell(nz, x, y);
+                    len += 1;
                 }
             }
         }
-        out
+        (out, len)
     }
 
-    /// 层内 BFS 最短路（两端连通时必有解；返回含起点与终点的格序列）。
-    fn search(&self, from: &Cell, to: &Cell) -> Option<Vec<Cell>> {
+    /// 受深度预算限制的 BFS 最短路（一旦扩展深度超过 `max_len` 立即返回 `Exceeded::Budget`）。
+    fn search_bounded(
+        &self,
+        from: &Cell,
+        to: &Cell,
+        max_len: usize,
+    ) -> Result<Option<Vec<Cell>>, Exceeded> {
         let mut prev: HashMap<Cell, Cell> = HashMap::new();
-        let mut queue: VecDeque<Cell> = VecDeque::new();
+        let mut queue: VecDeque<(Cell, usize)> = VecDeque::new();
         prev.insert(*from, *from);
-        queue.push_back(*from);
-        while let Some(cur) = queue.pop_front() {
-            for nb in self.step_cells(&cur) {
+        queue.push_back((*from, 0));
+        while let Some((cur, depth)) = queue.pop_front() {
+            let (neighbors, count) = self.step_cells(&cur);
+            for nb in neighbors.into_iter().take(count) {
                 if prev.contains_key(&nb) || !self.passable(&nb) {
                     continue;
                 }
+                let next_depth = depth + 1;
+                if next_depth > max_len {
+                    return Err(Exceeded::Budget { max_len });
+                }
                 prev.insert(nb, cur);
                 if &nb == to {
-                    return Some(rebuild(&prev, from, to));
+                    return Ok(Some(rebuild(&prev, from, to)));
                 }
-                queue.push_back(nb);
+                queue.push_back((nb, next_depth));
             }
         }
-        None
+        Ok(None)
     }
 }
 

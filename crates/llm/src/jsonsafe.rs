@@ -16,7 +16,7 @@
 //! 失败构造器唯一在 L1 的 `Reply::failed`。自有的只是局部值（尝试计数、
 //! 抢救结果），不构成新的公开类型面。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
@@ -89,10 +89,10 @@ pub(crate) struct Call<'a> {
     budget: Budget,
 }
 
-/// 输出预算口径：单轮走 deconstruction 闸；多轮按上下文窗口计算剩余空间。
+/// 输出预算口径：单轮走通用输入装箱闸；多轮按上下文窗口计算剩余空间。
 #[derive(Clone, Copy, Debug)]
 enum Budget {
-    Decon,
+    Single,
     Context(u32),
 }
 
@@ -114,7 +114,7 @@ impl<'a> Call<'a> {
             schema_json: req.schema_json.as_deref(),
             temperature: req.temperature,
             timeout: req.timeout,
-            budget: Budget::Decon,
+            budget: Budget::Single,
         }
     }
 
@@ -263,27 +263,11 @@ pub(crate) async fn run_call(
                 });
             }
         }
-    } else if ctx.extraction_identity_batch() {
-        let (system_tokens, prompt_tokens, fits_input) =
-            decon_budget(transport, &call).await?;
-        if system_tokens > 4096 || !fits_input || prompt_tokens > 8192 {
-            return Err(Loud {
-                kind: Kind::JsonCallError,
-                note: format!(
-                    "deconstruction token budget exceeded: system={system_tokens}, prompt={prompt_tokens}"
-                ),
-            });
-        }
     }
     // 通用输入装箱契约的真 token 执法（2026-12-19）：最后一条用户消息
-    // （本轮新输入）必须 ≤ 8192 真 tokens，引擎 tokenizer 实测——字符启发式
-    // 在结构/叙事两类内容间差 2 倍，只有真测量不骗人。多轮会话的历史轮
-    // 不计入本轮输入预算（它们的成本由压实几何管理，是另一条轨）。
-    // 安全快路径：最后一条用户消息 ≤ 3500 字符时（即便按极端 2 tok/char 也远低于
-    // 8192），跳过 `/v1/tokenize/text-count` RPC。
-    // 单轮 decon 路径已在上方 decon_budget 核验，此处豁免以免重复计数。
-    if let Budget::Context(_) = call.budget
-        && let Some(last_user) = call.messages.last()
+    // （本轮新输入）必须 ≤ 8192 真 tokens，引擎 tokenizer 实测；
+    // 安全快路径：最后一条用户消息 ≤ 3500 字符时跳过 `/v1/tokenize/text-count` RPC。
+    if let Some(last_user) = call.messages.last()
         && last_user.content.chars().count() > 3_500
     {
         let input_tokens = transport
@@ -334,14 +318,17 @@ pub(crate) async fn run_call(
                         last_produced,
                     );
                 }
-                // 服务器抖动类（server_error 流错误 / 流空闲死流 / 5xx / 503 与带
-                // `Retry-After` 的 409）是可重试硬失败：优先遵循 `Retry-After`（封顶 60 s），
-                // 否则指数退避 + 抖动；连接/配置/4xx 鉴权与模型错误直接上抛。
+                // 服务器抖动类（server_error 流错误 / 5xx / 429、503 与带 `Retry-After` 的 409 /
+                // 瞬态连接或超时传输错误）可重试：优先遵循 `Retry-After`（封顶 60 s），
+                // 否则指数退避 + 抖动；永久传输/配置/4xx 鉴权与模型错误直接上抛。
                 if let Some(delay) = transient_retry_delay(&err, u32::from(attempt))
                     && attempt < retries
                 {
-                    eprintln!(
-                        "transient server error (attempt {attempts}): {err}; backing off {delay:?} and retrying"
+                    tracing::warn!(
+                        attempt = attempts,
+                        delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+                        error = %err,
+                        "transient server error; backing off and retrying"
                     );
                     tokio::time::sleep(delay).await;
                     continue;
@@ -372,51 +359,23 @@ pub(crate) async fn run_call(
         // 撞帽截断；`incomplete` 信号残留只可能来自服务端上下文耗尽，走截断抢救
         // 而非重试——重试同一输入在同一上下文里只会再耗尽一次。
 
-        // 剥围栏 → 解析（`parse::strip_fence` 是本 crate 内唯一的文本容错实现；
-        // `transport` 不再重复剥除）。
-        let stripped = crate::parse::strip_fence(&text);
+        // 先剥思考段 `<think>...</think>`，再剥代码围栏，防止思考段里的 `{` 干扰 JSON 解析或抢救。
+        let no_think = crate::rep::strip_think(&text);
+        let stripped = crate::parse::strip_fence(&no_think);
         match parse_value(stripped) {
             Ok(obj) => {
-                // 只解析一次 `Value`，供形状判定、schema 复核与空对象判定复用。
-                let parsed = match serde_json::from_str::<serde_json::Value>(obj.get()) {
-                    Ok(value) => Some(value),
-                    Err(_) => None,
-                };
-                // 形状不符（schema 要对象、答复不是对象）⇒ 软失败（三态表）。
-                if let Some(schema_json) = schema_value.as_ref()
-                    && schema_expects_object(schema_json)
-                    && !parsed.as_ref().is_some_and(serde_json::Value::is_object)
-                {
-                    notes.push(Note::SchemaMismatch {
-                        path: "$".to_string(),
-                    });
-                    return failed_reply(notes, text.as_str(), usage, attempts, produced);
-                }
-                if let Some(path) = schema_mismatch(validator.as_deref(), parsed.as_ref())? {
-                    notes.push(Note::SchemaMismatch { path });
-                    return failed_reply(notes, text.as_str(), usage, attempts, produced);
-                }
-                // 合法空值（`{}`）⇒ `Empty` 态（不是失败，也不与 `None` 不二义）。
-                if parsed
-                    .as_ref()
-                    .is_some_and(|value| matches!(value.as_object(), Some(map) if map.is_empty()))
-                {
-                    return Ok(kernel::schema::chat_json::Reply::empty(
-                        text.as_str(),
-                        usage,
-                        attempts,
-                    )
-                    .with_incomplete(incomplete));
-                }
-                return Ok(kernel::schema::chat_json::Reply::ok(
+                return finish_validated_reply(
                     obj,
-                    text.as_str(),
+                    &text,
                     usage,
                     attempts,
                     produced,
-                    Vec::new(),
-                )
-                .with_incomplete(incomplete));
+                    incomplete,
+                    false,
+                    schema_value.as_ref(),
+                    validator.as_deref(),
+                    &mut notes,
+                );
             }
             Err(err) => {
                 // 截断抢救：本 crate 内唯一实现（`parse::salvage_truncated_json`）。
@@ -424,36 +383,18 @@ pub(crate) async fn run_call(
                 if let Some(salvaged) = salvaged
                     && let Ok(obj) = parse_value(&salvaged)
                 {
-                    let parsed = match serde_json::from_str::<serde_json::Value>(obj.get()) {
-                        Ok(value) => Some(value),
-                        Err(_) => None,
-                    };
-                    if let Some(path) = schema_mismatch(validator.as_deref(), parsed.as_ref())? {
-                        notes.push(Note::SchemaMismatch { path });
-                        return failed_reply(notes, text.as_str(), usage, attempts, produced);
-                    }
-                    if parsed
-                        .as_ref()
-                        .is_some_and(|value| matches!(value.as_object(), Some(map) if map.is_empty()))
-                    {
-                        return Ok(kernel::schema::chat_json::Reply::empty(
-                            text.as_str(),
-                            usage,
-                            attempts,
-                        )
-                        .with_salvaged()
-                        .with_incomplete(incomplete));
-                    }
-                    return Ok(kernel::schema::chat_json::Reply::ok(
+                    return finish_validated_reply(
                         obj,
-                        text.as_str(),
+                        &text,
                         usage,
                         attempts,
                         produced,
-                        Vec::new(),
-                    )
-                    .with_salvaged()
-                    .with_incomplete(incomplete));
+                        incomplete,
+                        true,
+                        schema_value.as_ref(),
+                        validator.as_deref(),
+                        &mut notes,
+                    );
                 }
                 // 生成无帽 ⇒ 截断只可能源于服务端上下文耗尽或流中断；
                 // 「看着像被截断的 JSON」记截断说明，其余记解析说明。
@@ -492,50 +433,56 @@ pub(crate) async fn run_call(
     )
 }
 
-const DECON_MAX_INPUT_BYTES: usize = 64 * 1024;
-const DECON_MAX_INPUT_TOKENS: usize = 4_096;
-const DECON_MAX_PROMPT_TOKENS: usize = 8_192;
-const MAX_RETRY_AFTER_S: u64 = 60;
-
-pub(crate) async fn decon_budget(
-    transport: &Transport,
-    call: &Call<'_>,
-) -> Result<(usize, usize, bool), Loud> {
-    let input_text = call
-        .messages
-        .last()
-        .map_or("", |message| message.content.as_str());
-    if input_text.len() > DECON_MAX_INPUT_BYTES {
-        return Ok((0, usize::MAX, false));
+#[expect(
+    clippy::too_many_arguments,
+    reason = "direct-parse and salvage paths share one post-parse validator and reply builder"
+)]
+fn finish_validated_reply(
+    obj: Box<serde_json::value::RawValue>,
+    text: &str,
+    usage: Usage,
+    attempts: u32,
+    produced: u32,
+    incomplete: bool,
+    salvaged: bool,
+    schema_value: Option<&serde_json::Value>,
+    validator: Option<&jsonschema::Validator>,
+    notes: &mut Vec<Note>,
+) -> Result<kernel::schema::chat_json::Reply, Loud> {
+    // 只解析一次 `Value`，供形状判定、schema 复核与空对象判定复用。
+    let parsed = serde_json::from_str::<serde_json::Value>(obj.get()).ok();
+    // 形状不符（schema 要对象、答复不是对象）⇒ 软失败（三态表）。
+    if let Some(schema_json) = schema_value
+        && schema_expects_object(schema_json)
+        && !parsed.as_ref().is_some_and(serde_json::Value::is_object)
+    {
+        notes.push(Note::SchemaMismatch {
+            path: "$".to_string(),
+        });
+        return failed_reply(std::mem::take(notes), text, usage, attempts, produced);
     }
-    let body = build_body(transport, call);
-    let mut system_body = body.clone();
-    if system_body.messages.len() > 1 {
-        let _: Option<crate::transport::Message> = system_body.messages.pop();
+    if let Some(path) = schema_mismatch(validator, parsed.as_ref())? {
+        notes.push(Note::SchemaMismatch { path });
+        return failed_reply(std::mem::take(notes), text, usage, attempts, produced);
     }
-    let system = transport
-        .count_chat(&system_body)
-        .await
-        .map_err(Loud::from)?;
-    let prompt = match transport.count_chat(&body).await {
-        Ok(n) => n,
-        Err(crate::error::Error::BadStatus {
-            status: 400 | 413, ..
-        }) => return Ok((system, usize::MAX, false)),
-        Err(err) => return Err(Loud::from(err)),
+    // 合法空值（`{}`）⇒ `Empty` 态（不是失败，也不与 `None` 二义）。
+    let reply = if parsed
+        .as_ref()
+        .is_some_and(|value| matches!(value.as_object(), Some(map) if map.is_empty()))
+    {
+        kernel::schema::chat_json::Reply::empty(text, usage, attempts)
+    } else {
+        kernel::schema::chat_json::Reply::ok(obj, text, usage, attempts, produced, Vec::new())
     };
-    let input = match transport.count_text(call.model, input_text).await {
-        Ok(n) => n,
-        Err(crate::error::Error::BadStatus {
-            status: 400 | 413, ..
-        }) => return Ok((system, prompt, false)),
-        Err(err) => return Err(Loud::from(err)),
+    let reply = if salvaged {
+        reply.with_salvaged()
+    } else {
+        reply
     };
-    eprintln!(
-        "[decon-token-budget] system={system} input={input} prompt={prompt} limit={DECON_MAX_PROMPT_TOKENS}"
-    );
-    Ok((system, prompt, input <= DECON_MAX_INPUT_TOKENS))
+    Ok(reply.with_incomplete(incomplete))
 }
+
+const MAX_RETRY_AFTER_S: u64 = 60;
 
 fn record_diagnostic(transport: &Transport, detail: &str) {
     if let Ok(mut diagnostics) = transport.response_diagnostics.lock()
@@ -555,7 +502,7 @@ fn record_diagnostic(transport: &Transport, detail: &str) {
 fn transient_retry_delay(err: &crate::error::Error, attempt: u32) -> Option<Duration> {
     match err {
         crate::error::Error::BadStatusRetry {
-            status: 503 | 409,
+            status: 429 | 503 | 409,
             retry_after_s,
             ..
         } => {
@@ -570,7 +517,7 @@ fn transient_retry_delay(err: &crate::error::Error, attempt: u32) -> Option<Dura
         {
             Some(backoff_delay(attempt))
         }
-        crate::error::Error::StreamIdle { .. } | crate::error::Error::Transport(_) => {
+        crate::error::Error::Transport(e) if e.is_timeout() || e.is_connect() => {
             Some(backoff_delay(attempt))
         }
         crate::error::Error::BadStatus { status, .. } if *status >= 500 => {
@@ -583,15 +530,69 @@ fn transient_retry_delay(err: &crate::error::Error, attempt: u32) -> Option<Dura
 const SCHEMA_VALIDATOR_CACHE_CAP: usize = 64;
 
 const SHA256_K: [u32; 64] = [
-    0x428a_2f98, 0x7137_4491, 0xb5c0_fbcf, 0xe9b5_dba5, 0x3956_c25b, 0x59f1_11f1, 0x923f_82a4,
-    0xab1c_5ed5, 0xd807_aa98, 0x1283_5b01, 0x2431_85be, 0x550c_7dc3, 0x72be_5d74, 0x80de_b1fe,
-    0x9bdc_06a7, 0xc19b_f174, 0xe49b_69c1, 0xefbe_4786, 0x0fc1_9dc6, 0x240c_a1cc, 0x2de9_2c6f,
-    0x4a74_84aa, 0x5cb0_a9dc, 0x76f9_88da, 0x983e_5152, 0xa831_c66d, 0xb003_27c8, 0xbf59_7fc7,
-    0xc6e0_0bf3, 0xd5a7_9147, 0x06ca_6351, 0x1429_2967, 0x27b7_0a85, 0x2e1b_2138, 0x4d2c_6dfc,
-    0x5338_0d13, 0x650a_7354, 0x766a_0abb, 0x81c2_c92e, 0x9272_2c85, 0xa2bf_e8a1, 0xa81a_664b,
-    0xc24b_8b70, 0xc76c_51a3, 0xd192_e819, 0xd699_0624, 0xf40e_3585, 0x106a_a070, 0x19a4_c116,
-    0x1e37_6c08, 0x2748_774c, 0x34b0_bcb5, 0x391c_0cb3, 0x4ed8_aa4a, 0x5b9c_ca4f, 0x682e_6ff3,
-    0x748f_82ee, 0x78a5_636f, 0x84c8_7814, 0x8cc7_0208, 0x90be_fffa, 0xa450_6ceb, 0xbef9_a3f7,
+    0x428a_2f98,
+    0x7137_4491,
+    0xb5c0_fbcf,
+    0xe9b5_dba5,
+    0x3956_c25b,
+    0x59f1_11f1,
+    0x923f_82a4,
+    0xab1c_5ed5,
+    0xd807_aa98,
+    0x1283_5b01,
+    0x2431_85be,
+    0x550c_7dc3,
+    0x72be_5d74,
+    0x80de_b1fe,
+    0x9bdc_06a7,
+    0xc19b_f174,
+    0xe49b_69c1,
+    0xefbe_4786,
+    0x0fc1_9dc6,
+    0x240c_a1cc,
+    0x2de9_2c6f,
+    0x4a74_84aa,
+    0x5cb0_a9dc,
+    0x76f9_88da,
+    0x983e_5152,
+    0xa831_c66d,
+    0xb003_27c8,
+    0xbf59_7fc7,
+    0xc6e0_0bf3,
+    0xd5a7_9147,
+    0x06ca_6351,
+    0x1429_2967,
+    0x27b7_0a85,
+    0x2e1b_2138,
+    0x4d2c_6dfc,
+    0x5338_0d13,
+    0x650a_7354,
+    0x766a_0abb,
+    0x81c2_c92e,
+    0x9272_2c85,
+    0xa2bf_e8a1,
+    0xa81a_664b,
+    0xc24b_8b70,
+    0xc76c_51a3,
+    0xd192_e819,
+    0xd699_0624,
+    0xf40e_3585,
+    0x106a_a070,
+    0x19a4_c116,
+    0x1e37_6c08,
+    0x2748_774c,
+    0x34b0_bcb5,
+    0x391c_0cb3,
+    0x4ed8_aa4a,
+    0x5b9c_ca4f,
+    0x682e_6ff3,
+    0x748f_82ee,
+    0x78a5_636f,
+    0x84c8_7814,
+    0x8cc7_0208,
+    0x90be_fffa,
+    0xa450_6ceb,
+    0xbef9_a3f7,
     0xc671_78f2,
 ];
 
@@ -608,7 +609,9 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
         0x1f83_d9ab,
         0x5be0_cd19,
     ];
-    let bit_len = u64::try_from(bytes.len()).unwrap_or(u64::MAX).wrapping_mul(8);
+    let bit_len = u64::try_from(bytes.len())
+        .unwrap_or(u64::MAX)
+        .wrapping_mul(8);
     let mut padded = Vec::with_capacity(bytes.len().saturating_add(72));
     padded.extend_from_slice(bytes);
     padded.push(0x80);
@@ -616,12 +619,10 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
         padded.push(0);
     }
     padded.extend_from_slice(&bit_len.to_be_bytes());
-    for chunk in padded.chunks_exact(64) {
+    for chunk in padded.as_chunks::<64>().0 {
         let mut w = [0u32; 64];
-        for (dst, word_bytes) in w.iter_mut().take(16).zip(chunk.chunks_exact(4)) {
-            if let Ok(arr) = <[u8; 4]>::try_from(word_bytes) {
-                *dst = u32::from_be_bytes(arr);
-            }
+        for (dst, &word_bytes) in w.iter_mut().take(16).zip(chunk.as_chunks::<4>().0) {
+            *dst = u32::from_be_bytes(word_bytes);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
@@ -662,15 +663,25 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
         h[7] = h[7].wrapping_add(hh);
     }
     let mut out = [0u8; 32];
-    for (word, dst) in h.iter().zip(out.chunks_exact_mut(4)) {
+    for (word, dst) in h.iter().zip(out.as_chunks_mut::<4>().0) {
         dst.copy_from_slice(&word.to_be_bytes());
     }
     out
 }
 
-fn validator_cache() -> &'static Mutex<HashMap<[u8; 32], Arc<jsonschema::Validator>>> {
-    static CACHE: OnceLock<Mutex<HashMap<[u8; 32], Arc<jsonschema::Validator>>>> = OnceLock::new();
-    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+struct ValidatorCache {
+    entries: HashMap<[u8; 32], Arc<jsonschema::Validator>>,
+    order: VecDeque<[u8; 32]>,
+}
+
+fn validator_cache() -> &'static Mutex<ValidatorCache> {
+    static CACHE: OnceLock<Mutex<ValidatorCache>> = OnceLock::new();
+    CACHE.get_or_init(|| {
+        Mutex::new(ValidatorCache {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        })
+    })
 }
 
 fn cached_validator(
@@ -680,8 +691,8 @@ fn cached_validator(
     let key = sha256_bytes(schema_text.as_bytes());
     let cache = validator_cache();
     let hit = match cache.lock() {
-        Ok(guard) => guard.get(&key).cloned(),
-        Err(poisoned) => poisoned.into_inner().get(&key).cloned(),
+        Ok(guard) => guard.entries.get(&key).cloned(),
+        Err(poisoned) => poisoned.into_inner().entries.get(&key).cloned(),
     };
     if let Some(validator) = hit {
         return Ok(validator);
@@ -699,13 +710,16 @@ fn cached_validator(
         Ok(guard) => guard,
         Err(poisoned) => poisoned.into_inner(),
     };
-    if !guard.contains_key(&key)
-        && guard.len() >= SCHEMA_VALIDATOR_CACHE_CAP
-        && let Some(evict_key) = guard.keys().next().copied()
-    {
-        guard.remove(&evict_key);
+    if !guard.entries.contains_key(&key) {
+        while guard.entries.len() >= SCHEMA_VALIDATOR_CACHE_CAP {
+            let Some(evict_key) = guard.order.pop_front() else {
+                break;
+            };
+            guard.entries.remove(&evict_key);
+        }
+        guard.order.push_back(key);
+        guard.entries.insert(key, Arc::clone(&built));
     }
-    guard.insert(key, Arc::clone(&built));
     Ok(built)
 }
 
@@ -731,7 +745,7 @@ fn schema_mismatch(
         return Ok(Some("$".into()));
     };
     let mut first = None;
-    for err in validator.iter_errors(&value) {
+    for err in validator.iter_errors(value) {
         let schema_path = err.schema_path().to_string();
         let instance_path = err.instance_path().to_string();
         let parts: Vec<_> = schema_path.split('/').collect();

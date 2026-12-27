@@ -14,9 +14,9 @@ use core::fmt::Write as _;
 
 use crate::schema::model::Digest;
 
-/// 缓存键的入参面：七个占位符各自的值。
+/// 缓存键的入参面：六个输入字段（第 7 段为固定版本字面 `3`）。
 ///
-/// 字段面照规格 §3 `cache.rs` 的类型面逐字落地（七字段，一个不多一个不少）。
+/// 字段面照规格 §3 `cache.rs` 的类型面逐字落地（六字段 + 固定版本段 `3`，共七段）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Parts {
     /// 模型名。

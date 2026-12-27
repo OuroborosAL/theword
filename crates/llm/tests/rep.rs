@@ -66,3 +66,36 @@ fn guard_非复读串不熔断() {
     let mut guard = Guard::new(Some(1));
     assert_eq!(guard.check("这是一段不会复读的普通回答。"), None);
 }
+
+#[test]
+fn guard_cjk_48_char_cycle_and_utf8_boundaries() {
+    // Exactly 48 CJK characters (144 UTF-8 bytes) repeated 3 times.
+    let cjk_unit: String = "天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏闰余成岁律吕调阳云腾致雨露结为霜金生丽水玉出昆冈".chars().take(48).collect();
+    assert_eq!(cjk_unit.chars().count(), 48);
+    assert_eq!(cjk_unit.len(), 144);
+    let joined = cjk_unit.repeat(3);
+    let mut guard = Guard::new(Some(48));
+    let tripped = guard.check(&joined);
+    assert_matches!(tripped.as_deref(), Some(w) if w == cjk_unit);
+
+    // Mixed ASCII + CJK 48-char cycle.
+    let mixed: String = "ab天cd地ef玄gh黄ij宇kl宙mn洪op荒qr日st月uv盈wx昃yz辰01宿23列45张"
+        .chars()
+        .take(48)
+        .collect();
+    assert_eq!(mixed.chars().count(), 48);
+    let mut mixed_guard = Guard::new(Some(48));
+    assert_matches!(mixed_guard.check(&mixed.repeat(3)).as_deref(), Some(w) if w == mixed);
+
+    // 47-char non-repeating CJK tail with extra prefix should not trip.
+    let short_tail = "甲乙丙丁戊己庚辛壬癸子丑寅卯辰巳午未申酉戌亥一二三四五六七八九十零壹贰叁肆伍陆柒捌玖拾佰仟万亿";
+    assert_eq!(short_tail.chars().count(), 47);
+    let mut non_trip = Guard::new(Some(48));
+    assert_eq!(non_trip.check(&format!("前缀{short_tail}尾")), None);
+}
+
+#[test]
+fn strip_think_before_json_preserves_clean_payload() {
+    let raw = "<think>考虑 {\"fake\": 999} 后决定输出</think>\n{\"choice\": 2}";
+    assert_eq!(strip_think(raw), "{\"choice\": 2}");
+}

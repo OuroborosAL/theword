@@ -1,4 +1,4 @@
-//! `narrative_agent`（L5）crate 根：十二条 `pub mod` 声明 + 按模块分组的显式 `pub use` 清单
+//! `mind::persona`：五条 `pub mod` 声明 + 按模块分组的显式 `pub use` 清单
 //! + 内联 `pub mod error`。
 //!
 //! 导出面纪律（`02-crate与目标文件.md:15`）：本文件是库 crate 的唯一导出面，跨 crate 可见的
@@ -22,11 +22,14 @@
 //! 本 crate 不定义第二份 `Persona`（闭集唯一，`02-crate与目标文件.md:21`），crate 根按
 //! `pub use persona::Persona;` 转发该名字（`:2154`）。
 
-
 /// 战斗模块（combat / combat_mc）已暂时归档至 `archive/cut_wave4_combat_20261226/`，待开发战斗系统时恢复。
 /// 洞识判定：一个泛型 `judge` 骨架 + crate 级错误根的 `Judge` 失败面。
 pub mod construction;
 /// 画像四件事：转发 L1 的 `Persona`。
+#[expect(
+    clippy::module_inception,
+    reason = "保持既有模块路径 mind::persona::persona"
+)]
 pub mod persona;
 /// 人物行为模板库：按画像八字段索引的行为模板。
 pub mod persona_templates;

@@ -101,6 +101,44 @@ pub struct Sky {
 }
 
 impl Weather {
+    /// 直接从配置段 `crate::mech::config::Weather` 构造（免除 JSON 往返）。
+    pub fn from_config(
+        space: &Space,
+        params: &crate::mech::config::Weather,
+        phase0: f64,
+    ) -> Result<Weather, Error> {
+        let canvas_cap = usize::try_from(params.canvas_cap).map_err(|_| Error::Config {
+            origin: PathBuf::from("worldsim.yaml"),
+            line: 0,
+            why: Config::OutOfRange {
+                key: "weather.canvas_cap",
+            },
+        })?;
+        Self::new(
+            space,
+            Weather {
+                enabled: params.enabled,
+                period: params.period,
+                speed: params.speed,
+                peak: params.peak,
+                indoor_factor: params.indoor_factor,
+                dose_rate: params.dose_rate,
+                dose_decay: params.dose_decay,
+                band_w: params.band_w,
+                tier_bounds: params.tier_bounds,
+                canvas_cap,
+                forced_level: params.forced_level,
+                base: BTreeMap::new(),
+                indoor: BTreeMap::new(),
+                dust: BTreeMap::new(),
+                phase0: 0.0,
+                level: 0.0,
+                round_no: 0,
+            },
+            phase0,
+        )
+    }
+
     /// 构造期闸：四界严格递增，否则构造期 `Err`。
     ///
     /// `phase0` 是世界相位偏移（弧度，调用方从世界种子派生）：只平移强度/尘带

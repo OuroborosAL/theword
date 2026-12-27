@@ -82,7 +82,7 @@ impl Store {
     /// `prev=None`，状态原子 `prev` 链每经一次重开就断一次——那正是本条要修的缺陷。
     pub fn open(dir: &Path, stream: Arc<Stream>) -> Result<Store, Error> {
         ensure_dir(dir)?;
-        let state = read_snapshot(&dir.join(STATE_FILE))?;
+        let (state, created) = read_snapshot(&dir.join(STATE_FILE))?;
         let last_aid = resume_last_aid(&stream, &state);
         let store = Store {
             dir: dir.to_path_buf(),
@@ -90,7 +90,9 @@ impl Store {
             last_aid,
             stream,
         };
-        store.persist()?;
+        if created {
+            store.persist()?;
+        }
         Ok(store)
     }
 
@@ -249,12 +251,12 @@ fn content_of(key: &str, value: &Value) -> Result<String, Error> {
     canonical_json(&Value::Object(map)).map_err(Error::Schema)
 }
 
-/// 读回 `state.json`：缺档按 L1 的 [`Snapshot`] 初值新建；坏档即 `Err(Error::Schema(..))`。
-fn read_snapshot(path: &Path) -> Result<Snapshot, Error> {
+/// 读回 `state.json`：缺档按 L1 的 [`Snapshot`] 初值新建（返回 `created = true`）；坏档即 `Err`。
+fn read_snapshot(path: &Path) -> Result<(Snapshot, bool), Error> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(initial_snapshot());
+            return Ok((initial_snapshot(), true));
         }
         Err(source) => return Err(io_error(path, source)),
     };
@@ -264,7 +266,7 @@ fn read_snapshot(path: &Path) -> Result<Snapshot, Error> {
         )))
     })?;
     snapshot.validate().map_err(Error::Schema)?;
-    Ok(snapshot)
+    Ok((snapshot, false))
 }
 
 /// L1 的 [`Snapshot`] 初值（缺档时新建）：`version` = `SCHEMA_VERSION`、`turn` = 0、

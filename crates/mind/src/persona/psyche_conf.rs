@@ -3,8 +3,8 @@
 //! 两条出口：
 //!
 //! - [`from_psyche`]：纯投影，零 LLM、零 IO（心理配置 → 画像八键）；
-//! - [`augment`]：一次判定位点调用（[`SITE`] = `construction.psychoanalytic_screen`，
-//!   `08-能力-底座与叙事侧.md:190`），把心理配置里画像缺的内容补齐。
+//! - [`augment`]：一次判定位点调用（[`SITE`] = `construction.persona_patch`），
+//!   把心理配置里画像缺的内容补齐。
 //!
 //! 降级：判定不可用 / 载荷坏 / 载荷带表外键 ⇒ 记账后返回**原画像**，不走 `Err`
 //! （`05-涌现叙事与小说构造.md:496`），不新开错误枚举（`01-契约与错误面.md:156`）。
@@ -18,9 +18,7 @@ use core::fmt::Write as _;
 
 use kernel::schema::consts::{Domain, Model};
 use kernel::schema::port::{Ask, Ctx, Kind, Request, Sink};
-use kernel::schema::tuning::{
-    NARRATIVE_AGENT_PSYCHE_CONF_TEMPERATURE,
-};
+use kernel::schema::tuning::NARRATIVE_AGENT_PSYCHE_CONF_TEMPERATURE;
 use serde::Deserialize;
 
 use crate::persona::persona::Persona;
@@ -292,9 +290,9 @@ mod tests {
     use std::sync::Mutex;
     use std::task::{Context, Poll, Waker};
 
+    use crate::primitives::models::{Freud, Jung, Psyche};
     use kernel::schema::consts::Model;
     use kernel::schema::port::{Ask, Kind, Loud, Pending, Reply, Request, Sink};
-    use crate::primitives::models::{Freud, Jung, Psyche};
 
     use super::{SITE, augment, from_psyche};
     use crate::persona::persona::Persona;

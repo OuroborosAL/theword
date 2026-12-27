@@ -27,7 +27,6 @@
 //! }
 //! ```
 
-
 // 模块声明（specs/world_asm.md §2 模块清单：`engine` / `world` / `turn`；登记模块数仍是 3）。
 /// 回合与恢复引擎：`begin_turn` / `run_turn` / `commit_turn` / `resume` / `run_round`。
 pub mod engine;

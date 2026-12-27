@@ -42,7 +42,8 @@ use kernel::schema::value::canonical_json;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::mech::economy::Cat;
+/// 交割账行的解析单源来自 `crate::mech::economy`。
+use crate::mech::economy::{Cat, parse_ledger_row};
 use crate::mech::{Error, Reconcile};
 
 // —— 闭集 ——
@@ -86,22 +87,90 @@ pub const COST_KEYS: [&str; 7] = [
     "budget_spent",
 ];
 
+/// 成本台账文件路径（单源）。
+pub(crate) fn cost_file_path(run_dir: &Path) -> PathBuf {
+    run_dir.join(AUDIT_DIR).join(COST_FILE)
+}
+
+/// 读取既有 `cost.jsonl` 各增量行，还原累计计数面与降级总笔数（无行或缺失 ⇒ `None`）。
+pub(crate) fn load_cumulative_cost(run_dir: &Path) -> Option<(Counters, u64)> {
+    let text = fs::read_to_string(cost_file_path(run_dir)).ok()?;
+    let mut counters = Counters::default();
+    let mut degrade_total = 0_u64;
+    let mut saw_any = false;
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Ok(Value::Object(map)) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        saw_any = true;
+        if let Some(sub) = map.get("calls_by_task").and_then(Value::as_object) {
+            for (k, v) in sub {
+                let slot = counters.calls_by_task.entry(k.clone()).or_insert(0);
+                *slot = slot.saturating_add(v.as_u64().unwrap_or(0));
+            }
+        }
+        if let Some(sub) = map.get("chars_by_task").and_then(Value::as_object) {
+            for (k, v) in sub {
+                let slot = counters.chars_by_task.entry(k.clone()).or_insert(0);
+                *slot = slot.saturating_add(v.as_u64().unwrap_or(0));
+            }
+        }
+        degrade_total =
+            degrade_total.saturating_add(map.get("degrade_n").and_then(Value::as_u64).unwrap_or(0));
+        counters.judge_ok = counters
+            .judge_ok
+            .saturating_add(map.get("judge_ok").and_then(Value::as_u64).unwrap_or(0));
+        counters.judge_failed = counters
+            .judge_failed
+            .saturating_add(map.get("judge_failed").and_then(Value::as_u64).unwrap_or(0));
+        counters.budget_spent = counters
+            .budget_spent
+            .saturating_add(map.get("budget_spent").and_then(Value::as_u64).unwrap_or(0));
+    }
+    saw_any.then_some((counters, degrade_total))
+}
+
+/// 生成一条七键增量成本行的 JSON 值（单源复用 `cost_value`）。
+pub(crate) fn cost_delta_value(
+    round: u64,
+    base: &Counters,
+    current: &Counters,
+    degrade_delta: u64,
+) -> Value {
+    let calls_by_task = saturating_delta_map(&base.calls_by_task, &current.calls_by_task);
+    let chars_by_task = saturating_delta_map(&base.chars_by_task, &current.chars_by_task);
+    let row = Cost {
+        round,
+        calls_by_task,
+        chars_by_task,
+        degrade_n: degrade_delta,
+        judge_ok: current.judge_ok.saturating_sub(base.judge_ok),
+        judge_failed: current.judge_failed.saturating_sub(base.judge_failed),
+        budget_spent: current.budget_spent.saturating_sub(base.budget_spent),
+    };
+    cost_value(&row)
+}
+
+fn saturating_delta_map(
+    base: &BTreeMap<String, u64>,
+    current: &BTreeMap<String, u64>,
+) -> BTreeMap<String, u64> {
+    let mut out = BTreeMap::new();
+    for (k, &after) in current {
+        let before = base.get(k).copied().unwrap_or(0);
+        let delta = after.saturating_sub(before);
+        if delta > 0 {
+            out.insert(k.clone(), delta);
+        }
+    }
+    out
+}
+
 /// 回滚留痕行的四键面。
 const ROLLBACK_KEYS: [&str; 4] = ["round", "target", "kind", "reason"];
-
-/// 交割账行的十键面（`crate::mech::economy` 交割行键面的有意镜像）。
-const LEDGER_KEYS: [&str; 10] = [
-    "cat",
-    "mode",
-    "src",
-    "dst",
-    "good",
-    "qty",
-    "src_acct",
-    "dst_acct",
-    "evidence_aid",
-    "why",
-];
 
 // —— 类型面 ——
 
@@ -256,6 +325,20 @@ impl<'a> Audit<'a> {
     /// 本方法是**守恒不平的唯一错误面**（`02-crate与目标文件.md:170`）；经济侧不持第二
     /// 口径。账行字段不合形 ⇒ `Err(.. Reconcile::BadRow { .. })`。
     pub fn check_conservation(&self, lo_round: u64, hi_round: u64) -> Result<(), Error> {
+        self.check_conservation_inner(lo_round, hi_round, false)
+    }
+
+    /// 闭区间守恒对账：重算 `[lo_round, hi_round]` 内的交割账行（含 `turn == 0` 建档期入账与首回合结算）。
+    pub fn check_conservation_inclusive(&self, lo_round: u64, hi_round: u64) -> Result<(), Error> {
+        self.check_conservation_inner(lo_round, hi_round, true)
+    }
+
+    fn check_conservation_inner(
+        &self,
+        lo_round: u64,
+        hi_round: u64,
+        inclusive_lo: bool,
+    ) -> Result<(), Error> {
         let log =
             kernel::store::eventlog::Log::open(&self.run_dir).map_err(|_| bad_row(EVENTS_FILE))?;
         let mut produced: BTreeMap<String, i64> = BTreeMap::new();
@@ -268,7 +351,12 @@ impl<'a> Audit<'a> {
             let Some(turn) = u64::try_from(event.when.turn).ok() else {
                 continue;
             };
-            if turn <= lo_round || turn > hi_round {
+            let below = if inclusive_lo {
+                turn < lo_round
+            } else {
+                turn <= lo_round
+            };
+            if below || turn > hi_round {
                 continue;
             }
             let entry = parse_ledger(&event.text)?;
@@ -452,51 +540,15 @@ struct Entry {
     dst_acct: String,
 }
 
-/// 解析一条交割账行文本（非 JSON ⇒ 不合形）。
-///
-/// 键面十键是 `crate::mech::economy` 交割行键面的有意镜像；缺键 / 值不合形 ⇒
-/// `Reconcile::BadRow { field }`（`field` 取静态键名）。多余键不判不合形（守恒重算
-/// 只依赖其中五键：分类 / 货品 / 数量 / 两端账户）。
+/// 解析一条交割账行文本（委托经济侧单源 `parse_ledger_row`）。
 fn parse_ledger(text: &str) -> Result<Entry, Error> {
-    let value: Value = serde_json::from_str(text).map_err(|_| bad_row("text"))?;
-    let Some(object) = value.as_object() else {
-        return Err(bad_row("text"));
-    };
-    for key in LEDGER_KEYS {
-        if !object.contains_key(key) {
-            return Err(bad_row(key));
-        }
-    }
-    let Some(category) = object.get("cat").and_then(|v| v.as_str()) else {
-        return Err(bad_row("cat"));
-    };
-    let Ok(category) = Cat::try_from(category) else {
-        return Err(bad_row("cat"));
-    };
-    let Some(good) = object.get("good").and_then(|v| v.as_str()) else {
-        return Err(bad_row("good"));
-    };
-    if good.is_empty() {
-        return Err(bad_row("good"));
-    }
-    let Some(qty) = object.get("qty").and_then(|v| v.as_i64()) else {
-        return Err(bad_row("qty"));
-    };
-    if qty <= 0 {
-        return Err(bad_row("qty"));
-    }
-    let Some(src_acct) = object.get("src_acct").and_then(|v| v.as_str()) else {
-        return Err(bad_row("src_acct"));
-    };
-    let Some(dst_acct) = object.get("dst_acct").and_then(|v| v.as_str()) else {
-        return Err(bad_row("dst_acct"));
-    };
+    let row = parse_ledger_row(text).map_err(bad_row)?;
     Ok(Entry {
-        category,
-        good: good.to_string(),
-        qty,
-        src_acct: src_acct.to_string(),
-        dst_acct: dst_acct.to_string(),
+        category: row.cat,
+        good: row.good,
+        qty: row.qty,
+        src_acct: row.src_acct,
+        dst_acct: row.dst_acct,
     })
 }
 

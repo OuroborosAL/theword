@@ -78,13 +78,13 @@ kernel::wire_closed_set!(Boost {
 // —— 货品与账号字面（参照实现 `worldsim/economy.py:46`） ——
 
 /// 现金货品名（参照实现 `worldsim/economy.py:46` 的 `MONEY_GOOD`）。
-const MONEY: &str = "钱";
+pub(crate) const MONEY: &str = "钱";
 
 /// 口粮货品名（参照实现 `worldsim/economy.py:46` 的 `FOOD_GOOD`）。
-const FOOD: &str = "粮食";
+pub(crate) const FOOD: &str = "粮食";
 
 /// 物料货品名（参照实现 `worldsim/economy.py:46` 的 `MAT_GOOD`）。
-const MATERIAL: &str = "物料";
+pub(crate) const MATERIAL: &str = "物料";
 
 /// 银行账号名前缀（参照实现 `worldsim/economy.py:46` 的 `BANK_PFX`）。
 const BANK: &str = "bank:";
@@ -219,6 +219,118 @@ impl std::fmt::Debug for Economy {
     }
 }
 
+/// 交割账行的十键面（单源定义，供审计与回放共用）。
+pub(crate) const LEDGER_KEYS: [&str; 10] = [
+    "cat",
+    "mode",
+    "src",
+    "dst",
+    "good",
+    "qty",
+    "src_acct",
+    "dst_acct",
+    "evidence_aid",
+    "why",
+];
+
+/// 解析后的交割账行（单源，供 `replay_from_ledger_events` 与 `audit::check_conservation` 共用）。
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LedgerRow {
+    /// 科目三分类。
+    pub(crate) cat: Cat,
+    /// 交割模式（旧测试行或未知模式为 `None`）。
+    pub(crate) mode: Option<Mode>,
+    /// 交付方。
+    pub(crate) src: String,
+    /// 接收方。
+    pub(crate) dst: String,
+    /// 货品名。
+    pub(crate) good: String,
+    /// 数量（正整数）。
+    pub(crate) qty: i64,
+    /// 来源账户（空串 = 无端点）。
+    pub(crate) src_acct: String,
+    /// 去向账户（空串 = 无端点）。
+    pub(crate) dst_acct: String,
+}
+
+/// 严格解析一条十键交割账行文本；不合形时返回静态错误字段名。
+pub(crate) fn parse_ledger_row(text: &str) -> Result<LedgerRow, &'static str> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|_| "text")?;
+    let Some(object) = value.as_object() else {
+        return Err("text");
+    };
+    for key in LEDGER_KEYS {
+        if !object.contains_key(key) {
+            return Err(key);
+        }
+    }
+    let Some(cat_str) = object.get("cat").and_then(serde_json::Value::as_str) else {
+        return Err("cat");
+    };
+    let Ok(cat) = Cat::try_from(cat_str) else {
+        return Err("cat");
+    };
+    let mode = object
+        .get("mode")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|m| Mode::try_from(m).ok());
+    let src = object
+        .get("src")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let dst = object
+        .get("dst")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    let Some(good) = object.get("good").and_then(serde_json::Value::as_str) else {
+        return Err("good");
+    };
+    if good.is_empty() {
+        return Err("good");
+    }
+    let Some(qty) = object.get("qty").and_then(serde_json::Value::as_i64) else {
+        return Err("qty");
+    };
+    if qty <= 0 {
+        return Err("qty");
+    }
+    let Some(src_acct) = object.get("src_acct").and_then(serde_json::Value::as_str) else {
+        return Err("src_acct");
+    };
+    let Some(dst_acct) = object.get("dst_acct").and_then(serde_json::Value::as_str) else {
+        return Err("dst_acct");
+    };
+    Ok(LedgerRow {
+        cat,
+        mode,
+        src,
+        dst,
+        good: good.to_string(),
+        qty,
+        src_acct: src_acct.to_string(),
+        dst_acct: dst_acct.to_string(),
+    })
+}
+
+/// 转移口两端记账符号的唯一计算口径（`transact` 与回放共用）：
+/// `Borrow` 借入增加 `bank.loan`（`+1`），`RepayLoan` 还款减少 `bank.loan`（`-1`）。
+pub(crate) fn tx_signs(mode: Option<Mode>, src_acct: &str, dst_acct: &str) -> (i64, i64) {
+    let src_sign = if mode == Some(Mode::Borrow) && src_acct.starts_with("bank.loan") {
+        1
+    } else {
+        -1
+    };
+    let dst_sign = if mode == Some(Mode::RepayLoan) && dst_acct.starts_with("bank.loan") {
+        -1
+    } else {
+        1
+    };
+    (src_sign, dst_sign)
+}
+
 impl Economy {
     /// 装配期构造：交易台**已装**（`economy` 段一次给定）。
     pub fn new(cfg: config::Economy) -> Economy {
@@ -261,60 +373,160 @@ impl Economy {
         self.installed
     }
 
-    /// 从持久化的 `Axis::Ledger` 事件文本回放内存账户余额（供断点恢复重建 `money`/`holdings`/`bank`）。
+    /// 从持久化的 `Axis::Ledger` 事件回放内存账户余额与幂等键集合（供断点恢复重建）。
     ///
-    /// 只读历史已落盘且通过两闸验证的账行；坏行跳过并返回已成功回放的条数。
+    /// 使用与 `transact` 完全一致的 `parse_ledger_row` 与 `tx_signs` 口径（`Borrow`/`RepayLoan`
+    /// 符号严格对称），同时按 `(mode, src, dst, good, when.turn)` 重建 `keys`。
+    /// 返回 `(applied, skipped)`。
+    pub fn replay_from_ledger_events(&mut self, events: &[Event]) -> (usize, usize) {
+        self.money.clear();
+        self.holdings.clear();
+        self.bank.clear();
+        self.keys.clear();
+        let mut applied = 0usize;
+        let mut skipped = 0usize;
+        for ev in events {
+            let Ok(row) = parse_ledger_row(&ev.text) else {
+                skipped = skipped.saturating_add(1);
+                continue;
+            };
+            if self.apply_parsed_row(&row, Some(ev.when.turn)) {
+                applied = applied.saturating_add(1);
+            } else {
+                skipped = skipped.saturating_add(1);
+            }
+        }
+        (applied, skipped)
+    }
+
+    /// 从持久化的 `Axis::Ledger` 事件文本回放内存账户余额（兼容旧签名，不带回合号故不重建 `keys`）。
+    ///
+    /// 使用与 `transact` 一致的 `parse_ledger_row` 与 `tx_signs` 口径；坏行跳过并返回成功回放条数。
     pub fn replay_from_ledger_texts(&mut self, texts: &[String]) -> usize {
         self.money.clear();
         self.holdings.clear();
         self.bank.clear();
+        self.keys.clear();
         let mut applied = 0usize;
         for text in texts {
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+            let Ok(row) = parse_ledger_row(text) else {
                 continue;
             };
-            let Some(obj) = value.as_object() else {
-                continue;
-            };
-            let Some(cat) = obj.get("cat").and_then(serde_json::Value::as_str) else {
-                continue;
-            };
-            let Some(good) = obj.get("good").and_then(serde_json::Value::as_str) else {
-                continue;
-            };
-            let Some(qty) = obj.get("qty").and_then(serde_json::Value::as_i64) else {
-                continue;
-            };
-            if qty <= 0 {
-                continue;
-            }
-            let src_acct = obj
-                .get("src_acct")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            let dst_acct = obj
-                .get("dst_acct")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or("");
-            let ok = match cat {
-                "produce" => {
-                    dst_acct.is_empty() || self.apply(dst_acct, good, qty, 1).is_ok()
-                }
-                "destroy" => {
-                    src_acct.is_empty() || self.apply(src_acct, good, qty, -1).is_ok()
-                }
-                "transfer" => {
-                    let s_ok = src_acct.is_empty() || self.apply(src_acct, good, qty, -1).is_ok();
-                    let d_ok = dst_acct.is_empty() || self.apply(dst_acct, good, qty, 1).is_ok();
-                    s_ok && d_ok
-                }
-                _ => false,
-            };
-            if ok {
+            if self.apply_parsed_row(&row, None) {
                 applied = applied.saturating_add(1);
             }
         }
         applied
+    }
+
+    /// 按与 `transact` 相同的符号口径将已解析账行回放到内存账本（双端先校验，零半笔改动）。
+    fn apply_parsed_row(&mut self, row: &LedgerRow, turn: Option<i64>) -> bool {
+        let (src_sign, dst_sign) = tx_signs(row.mode, &row.src_acct, &row.dst_acct);
+        match row.cat {
+            Cat::Produce => {
+                if !row.dst_acct.is_empty()
+                    && self.apply(&row.dst_acct, &row.good, row.qty, 1).is_err()
+                {
+                    return false;
+                }
+            }
+            Cat::Destroy => {
+                if !row.src_acct.is_empty()
+                    && self.apply(&row.src_acct, &row.good, row.qty, -1).is_err()
+                {
+                    return false;
+                }
+            }
+            Cat::Transfer => {
+                if !row.src_acct.is_empty()
+                    && self
+                        .check_apply(&row.src_acct, &row.good, row.qty, src_sign)
+                        .is_err()
+                {
+                    return false;
+                }
+                if !row.dst_acct.is_empty()
+                    && self
+                        .check_apply(&row.dst_acct, &row.good, row.qty, dst_sign)
+                        .is_err()
+                {
+                    return false;
+                }
+                if !row.src_acct.is_empty()
+                    && self
+                        .apply(&row.src_acct, &row.good, row.qty, src_sign)
+                        .is_err()
+                {
+                    return false;
+                }
+                if !row.dst_acct.is_empty()
+                    && self
+                        .apply(&row.dst_acct, &row.good, row.qty, dst_sign)
+                        .is_err()
+                {
+                    return false;
+                }
+            }
+        }
+        if let (Some(mode), Some(turn)) = (row.mode, turn) {
+            self.keys.insert(Key {
+                mode,
+                src: row.src.clone(),
+                dst: row.dst.clone(),
+                good: row.good.clone(),
+                turn,
+            });
+        }
+        true
+    }
+
+    /// 纯预检余额增减（写前校验，防止溢出或转负造成半笔提交）。
+    fn check_apply(&self, acct: &str, good: &str, qty: i64, sign: i64) -> Result<(), Error> {
+        let Some((kind, rest)) = acct.split_once(':') else {
+            return Err(economy_error(Trade::BadAccount("account_unparsable")));
+        };
+        let delta = sign.saturating_mul(qty);
+        let (old, label) = match kind {
+            "money" => (self.money.get(rest).copied().unwrap_or(0), "money"),
+            "hold" => (
+                self.holdings
+                    .get(rest)
+                    .and_then(|items| items.get(good))
+                    .copied()
+                    .unwrap_or(0),
+                "hold",
+            ),
+            "bank.deposit" => (
+                self.bank
+                    .get(rest)
+                    .and_then(|items| items.get("deposit"))
+                    .copied()
+                    .unwrap_or(0),
+                "bank",
+            ),
+            "bank.loan" => (
+                self.bank
+                    .get(rest)
+                    .and_then(|items| items.get("loan"))
+                    .copied()
+                    .unwrap_or(0),
+                "bank",
+            ),
+            _ => return Err(economy_error(Trade::BadAccount("account_unparsable"))),
+        };
+        let Some(new) = old.checked_add(delta) else {
+            return Err(economy_error(Trade::NegativeBalance {
+                account: label,
+                got: i64::MIN,
+            }));
+        };
+        if new < 0 {
+            return Err(economy_error(Trade::NegativeBalance {
+                account: label,
+                got: new,
+            }));
+        }
+        Ok(())
     }
 
     /// 账目余额（真源面）：缺账目读作 0。
@@ -577,25 +789,32 @@ impl<'a, S> Deps<'a, S> {
         // ② 见证闸。
         self.witness_gate(mode, src, dst)?;
 
-        // 结算单点：账行先写（事件流），账目后改（状态写口）。
+        // 结算单点：双端算术先预检，零半笔改动；账行先写（事件流），账目后改（状态写口）。
+        let (src_sign, dst_sign) = tx_signs(Some(mode), &src_acct, &dst_acct);
+        if !src_acct.is_empty() {
+            self.economy.check_apply(&src_acct, good, qty, src_sign)?;
+        }
+        if !dst_acct.is_empty() {
+            self.economy.check_apply(&dst_acct, good, qty, dst_sign)?;
+        }
         self.write_ledger(&row, when)?;
-        let src_sign = if mode == Mode::Borrow && src_acct.starts_with("bank.loan") {
-            1
-        } else {
-            -1
-        };
-        let dst_sign = if mode == Mode::RepayLoan && dst_acct.starts_with("bank.loan") {
-            -1
-        } else {
-            1
-        };
+        let old_src = (!src_acct.is_empty()).then(|| self.economy.balance(&src_acct, good));
         if !src_acct.is_empty() {
             let mirror = self.economy.apply(&src_acct, good, qty, src_sign)?;
-            self.write_mirror(mirror)?;
+            if let Err(err) = self.write_mirror(mirror) {
+                let _ = self.economy.apply(&src_acct, good, qty, -src_sign);
+                return Err(err);
+            }
         }
         if !dst_acct.is_empty() {
             let mirror = self.economy.apply(&dst_acct, good, qty, dst_sign)?;
-            self.write_mirror(mirror)?;
+            if let Err(err) = self.write_mirror(mirror) {
+                let _ = self.economy.apply(&dst_acct, good, qty, -dst_sign);
+                if old_src.is_some() {
+                    let _ = self.economy.apply(&src_acct, good, qty, -src_sign);
+                }
+                return Err(err);
+            }
         }
         self.economy.keys.insert(key);
         Ok(row)
@@ -824,12 +1043,13 @@ impl<'a, S> Deps<'a, S> {
         Some(Cell(x, y, z))
     }
 
-    /// 两人的关系值（状态读面）：缺关系读作 0。
+    /// 两人的关系值（状态读面）：统一取规范键 `rel/{src}/{dst}/trust`，缺键或非有限数读作 0。
     fn relation_of(&mut self, src: &str, dst: &str) -> f64 {
         self.store
             .state_mut()
-            .read(&format!("relation/{src}/{dst}"))
+            .read(&format!("rel/{src}/{dst}/trust"))
             .and_then(|entry| entry.value.as_f64())
+            .filter(|v| v.is_finite())
             .unwrap_or(0.0)
     }
 

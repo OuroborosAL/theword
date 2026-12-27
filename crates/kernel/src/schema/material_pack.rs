@@ -868,24 +868,17 @@ fn material_digest(
 /// 构造），截断保留最后 `per_turn` 个回合。
 #[must_use]
 pub fn project_log_tail(events: &[Event], per_turn: Option<NonZeroU32>) -> Vec<Slot> {
-    let mut slots: Vec<Slot> = Vec::new();
+    let mut by_turn: std::collections::BTreeMap<i64, Slot> = std::collections::BTreeMap::new();
     for event in events {
         let turn = event.when.turn;
-        let index = match slots.iter().position(|slot| slot.turn == turn) {
-            Some(index) => index,
-            None => {
-                slots.push(Slot {
-                    turn,
-                    hour: event.when.hour,
-                    actions: Vec::new(),
-                    dialogue: Vec::new(),
-                    non_dialogue_events: Vec::new(),
-                    applied: Vec::new(),
-                });
-                slots.len() - 1
-            }
-        };
-        let slot = &mut slots[index];
+        let slot = by_turn.entry(turn).or_insert_with(|| Slot {
+            turn,
+            hour: event.when.hour,
+            actions: Vec::new(),
+            dialogue: Vec::new(),
+            non_dialogue_events: Vec::new(),
+            applied: Vec::new(),
+        });
         slot.hour = event.when.hour;
         let tick = Tick {
             who: event.who.first().cloned().unwrap_or_default(),
@@ -901,7 +894,7 @@ pub fn project_log_tail(events: &[Event], per_turn: Option<NonZeroU32>) -> Vec<S
             slot.non_dialogue_events.push(tick);
         }
     }
-    slots.sort_by_key(|slot| slot.turn);
+    let mut slots: Vec<Slot> = by_turn.into_values().collect();
 
     let Some(cap) = per_turn else {
         return slots;

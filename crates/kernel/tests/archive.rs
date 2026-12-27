@@ -154,7 +154,18 @@ fn 归档后重开_内存面与落盘面自洽() {
     assert_eq!(rows[0].aid, 3, "存留行是最新的那几条");
     // 回放把归档分片按序并回（归档后仍能按序读）。
     assert_eq!(log.replay(0).unwrap().len(), 5, "回放含归档分片里的旧行");
-    // 恢复：分片并回内存面并移除分片。
+    // 恢复：分片并回内存面并移除分片，且主流件已重写可重开不丢数据。
     log.restore_archive().unwrap();
     assert_eq!(log.replay(0).unwrap().len(), 5);
+    assert!(!dir.join("atoms.archive.jsonl").exists());
+    assert!(!dir.join("edges.archive.jsonl").exists());
+    drop(log);
+
+    // 回归判据：restore_archive 之后重开册，全部旧原子与水位必须完好落盘。
+    let reopened = Log::open(&dir, 4).unwrap();
+    let reopened_rows: Vec<Atom> = reopened.iter().map(|row| row.unwrap()).collect();
+    assert_eq!(reopened_rows.len(), 5, "restore_archive 后重开不得丢原子");
+    assert_eq!(reopened_rows[0].aid, 1);
+    assert_eq!(reopened_rows[4].aid, 5);
+    assert_eq!(reopened.next_aid(), 6, "重开后水位必须续在最大 aid + 1");
 }

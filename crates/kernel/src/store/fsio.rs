@@ -71,13 +71,15 @@ pub fn write_text(
     if let Some(dir) = path.parent() {
         account_leftovers(dir, sink, &mut accounted);
     }
-    // L1 的残 tmp 记账不透传（域内已按固定 note 逐个记过，避免重复记账与口径分裂）。
+    // L1 使用 `atomic_write_text_no_scan` 避免同一次写入对同一目录重复 `read_dir`。
     let result = {
         let mut relay = Relay { inner: &mut *sink };
-        atomic_write_text(path, text, durable, &mut relay)
+        crate::schema::fsio::atomic_write_text_no_scan(path, text, durable, &mut relay)
     };
-    // 写失败时自建 tmp 可能残留：补记一次（主链仍返 `Err`）。
-    if let Some(dir) = path.parent() {
+    // 仅在写失败时补扫一次（成功路径零多余 `read_dir`）。
+    if result.is_err()
+        && let Some(dir) = path.parent()
+    {
         account_leftovers(dir, sink, &mut accounted);
     }
     result.map_err(Error::Fs)

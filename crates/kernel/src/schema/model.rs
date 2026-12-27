@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest as _, Sha256};
 
-use crate::schema::consts::{ATOM_TYPES, EDGE_RELS, ENTRY_TYPES, EVENT_KINDS, PARTITIONS, SCHEMA_VERSION};
+use crate::schema::consts::{
+    ATOM_TYPES, EDGE_RELS, ENTRY_TYPES, EVENT_KINDS, PARTITIONS, SCHEMA_VERSION,
+};
 use crate::schema::error::Error;
 // 本模块只 `use`，不就地定义。
 use crate::schema::tuning::HOURS_PER_DAY;
@@ -591,9 +593,9 @@ pub fn validate_turn_record(r: &Turn) -> Result<(), Error> {
         (Some(before), Some(after)) => {
             let direct = (after - (before + r.hours_advanced)).abs();
             let wrapped_ok = r.hours_advanced >= 0.0
-                && (0.0..24.0).contains(&before)
-                && (0.0..24.0).contains(&after)
-                && ((before + r.hours_advanced).rem_euclid(24.0) - after).abs() <= EPS;
+                && (0.0..HOURS_PER_DAY).contains(&before)
+                && (0.0..HOURS_PER_DAY).contains(&after)
+                && ((before + r.hours_advanced).rem_euclid(HOURS_PER_DAY) - after).abs() <= EPS;
             if direct <= EPS || wrapped_ok {
                 Ok(())
             } else {
@@ -629,24 +631,34 @@ pub struct When {
     pub day: Option<u32>,
 }
 
+/// 共用时间界校验：`turn >= 0`、`tick >= 0`、`hour ∈ [0.0, 24.0]`。
+fn validate_time_bounds(
+    prefix: &str,
+    turn: i64,
+    tick: i64,
+    hour: Option<f64>,
+) -> Result<(), Error> {
+    if turn < 0 {
+        return Err(Error(format!("{prefix}.turn must be >= 0, got {turn}")));
+    }
+    if tick < 0 {
+        return Err(Error(format!("{prefix}.tick must be >= 0, got {tick}")));
+    }
+    if let Some(hour) = hour
+        && !(0.0..=HOURS_PER_DAY).contains(&hour)
+    {
+        return Err(Error(format!(
+            "{prefix}.hour must be within [0.0, 24.0], got {hour}"
+        )));
+    }
+    Ok(())
+}
+
 impl When {
     /// fail-closed 校验：`turn >= 0`、`tick >= 0`、`hour ∈ [0.0, 24.0]`。
     pub fn validate(&self) -> Result<(), Error> {
-        if self.turn < 0 {
-            return Err(Error(format!("when.turn must be >= 0, got {}", self.turn)));
-        }
-        if self.tick < 0 {
-            return Err(Error(format!("when.tick must be >= 0, got {}", self.tick)));
-        }
-        if let Some(hour) = self.hour
-            && !(0.0..=HOURS_PER_DAY).contains(&hour)
-        {
-            return Err(Error(format!(
-                "when.hour must be within [0.0, 24.0], got {hour}"
-            )));
-        }
+        validate_time_bounds("when", self.turn, self.tick, self.hour)
         // `day` 的 u32 类型即其全部校验（非负由类型强制），无需另闸。
-        Ok(())
     }
 }
 
@@ -840,7 +852,7 @@ pub struct Snapshot {
 
 impl Snapshot {
     /// fail-closed 校验：`version == SCHEMA_VERSION`；时间面与 [`When`] 同口径
-    /// （`turn >= 0`、`tick >= 0`、`hour ∈ [0.0, 24.0]`）；`entries` 是对象（serde 面上即 `Map`）。
+    /// （`turn >= 0`、`tick >= 0`、`hour ∈ [0.0, 24.0]`）；并逐项校验 `entries`。
     pub fn validate(&self) -> Result<(), Error> {
         if self.version != SCHEMA_VERSION {
             return Err(Error(format!(
@@ -848,24 +860,11 @@ impl Snapshot {
                 self.version
             )));
         }
-        if self.turn < 0 {
-            return Err(Error(format!(
-                "snapshot.turn must be >= 0, got {}",
-                self.turn
-            )));
-        }
-        if self.tick < 0 {
-            return Err(Error(format!(
-                "snapshot.tick must be >= 0, got {}",
-                self.tick
-            )));
-        }
-        if let Some(hour) = self.hour
-            && !(0.0..=HOURS_PER_DAY).contains(&hour)
-        {
-            return Err(Error(format!(
-                "snapshot.hour must be within [0.0, 24.0], got {hour}"
-            )));
+        validate_time_bounds("snapshot", self.turn, self.tick, self.hour)?;
+        for (key, entry) in &self.entries {
+            entry
+                .validate()
+                .map_err(|err| Error(format!("snapshot.entries[{key}]: {err}")))?;
         }
         Ok(())
     }

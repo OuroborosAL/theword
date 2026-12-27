@@ -48,6 +48,12 @@ pub enum Command {
         /// 运行目录：checkpoint 的读取处。
         #[arg(long)]
         run_dir: PathBuf,
+        /// 配置目录；缺省走缺省根 `configs`。
+        #[arg(long)]
+        config_dir: Option<PathBuf>,
+        /// 续跑推进的回合数（缺省 1）。
+        #[arg(long, default_value_t = 1)]
+        turns: u32,
     },
     /// 诊断既有 `run_dir` 的流件损坏情况（只报告，不删除、不改写）。
     CheckRunDir {

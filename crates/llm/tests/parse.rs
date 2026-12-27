@@ -58,6 +58,13 @@ fn strip_fence_unpaired_returns_original_text() {
     assert_eq!(strip_fence(raw), raw);
 }
 
+/// `strip_fence` 正文 JSON 字符串内含字面 triple backticks 时不被提前截断。
+#[test]
+fn strip_fence_keeps_triple_backticks_inside_json_string() {
+    let raw = "```json\n{\"code\": \"```rs\\nfn f() {}\\n```\"}\n```";
+    assert_eq!(strip_fence(raw), "{\"code\": \"```rs\\nfn f() {}\\n```\"}");
+}
+
 /// `salvage_truncated_json` 截断到一半的 JSON 能抢救：交出的是**可解析**的完整 JSON 值。
 #[test]
 fn salvage_recovers_parseable_json_from_truncated_text() {

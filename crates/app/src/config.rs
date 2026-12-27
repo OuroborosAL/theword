@@ -1,6 +1,4 @@
-//! 配置装载：七份配置一次读定 + 推理服务拉起规格的独立一次读定 + 全工作区唯一的三个 env 读点。
-//!
-//! 纪律：
+//! 配置装载：六份配置一次读定 + 推理服务拉起规格的独立一次读定 + env 读点集中收敛。
 
 use core::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -64,7 +62,7 @@ const INFERENCE_PROGRAM_DIAG: &str = "inference.program";
 /// 参数表的**诊断键名**（`args` 存在但不是字符串数组时进 [`Error::BadValue`] 的 `key` 位）。
 const INFERENCE_ARGS_DIAG: &str = "inference.args";
 
-/// 装配期一次取定的七份配置。
+/// 装配期一次取定的六份配置（四份 worldsim YAML + `strata.toml` + `narrative.toml`）。
 #[derive(Debug)]
 pub struct Config {
     /// 四份 worldsim YAML 一次反序列化出的八段不可变快照。
@@ -78,6 +76,8 @@ pub struct Config {
     /// 模型名：取自 `strata.toml` 的 `[model].name`
     /// （`refactor-spec-v2/03-推理后端与客户端.md:148`）。
     pub model_name: String,
+    /// 可选 `[model].reasoning_effort`（来自同一次 `strata.toml` 读取，不再重复读盘）。
+    pub reasoning_effort: Option<String>,
     /// 日志级别：`RUST_LOG` 解析结果；未设置 ⇒ [`tracing::Level::INFO`]
     /// （`refactor-spec-v2/10-能力-画面组合根与门禁.md:426`）。
     pub log_level: tracing::Level,
@@ -125,11 +125,11 @@ pub enum Error {
     },
 }
 
-/// 一次读定：四份 worldsim YAML + strata.toml + decon.toml + narrative.toml。
+/// 一次读定：四份 worldsim YAML + `strata.toml` + `narrative.toml`（六份配置，每件只读一次）。
 pub fn load(config_dir: &Path) -> Result<Config, Error> {
     let worldsim =
         world::mech::config::snapshot(&config_dir.join(WORLDSIM_DIR)).map_err(snapshot_failure)?;
-    let (strata, model_name) = read_strata(config_dir)?;
+    let (strata, model_name, reasoning_effort) = read_strata(config_dir)?;
     let narrative = read_toml::<mind::adapter::config::Config>(config_dir, NARRATIVE_FILE)?;
     let log_level = log_level()?;
     Ok(Config {
@@ -137,27 +137,18 @@ pub fn load(config_dir: &Path) -> Result<Config, Error> {
         strata,
         narrative,
         model_name,
+        reasoning_effort,
         log_level,
     })
 }
 
 /// Optional `[model].reasoning_effort` from `strata.toml` (e.g. `"low"` for Muse-Glimmer).
 ///
-/// Returns `Ok(None)` when absent or blank, preserving `llm_client`'s default unless explicitly configured.
+/// Kept for callers that only inspect `strata.toml`; [`load`] already parses it once into
+/// [`Config::reasoning_effort`].
 pub fn model_reasoning_effort(config_dir: &Path) -> Result<Option<String>, Error> {
-    let text = read_text(config_dir, STRATA_FILE)?;
-    let path = config_dir.join(STRATA_FILE);
-    let doc = toml::from_str::<toml::Table>(&text).map_err(|source| Error::BadToml {
-        path,
-        source: Box::new(source),
-    })?;
-    let raw = doc
-        .get(MODEL_SECTION)
-        .and_then(|section| section.get("reasoning_effort"))
-        .and_then(toml::Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty());
-    Ok(raw.map(str::to_owned))
+    let (_strata, _model_name, effort) = read_strata(config_dir)?;
+    Ok(effort)
 }
 
 /// `DEGRADE_STRICT` 的启动期读数（env 读点只在本文件）；注入点在 `app::wiring`。
@@ -202,7 +193,8 @@ pub fn inference(config_dir: &Path) -> Result<Inference, Error> {
             key: INFERENCE_PROGRAM_DIAG,
         });
     };
-    if program.trim().is_empty() {
+    let program = program.trim();
+    if program.is_empty() {
         return Err(Error::BadValue {
             key: INFERENCE_PROGRAM_DIAG,
         });
@@ -246,7 +238,6 @@ fn read_text(dir: &Path, file: &'static str) -> Result<String, Error> {
 
 /// 读 `config_dir/<file>` 并反序列化成一个 `Deserialize` 配置件。
 ///
-/// 两个 TOML 配置件（`decon.toml` / `narrative.toml`）共用这条路径：读一次、解析一次，
 /// 语法错与键面不合契约（`deny_unknown_fields` 命中）都落在 [`Error::BadToml`]。
 fn read_toml<T>(dir: &Path, file: &'static str) -> Result<T, Error>
 where
@@ -260,8 +251,8 @@ where
     })
 }
 
-/// 读 `strata.toml`：先取 `[model].name`，再把六字段子表转成客户端配置。
-fn read_strata(dir: &Path) -> Result<(llm::client::Config, String), Error> {
+/// 读 `strata.toml`：一次解析取出 `[model].name`、可选 `[model].reasoning_effort` 与六字段客户端配置。
+fn read_strata(dir: &Path) -> Result<(llm::client::Config, String, Option<String>), Error> {
     let text = read_text(dir, STRATA_FILE)?;
     let path = dir.join(STRATA_FILE);
     let doc = toml::from_str::<toml::Table>(&text).map_err(|source| Error::BadToml {
@@ -284,6 +275,13 @@ fn read_strata(dir: &Path) -> Result<(llm::client::Config, String), Error> {
         });
     }
     let model_name = name.to_string();
+    let reasoning_effort = doc
+        .get(MODEL_SECTION)
+        .and_then(|section| section.get("reasoning_effort"))
+        .and_then(toml::Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
 
     let Some(client) = doc.get(CLIENT_SECTION).and_then(toml::Value::as_table) else {
         return Err(Error::BadValue {
@@ -306,7 +304,7 @@ fn read_strata(dir: &Path) -> Result<(llm::client::Config, String), Error> {
             path,
             source: Box::new(source),
         })?;
-    Ok((strata, model_name))
+    Ok((strata, model_name, reasoning_effort))
 }
 
 /// `world::mech::config::snapshot` 的失败面 → 本文件的四变体。

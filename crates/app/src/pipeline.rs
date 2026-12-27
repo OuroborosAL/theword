@@ -22,6 +22,15 @@ pub const WORLD_BASELINE_FILE: &str = "world_baseline.json";
 /// 角色瞬态心智评估快照落盘档名（供下游只读消费与观测）。
 pub const AGENT_EVAL_FILE: &str = "agent_eval.json";
 
+/// 驱力越阈生成新目标的缺省阈值（供给匮乏度 `1 - supply >= threshold`）。
+const DRIVE_SPAWN_THRESHOLD: f32 = 0.6;
+
+/// 新涌现意图写入意图簿的缺省优先级。
+const DEFAULT_INTENT_PRIORITY: f32 = 0.6;
+
+/// 无涌现目标时的兜底行动文案。
+const DEFAULT_FALLBACK_ACTION: &str = "推进回合";
+
 /// 单个角色的只读心智推演评估结果（驱力越阈目标 + 可选行动排序 + 意图簿计数）。
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct AgentEval {
@@ -45,26 +54,35 @@ pub fn project_agent_eval(
     let mut states = mind::sim::agent_state::States::default();
     let mut out = Vec::with_capacity(view.agents().len());
     for row in view.agents() {
+        // 启发式投影（只读瞬态评估，不回写状态仓）：
+        // `libido_supply → food`, `1 - superego_pressure → rest`,
+        // `narcissistic_supply → social`, `safety → safety`；四维统一钳制到 `0..=1`。
         let (food, rest, social, safety) = match row.needs.as_ref() {
             Some(n) => (
-                n.libido_supply as f32,
-                (1.0 - n.superego_pressure).clamp(0.0, 1.0) as f32,
-                n.narcissistic_supply as f32,
-                n.safety as f32,
+                (n.libido_supply as f32).clamp(0.0, 1.0),
+                ((1.0 - n.superego_pressure) as f32).clamp(0.0, 1.0),
+                (n.narcissistic_supply as f32).clamp(0.0, 1.0),
+                (n.safety as f32).clamp(0.0, 1.0),
             ),
             None => (0.5, 0.5, 0.5, 0.5),
         };
-        let aggr = row.aggression.unwrap_or(0.0) as f32;
-        let anx_val = row.anxiety.map_or(0.2, |a| match a.as_str() {
-            "high" => 0.85,
-            "medium" => 0.5,
-            _ => 0.2,
-        });
+        let aggr = (row.aggression.unwrap_or(0.0) as f32).clamp(0.0, 1.0);
+        let anx_val = match row.anxiety {
+            Some(kernel::schema::material_pack::Anxiety::Calm) => 0.1,
+            Some(kernel::schema::material_pack::Anxiety::Uneasy) => 0.4,
+            Some(kernel::schema::material_pack::Anxiety::Anxious) => 0.7,
+            Some(kernel::schema::material_pack::Anxiety::Panic) => 0.95,
+            None => 0.2,
+        };
         let need_avg = ((food + rest + social + safety) * 0.25).clamp(0.0, 1.0);
         states.write(&row.name, mind::sim::agent_state::Key::Drive, aggr);
         states.write(&row.name, mind::sim::agent_state::Key::Anxiety, anx_val);
         states.write(&row.name, mind::sim::agent_state::Key::Need, need_avg);
-        states.write(&row.name, mind::sim::agent_state::Key::Emotion, anx_val * 0.5);
+        states.write(
+            &row.name,
+            mind::sim::agent_state::Key::Emotion,
+            anx_val * 0.5,
+        );
         states.write(&row.name, mind::sim::agent_state::Key::Attitude, 1.0 - aggr);
 
         let mut drive = mind::sim::drives::Drive {
@@ -89,12 +107,13 @@ pub fn project_agent_eval(
                 tried: Vec::new(),
             },
         };
-        let spawned_goals = mind::sim::drives::spawn_goals_if_threshold(&mut drive, 0.6);
+        let spawned_goals =
+            mind::sim::drives::spawn_goals_if_threshold(&mut drive, DRIVE_SPAWN_THRESHOLD);
         for goal in &spawned_goals {
             pending_book.add(mind::sim::intents::Item {
                 text: goal.clone(),
                 status: mind::sim::intents::Status::Open,
-                priority: 0.6,
+                priority: DEFAULT_INTENT_PRIORITY,
                 agent: row.name.clone(),
             });
         }
@@ -104,11 +123,8 @@ pub fn project_agent_eval(
             .map(|cand| (cand.kind.as_str().to_string(), cand.score))
             .collect();
         let ranked_actions = mind::sim::planning::rank_goals(&raw_goals);
-        let active_intents = mind::sim::intents::decide(
-            pending_book,
-            mind::sim::intents::Strategy::Full,
-            &row.name,
-        );
+        let active_intents =
+            mind::sim::intents::decide(pending_book, mind::sim::intents::Strategy::Full, &row.name);
         out.push(AgentEval {
             agent: row.name.clone(),
             spawned_goals,
@@ -204,30 +220,37 @@ pub fn load_agent_eval(run_dir: &Path) -> Vec<AgentEval> {
     serde_json::from_str(&text).unwrap_or_default()
 }
 
-/// 按回合轮转 `cards.yaml` 中的全部角色并生成回合计划；
-/// 若存在该角色的涌现目标（来自 `project_agent_eval`），优先采用首个目标作为行动文本。
+/// 一次性读取 `cards.yaml` 中的角色名列表（供多回合轮转复用，避免每回合重复读盘）。
 #[must_use]
-pub fn plan_for_turn(
-    run_dir: &Path,
+pub fn load_actor_names(run_dir: &Path) -> Vec<String> {
+    let Ok(text) = std::fs::read_to_string(run_dir.join(crate::wiring::CARDS_FILE)) else {
+        return Vec::new();
+    };
+    let Ok(rows) = serde_yaml::from_str::<Vec<serde_yaml::Value>>(&text) else {
+        return Vec::new();
+    };
+    rows.iter()
+        .filter_map(|row| row.get("name").and_then(serde_yaml::Value::as_str))
+        .map(str::to_string)
+        .collect()
+}
+
+/// 基于已缓存的角色名表生成回合计划（避免每回合重复读取与解析 `cards.yaml`）。
+#[must_use]
+pub fn plan_for_turn_with_actors(
+    actors: &[String],
     turn_index: usize,
     evals: &[AgentEval],
 ) -> Option<world::asm::turn::Plan> {
-    let text = std::fs::read_to_string(run_dir.join("cards.yaml")).ok()?;
-    let rows: Vec<serde_yaml::Value> = serde_yaml::from_str(&text).ok()?;
-    let names: Vec<String> = rows
-        .iter()
-        .filter_map(|row| row.get("name").and_then(serde_yaml::Value::as_str))
-        .map(str::to_string)
-        .collect();
-    if names.is_empty() {
+    if actors.is_empty() {
         return None;
     }
-    let actor = names.get(turn_index % names.len())?;
+    let actor = actors.get(turn_index % actors.len())?;
     let goal = evals
         .iter()
         .find(|e| e.agent == *actor)
         .and_then(|e| e.spawned_goals.first())
-        .map_or("推进回合", String::as_str);
+        .map_or(DEFAULT_FALLBACK_ACTION, String::as_str);
     Some(world::asm::turn::Plan::new(
         actor.clone(),
         world::asm::turn::Kind::Act,
@@ -237,27 +260,78 @@ pub fn plan_for_turn(
     ))
 }
 
+/// 按回合轮转 `cards.yaml` 中的全部角色并生成回合计划；
+/// 若存在该角色的涌现目标（来自 `project_agent_eval`），优先采用首个目标作为行动文本。
+#[must_use]
+pub fn plan_for_turn(
+    run_dir: &Path,
+    turn_index: usize,
+    evals: &[AgentEval],
+) -> Option<world::asm::turn::Plan> {
+    let actors = load_actor_names(run_dir);
+    plan_for_turn_with_actors(&actors, turn_index, evals)
+}
+
 /// 读取 `af_world.{yaml,json}` 中的时代标签 `world_class.era`（不存在或形状不符时返回空串）。
 #[must_use]
 pub fn read_world_era(run_dir: &Path) -> String {
-    for name in ["af_world.yaml", "af_world.json"] {
+    for name in [crate::wiring::AF_WORLD_FILE, "af_world.json"] {
         let Ok(raw) = std::fs::read_to_string(run_dir.join(name)) else {
             continue;
         };
-        let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&raw) else {
-            continue;
+        let era = if name.ends_with(".json") {
+            let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                continue;
+            };
+            val.get("world_class")
+                .and_then(|wc| wc.get("era"))
+                .and_then(serde_json::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
+        } else {
+            let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&raw) else {
+                continue;
+            };
+            val.get("world_class")
+                .and_then(|wc| wc.get("era"))
+                .and_then(serde_yaml::Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_string)
         };
-        if let Some(era) = val
-            .get("world_class")
-            .and_then(|wc| wc.get("era"))
-            .and_then(serde_yaml::Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return era.to_string();
+        if let Some(era) = era {
+            return era;
         }
     }
     String::new()
+}
+
+/// 纯本地刷新角色心智评估快照（零 LLM 调用，供多回合 `chain` / `resume` 回合间更新 `prior_evals`）。
+///
+/// # Errors
+///
+/// 导出或落盘失败时返回简短错误说明。
+pub fn refresh_agent_eval(
+    run_dir: &Path,
+    strict: bool,
+    ledger: &mut kernel::schema::port::Ledger,
+) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
+    let Some(path) = export_material_pack(run_dir, ledger)? else {
+        return Ok((None, Vec::new()));
+    };
+    let view =
+        mind::adapter::adapter_worldsim::load_world(mind::adapter::adapter_worldsim::Input {
+            pack: Some(path.as_path()),
+            events_path: None,
+            per_turn: None,
+            strict,
+        })
+        .map_err(|err| format!("load exported material_pack: {err}"))?;
+    let mut intent_book = mind::sim::intents::Book::default();
+    let evals = project_agent_eval(&view, &mut intent_book);
+    save_agent_eval(run_dir, &evals, ledger)?;
+    Ok((Some(path), evals))
 }
 
 /// `chain` 与 `resume` 共用的收尾导出：
@@ -266,27 +340,25 @@ pub fn read_world_era(run_dir: &Path) -> String {
 /// # Errors
 ///
 /// 导出或落盘失败时返回简短错误说明。
-pub fn finalize_worldsim_artifacts(
+pub async fn finalize_worldsim_artifacts(
     run_dir: &Path,
     asker: &dyn Ask,
     strict: bool,
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
-    let exported = export_material_pack(run_dir, ledger).map_err(|err| format!("{err}"))?;
-    let Some(path) = exported else {
+    let Some(path) = export_material_pack(run_dir, ledger)? else {
         return Ok((None, Vec::new()));
     };
-    let view = mind::adapter::adapter_worldsim::load_world(
-        mind::adapter::adapter_worldsim::Input {
+    let view =
+        mind::adapter::adapter_worldsim::load_world(mind::adapter::adapter_worldsim::Input {
             pack: Some(path.as_path()),
             events_path: None,
             per_turn: None,
             strict,
-        },
-    )
-    .map_err(|err| format!("load exported material_pack: {err}"))?;
+        })
+        .map_err(|err| format!("load exported material_pack: {err}"))?;
     let era = read_world_era(run_dir);
-    let baseline = derive_world_baseline(asker, &era, ledger);
+    let baseline = derive_world_baseline(asker, &era, ledger).await;
     save_world_baseline(run_dir, &baseline, ledger)?;
     let mut intent_book = mind::sim::intents::Book::default();
     let evals = project_agent_eval(&view, &mut intent_book);

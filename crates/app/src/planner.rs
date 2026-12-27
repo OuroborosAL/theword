@@ -50,6 +50,15 @@ pub struct ActionProposal {
     pub trade: Option<TradeProposal>,
 }
 
+/// 规划器默认采样温度。
+pub const PLANNER_TEMPERATURE: f64 = 0.4;
+
+/// 日志预览最大字符数（避免长文本刷屏）。
+const LOG_PREVIEW_CHARS: usize = 160;
+
+/// 经济系统合法货品闭集（与 `world::mech::economy` 同口径）。
+const VALID_GOODS: [&str; 3] = ["钱", "粮食", "物料"];
+
 const PROPOSAL_SCHEMA: &str = r#"{"type":"object","required":["kind","action"],"properties":{"kind":{"type":"string","enum":["act","speech"]},"action":{"type":"string"},"others":{"type":"array","items":{"type":"string"}},"target_location":{"type":["string","null"]},"trade":{"type":["object","null"],"required":["mode","dst","good","qty"],"properties":{"mode":{"type":"string"},"dst":{"type":"string"},"good":{"type":"string"},"qty":{"type":"integer"}}}}}"#;
 
 /// 生成本回合行动提案：优先调用注入的 `Ask` 端口，失败或非法时回退至确定性规则。
@@ -76,7 +85,12 @@ pub async fn propose_action(
     });
     let user = match serde_json::to_string(&prompt) {
         Ok(text) => text,
-        Err(_) => return (deterministic_fallback(perception, goals), ProposalSource::Fallback),
+        Err(_) => {
+            return (
+                deterministic_fallback(perception, goals),
+                ProposalSource::Fallback,
+            );
+        }
     };
     let req = Request {
         model: model.to_string(),
@@ -85,7 +99,7 @@ pub async fn propose_action(
             .to_string(),
         user,
         schema_json: Some(PROPOSAL_SCHEMA.to_string()),
-        temperature: 0.4,
+        temperature: PLANNER_TEMPERATURE,
         timeout: None,
     };
     match port.ask(&req).await {
@@ -93,27 +107,43 @@ pub async fn propose_action(
             if let Some(proposal) = parse_proposal(&reply.text, perception) {
                 (proposal, ProposalSource::Llm)
             } else {
+                let preview: String = reply.text.chars().take(LOG_PREVIEW_CHARS).collect();
+                tracing::warn!(
+                    actor = %perception.actor,
+                    turn = perception.turn,
+                    preview = %preview,
+                    "planner falling back after invalid LLM proposal"
+                );
                 (
                     deterministic_fallback(perception, goals),
                     ProposalSource::Fallback,
                 )
             }
         }
-        Err(_) => (
-            deterministic_fallback(perception, goals),
-            ProposalSource::Fallback,
-        ),
+        Err(err) => {
+            tracing::warn!(
+                actor = %perception.actor,
+                turn = perception.turn,
+                error = %err,
+                "planner falling back after LLM request error"
+            );
+            (
+                deterministic_fallback(perception, goals),
+                ProposalSource::Fallback,
+            )
+        }
     }
 }
 
-/// 严格清洗并校验 LLM 返回的 JSON 提案（非法地点/角色/复读均拦截）。
+/// 严格清洗并校验 LLM 返回的 JSON 提案（剥除思考段与 Markdown 围栏，拦截非法地点/角色/交易/复读）。
 #[must_use]
 pub fn parse_proposal(raw: &str, perception: &Perception) -> Option<ActionProposal> {
     let (cleaned, tripped) = crate::wiring::sanitize_reply_text(raw);
     if tripped.is_some() {
         return None;
     }
-    let mut proposal: ActionProposal = serde_json::from_str(cleaned.trim()).ok()?;
+    let unfenced = llm::parse::strip_fence(cleaned.trim());
+    let mut proposal: ActionProposal = serde_json::from_str(unfenced).ok()?;
     proposal.action = proposal.action.trim().to_string();
     if proposal.action.is_empty() {
         return None;
@@ -123,34 +153,54 @@ pub fn parse_proposal(raw: &str, perception: &Perception) -> Option<ActionPropos
         "act" => "act".to_string(),
         _ => return None,
     };
+    // 过滤非法/自身互动对象并保序去重。
+    let mut seen = std::collections::HashSet::new();
     proposal.others.retain(|name| {
-        name != &perception.actor && perception.other_agents.iter().any(|other| other == name)
+        name != &perception.actor
+            && perception.other_agents.iter().any(|other| other == name)
+            && seen.insert(name.clone())
     });
     if let Some(dest) = proposal.target_location.as_ref()
-        && !perception.places.iter().any(|place| place == dest)
+        && (Some(dest.as_str()) == perception.location.as_deref()
+            || !perception.places.iter().any(|place| place == dest))
     {
+        tracing::debug!(
+            actor = %perception.actor,
+            dest = %dest,
+            current = ?perception.location,
+            "planner dropped redundant or invalid target_location"
+        );
         proposal.target_location = None;
     }
-    if let Some(trade) = proposal.trade.as_ref()
-        && (trade.qty <= 0
-            || trade.good.trim().is_empty()
-            || !perception.other_agents.iter().any(|o| o == &trade.dst))
-    {
-        proposal.trade = None;
+    if let Some(trade) = proposal.trade.as_ref() {
+        let mode_ok = world::mech::economy::Mode::try_from(trade.mode.trim()).is_ok();
+        let good_ok = VALID_GOODS.contains(&trade.good.trim());
+        let dst_ok = trade.dst != perception.actor
+            && perception.other_agents.iter().any(|o| o == &trade.dst);
+        if !mode_ok || !good_ok || trade.qty <= 0 || !dst_ok {
+            tracing::debug!(
+                actor = %perception.actor,
+                mode = %trade.mode,
+                dst = %trade.dst,
+                good = %trade.good,
+                qty = trade.qty,
+                "planner dropped invalid trade proposal"
+            );
+            proposal.trade = None;
+        }
     }
     Some(proposal)
 }
 
 /// 离线确定性规则规划器：依据目标、私有记忆、在场角色与地点给出合理行动。
+///
+/// 仅当目标文本**显式包含某个具体地点名**时才生成跨格移动提案，避免 `"寻求补给"` 等
+/// 驱力目标因模糊匹配 `"寻"` 字而在 `places[0]`/`places[1]` 间无意义往返。
 #[must_use]
 pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> ActionProposal {
     if let Some(goal) = goals.first().filter(|g| !g.trim().is_empty()) {
         let target_location = perception.places.iter().find(|place| {
-            perception.location.as_deref() != Some(place.as_str())
-                && (goal.contains(place.as_str())
-                    || goal.contains("寻")
-                    || goal.contains("前往")
-                    || goal.contains("调查"))
+            perception.location.as_deref() != Some(place.as_str()) && goal.contains(place.as_str())
         });
         return ActionProposal {
             kind: "act".to_string(),

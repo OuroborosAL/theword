@@ -26,7 +26,7 @@ use core::fmt;
 use core::fmt::Write as _;
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Write as _};
+use std::io::{BufRead, BufReader, BufWriter, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -187,6 +187,8 @@ pub struct Stream {
     dir: PathBuf,
     /// 原子流件路径。
     path: PathBuf,
+    /// 追加串行化闸：保证「取号 → 校验 → 写盘 → 入账 → 推进水位」整体原子。
+    append_lock: Mutex<()>,
     /// 追加句柄（原子重写换 inode 后须重开，见 [`Stream::reopen`]）。
     file: Mutex<File>,
     /// 发号计数器（下一个 aid，从 1 起）。
@@ -246,6 +248,7 @@ impl Stream {
         Ok(Stream {
             dir: dir.to_path_buf(),
             path,
+            append_lock: Mutex::new(()),
             file: Mutex::new(file),
             counter: AtomicI64::new(1),
             account: Arc::new(Mutex::new(BTreeMap::new())),
@@ -266,16 +269,22 @@ impl Stream {
         self.append_inner(atom, true)
     }
 
-    /// 追加的内部实现（durable 面只差一次 `sync_data`）。
+    /// 追加的内部实现（durable 面只差一次 `sync_data`）；持 `append_lock` 串行化防止重复 `aid`。
     fn append_inner(&self, atom: &Atom, durable: bool) -> Result<i64, Error> {
+        let _serial = crate::store::lock(&self.append_lock);
         let aid = self.counter.load(Ordering::SeqCst);
+        let Some(next_aid) = aid.checked_add(1) else {
+            return Err(Error::Schema(crate::schema::error::Error(
+                "atomlog: aid 溢出 i64::MAX".to_string(),
+            )));
+        };
         let mut row = atom.clone();
         row.aid = aid;
         row.validate().map_err(Error::Schema)?;
         let line = canonical_line(&row)?;
         self.append_line(&line, durable)?;
         crate::store::lock(&self.account).insert(aid, row);
-        self.counter.store(aid + 1, Ordering::SeqCst);
+        self.counter.store(next_aid, Ordering::SeqCst);
         Ok(aid)
     }
 
@@ -529,7 +538,7 @@ impl Log {
             return Ok(());
         }
         let line = canonical_line(edge)?;
-        append_line_to(&self.dir.join(EDGES_NAME), &line)?;
+        append_line_to(&self.dir.join(EDGES_NAME), &line, false)?;
         self.edges.push(edge.clone());
         self.edge_keys.insert(key);
         Ok(())
@@ -547,12 +556,16 @@ impl Log {
     pub fn iter(&self) -> impl Iterator<Item = Result<Atom, Error>> + '_ {
         let path = self.stream.path().to_path_buf();
         let mut reader = Reader::open(&path);
+        let mut stopped = false;
         std::iter::from_fn(move || {
+            if stopped {
+                return None;
+            }
             loop {
                 match reader.next_line() {
                     Ok(None) => return None,
                     Ok(Some((line, offset, no))) => {
-                        if no == 1 {
+                        if no == 1 && is_header_line(&line) {
                             // 首行是头行（不是数据行），跳过。
                             continue;
                         }
@@ -561,10 +574,16 @@ impl Log {
                         }
                         return Some(match parse_atom_row(&line) {
                             Ok(atom) => Ok(atom),
-                            Err(why) => Err(corrupt(&path, no, offset, why)),
+                            Err(why) => {
+                                stopped = true;
+                                Err(corrupt(&path, no, offset, why))
+                            }
                         });
                     }
-                    Err(err) => return Some(Err(err)),
+                    Err(err) => {
+                        stopped = true;
+                        return Some(Err(err));
+                    }
                 }
             }
         })
@@ -615,13 +634,30 @@ impl Log {
                 },
             );
         }
+        let mut last_aid: Option<i64> = None;
         for (line, offset, no) in Lines::new(&bytes) {
             if no == 1 && is_header_line(line) {
                 continue;
             }
+            if line.is_empty() {
+                continue;
+            }
             scanned += 1;
             match parse_atom_row(line) {
-                Ok(atom) => atoms.push(atom),
+                Ok(atom) => {
+                    if let Some(prev) = last_aid
+                        && atom.aid <= prev
+                    {
+                        corrupt += 1;
+                        if first_bad.is_none() {
+                            first_bad = Some(offset);
+                        }
+                        self.degrade_corrupt();
+                    } else {
+                        last_aid = Some(atom.aid);
+                        atoms.push(atom);
+                    }
+                }
                 // 坏行本身不作为错误出面（宽读口径），只计数 + 记降级账；诊断细节
                 // （解析失败原因）不进报告，报告的坏行证据是 `first_bad_byte_offset`。
                 Err(_why) => {
@@ -739,12 +775,11 @@ impl Log {
         })
     }
 
-    /// 归档后恢复：把归档分片按序并回内存面（§11.4.3）。
-    ///
-    /// 原子分片与边分片一并并回；恢复后归档分片被移除（并回是幂等的：重复恢复
-    /// 同一分片不会产生重复行）。
+    /// 归档后恢复：把归档分片校验并回、持久化重写主流件并更新水位，最后才移除分片（§11.4.3）。
     pub fn restore_archive(&mut self) -> Result<(), Error> {
         let atom_shard = self.dir.join(ATOM_ARCHIVE_NAME);
+        let edge_shard = self.dir.join(EDGE_ARCHIVE_NAME);
+        let mut merged_atoms: BTreeMap<i64, Atom> = crate::store::lock(&self.atoms).clone();
         if atom_shard.exists() {
             let bytes = fs::read(&atom_shard).map_err(|source| io_error(&atom_shard, source))?;
             for (line, offset, no) in Lines::new(&bytes).skip(1) {
@@ -753,11 +788,11 @@ impl Log {
                 }
                 let atom =
                     parse_atom_row(line).map_err(|why| corrupt(&atom_shard, no, offset, why))?;
-                crate::store::lock(&self.atoms).entry(atom.aid).or_insert(atom);
+                merged_atoms.entry(atom.aid).or_insert(atom);
             }
-            fs::remove_file(&atom_shard).map_err(|source| io_error(&atom_shard, source))?;
         }
-        let edge_shard = self.dir.join(EDGE_ARCHIVE_NAME);
+        let mut merged_edges: Vec<Edge> = self.edges.clone();
+        let mut merged_keys: HashSet<Key> = self.edge_keys.clone();
         if edge_shard.exists() {
             let bytes = fs::read(&edge_shard).map_err(|source| io_error(&edge_shard, source))?;
             for (line, offset, no) in Lines::new(&bytes).skip(1) {
@@ -775,12 +810,40 @@ impl Log {
                         ));
                     }
                 };
+                if edge.validate().is_err() {
+                    return Err(corrupt(&edge_shard, no, offset, Why::HeaderRejected));
+                }
+                if !merged_atoms.contains_key(&edge.src) || !merged_atoms.contains_key(&edge.dst) {
+                    return Err(corrupt(&edge_shard, no, offset, Why::DanglingEdge));
+                }
                 let key = (edge.src, edge.dst, edge.rel.clone());
-                if self.edge_keys.insert(key) {
-                    self.edges.push(edge);
+                if merged_keys.insert(key) {
+                    merged_edges.push(edge);
                 }
             }
-            fs::remove_file(&edge_shard).map_err(|source| io_error(&edge_shard, source))?;
+        }
+        if atom_shard.exists() || edge_shard.exists() {
+            let all_atoms: Vec<Atom> = merged_atoms.values().cloned().collect();
+            // 先把合并结果持久化重写回主流件，再删分片（防崩溃/重开丢数据）。
+            self.rewrite_streams(&all_atoms, &merged_edges)?;
+            let next_aid = merged_atoms
+                .keys()
+                .next_back()
+                .map_or(1, |aid| aid.saturating_add(1));
+            {
+                let mut account = crate::store::lock(&self.atoms);
+                *account = merged_atoms;
+            }
+            self.edges = merged_edges;
+            self.edge_keys = merged_keys;
+            self.stream.set_watermark(next_aid);
+            self.next_aid.store(next_aid, Ordering::SeqCst);
+            if atom_shard.exists() {
+                fs::remove_file(&atom_shard).map_err(|source| io_error(&atom_shard, source))?;
+            }
+            if edge_shard.exists() {
+                fs::remove_file(&edge_shard).map_err(|source| io_error(&edge_shard, source))?;
+            }
         }
         Ok(())
     }
@@ -884,10 +947,10 @@ impl Log {
         }
     }
 
-    /// 侧车追加一行事务标记（`atoms.txn`：一行一事务，无头行）。
+    /// 侧车追加一行事务标记（`atoms.txn`：一行一事务，无头行，强制 durable `sync_data`）。
     fn append_txn(&self, row: &Row) -> Result<(), Error> {
         let line = canonical_line(row)?;
-        append_line_to(&self.dir.join(TXN_NAME), &line)
+        append_line_to(&self.dir.join(TXN_NAME), &line, true)
     }
 
     /// 原子重写两件流件（头行原样保留；写完须重开追加句柄）。
@@ -1061,9 +1124,9 @@ fn converge_transaction(stream: &Stream, marker: &Row) -> Result<(), Error> {
         )?;
     }
     stream.reopen()?;
-    // 侧车补收敛标记（起始标记 + 收敛标记成对）。
+    // 侧车补收敛标记（起始标记 + 收敛标记成对，强制 durable `sync_data`）。
     let line = canonical_line(marker)?;
-    append_line_to(&txn_path, &line)?;
+    append_line_to(&txn_path, &line, true)?;
     // 发号水位：回退标记原子的 aid = 边界 + 1。
     stream.set_watermark(marker.boundary + 2);
     Ok(())
@@ -1338,7 +1401,7 @@ fn render_stream(header: &str, rows: &[String]) -> String {
 }
 
 /// 追加一行到某个档（缺则建；不写头行——调用方按需先写头行）。
-fn append_line_to(path: &Path, line: &str) -> Result<(), Error> {
+fn append_line_to(path: &Path, line: &str, durable: bool) -> Result<(), Error> {
     let mut file = OpenOptions::new()
         .append(true)
         .create(true)
@@ -1349,10 +1412,13 @@ fn append_line_to(path: &Path, line: &str) -> Result<(), Error> {
     file.write_all(b"\n")
         .map_err(|source| io_error(path, source))?;
     file.flush().map_err(|source| io_error(path, source))?;
+    if durable {
+        file.sync_data().map_err(|source| io_error(path, source))?;
+    }
     Ok(())
 }
 
-/// 归档分片追加（缺则先写头行）。
+/// 归档分片追加（缺则先写头行；单句柄 `BufWriter` 批量写入并 `sync_data` 一次）。
 fn append_shard_rows<T: Serialize>(path: &Path, rows: &[T]) -> Result<(), Error> {
     if !path.exists() {
         let mut text = canonical_line(&Header::new(fsio::now_iso8601()))?;
@@ -1360,10 +1426,29 @@ fn append_shard_rows<T: Serialize>(path: &Path, rows: &[T]) -> Result<(), Error>
         let mut sink = Ledger::new();
         fsio::write_text(path, &text, true, &mut sink)?;
     }
+    if rows.is_empty() {
+        return Ok(());
+    }
+    let file = OpenOptions::new()
+        .append(true)
+        .create(true)
+        .open(path)
+        .map_err(|source| io_error(path, source))?;
+    let mut writer = BufWriter::new(file);
     for row in rows {
         let line = canonical_line(row)?;
-        append_line_to(path, &line)?;
+        writer
+            .write_all(line.as_bytes())
+            .map_err(|source| io_error(path, source))?;
+        writer
+            .write_all(b"\n")
+            .map_err(|source| io_error(path, source))?;
     }
+    writer.flush().map_err(|source| io_error(path, source))?;
+    let file = writer
+        .into_inner()
+        .map_err(|err| io_error(path, err.into_error()))?;
+    file.sync_data().map_err(|source| io_error(path, source))?;
     Ok(())
 }
 

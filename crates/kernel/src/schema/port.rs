@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::schema::consts::{Domain, Model};
 
-/// 推理请求面：LLM 出境请求的八字段闭集（总纲 §11.2.12）。
+/// 推理请求面：LLM 出境请求的七字段闭集（总纲 §11.2.12）。
 #[derive(Clone, Debug)]
 pub struct Request {
     /// 模型名。

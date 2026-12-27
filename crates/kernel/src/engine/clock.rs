@@ -19,7 +19,7 @@ use crate::engine::daylight;
 /// 一拍的时长（小时）。[`Clock::advance`] 的 `None` 分支用它；缺省即「一整拍 = 一回合」。
 pub use crate::schema::tuning::HOURS_PER_ROUND;
 
-/// 时钟档键面：两键闭合，多余键即拒。
+/// 时钟档键面：核心必填两键（`apply_dict` 另接受可选 `"day"` 键，缺省为 `0`）。
 pub const CLOCK_KEYS: [&str; 2] = ["hour", "turn"];
 
 /// 钟面结果别名：本模块的错误面只有一个（[`Error`]）。
@@ -120,7 +120,7 @@ impl Clock {
         // 跨午夜进位：总小时数每满 24 即日序 +1（`wrap_hour` 同余口径下的整商）。
         let crossings = (total / HOURS_PER_DAY).floor();
         if crossings > 0.0 {
-            self.day = self.day.saturating_add(crossings as u32);
+            self.day = self.day.saturating_add(saturating_floor_u32(crossings));
         }
         self.hour = Some(next);
         Ok(Some(daylight::frame(next)))
@@ -140,7 +140,13 @@ impl Clock {
         }
         let target = daylight::wrap_hour(hour);
         if let Some(current) = self.hour {
-            let forward = (target - current).rem_euclid(HOURS_PER_DAY);
+            let raw_forward = (target - current).rem_euclid(HOURS_PER_DAY);
+            // Guard against tiny negative float drift where `(-1e-17).rem_euclid(24.0) == 24.0`.
+            let forward = if raw_forward >= HOURS_PER_DAY {
+                0.0
+            } else {
+                raw_forward
+            };
             if forward > MAX_FORWARD_HOURS {
                 return Err(Error::Backwards {
                     from: current,
@@ -157,10 +163,10 @@ impl Clock {
         Ok(Some(daylight::frame(target)))
     }
 
-    /// 从 checkpoint 的钟面原位恢复（键面恰 `hour` + `turn`）。
+    /// 从 checkpoint 的钟面原位恢复（必填 `hour` + `turn`，可选 `day` 缺省 `0`）。
     ///
-    /// 缺键 / 多键 / 非对象 ⇒ [`Error::BadInitial`]，`field` 取缺失或未知的键名
-    /// （非对象时取 `"hour"`）；`hour` 非有限或越界 ⇒ `field = "hour"`；
+    /// 缺键 / 多键 / 非对象 ⇒ [`Error::BadInitial`]，`field` 取缺失键名、未知键哨兵
+    /// `"<unknown>"`（非对象时取 `"hour"`）；`hour` 非有限或越界 ⇒ `field = "hour"`；
     /// `turn < 0` ⇒ `field = "turn"`。全过才落状态（恢复后 [`Clock::turn`] 与档内一致）。
     pub fn apply_dict(&mut self, d: &serde_json::Value) -> Fallible<()> {
         let Some(obj) = d.as_object() else {
@@ -234,12 +240,34 @@ impl Clock {
     }
 }
 
-/// 把运行期才出现的未知键名内联成 `&'static str`。
-///
-/// [`Error::BadInitial`] 的字段面是 `&'static str`（`01-契约与错误面.md:169`），而
-/// 「多键」情形下多余的键名只在运行期存在；此函数在错误路径上一次性内联它，
-/// 使错误能指名道姓（规格 §3 `clock.rs` 行为规则 6：「`field` 取缺失或未知的键名」）。
-fn static_key(name: &str) -> &'static str {
-    let leaked: &'static str = Box::leak(name.to_string().into_boxed_str());
-    leaked
+/// 未知键哨兵：避免在不可信输入上 `Box::leak` 造成无界内存泄漏。
+const UNKNOWN_KEY: &str = "<unknown>";
+
+/// 把运行期出现的未知键名映射为静态哨兵串（零分配、零泄漏）。
+fn static_key(_name: &str) -> &'static str {
+    UNKNOWN_KEY
+}
+
+/// 将非负有限浮点下取整并饱和转换为 `u32`（零裸 `as`、零分配）。
+fn saturating_floor_u32(val: f64) -> u32 {
+    if !val.is_finite() || val <= 0.0 {
+        return 0;
+    }
+    let floor = val.floor();
+    if floor >= f64::from(u32::MAX) {
+        return u32::MAX;
+    }
+    let mut rem = floor;
+    let mut out = 0u32;
+    let mut bit = 32u32;
+    while bit > 0 {
+        bit -= 1;
+        let place = 1u32 << bit;
+        let place_f = f64::from(place);
+        if rem >= place_f {
+            rem -= place_f;
+            out |= place;
+        }
+    }
+    out
 }

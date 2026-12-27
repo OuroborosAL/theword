@@ -299,7 +299,8 @@ impl Judge {
             };
             match step {
                 Step::Classify => {
-                    let Some(parsed) = parse_classify(&reply.text) else {
+                    let Some(parsed) = parse_classify(&reply.text, judge_cfg.drive_delta_limit)
+                    else {
                         return Ok(failed(vote, Why::Parse("classify")));
                     };
                     classify = Some(parsed);
@@ -727,11 +728,23 @@ struct Answer {
 }
 
 /// 解析 `classify` 回包；不合形即 `None`（票面失败，不抛错）。
-fn parse_classify(text: &str) -> Option<Classify> {
+fn parse_classify(text: &str, drive_delta_limit: f64) -> Option<Classify> {
     let reply: Grade = serde_json::from_str(text).ok()?;
     // 判「败」必追问 why（参照实现 `worldsim/judge.py:123`）。
     if reply.result == Kind::Defeat && reply.why.trim().is_empty() {
         return None;
+    }
+    if !reply.confidence.is_finite() || !(0.0..=1.0).contains(&reply.confidence) {
+        return None;
+    }
+    let check_limit = drive_delta_limit.is_finite() && drive_delta_limit > 0.0;
+    for value in reply.drive_delta.values() {
+        if !value.is_finite() {
+            return None;
+        }
+        if check_limit && value.abs() > drive_delta_limit {
+            return None;
+        }
     }
     Some(Classify {
         result: reply.result,
@@ -763,12 +776,14 @@ fn parse_consequences(text: &str) -> Option<Vec<String>> {
     Some(reply.items)
 }
 
-/// 解析 `agency` 回包；不合形即 `None`（逐人闭集：答问覆盖在场他人，答案只取 Yes / No）。
+/// 解析 `agency` 回包；不合形即 `None`（逐人闭集：答问覆盖在场他人去重集合，答案只取 Yes / No）。
 fn parse_agency(text: &str, plan: &Plan) -> Option<BTreeMap<String, String>> {
     let reply: Answer = serde_json::from_str(text).ok()?;
+    let expected: std::collections::BTreeSet<&str> =
+        plan.others.iter().map(String::as_str).collect();
     let mut answers = BTreeMap::new();
     for (who, answer) in &reply.answers {
-        if !plan.others.iter().any(|other| other == who) {
+        if !expected.contains(who.as_str()) {
             return None;
         }
         if !AGENCY_WORDS.contains(&answer.as_str()) {
@@ -776,7 +791,7 @@ fn parse_agency(text: &str, plan: &Plan) -> Option<BTreeMap<String, String>> {
         }
         answers.insert(who.clone(), answer.clone());
     }
-    if answers.len() != plan.others.len() {
+    if answers.len() != expected.len() {
         return None;
     }
     Some(answers)

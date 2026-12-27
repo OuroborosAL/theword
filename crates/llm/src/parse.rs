@@ -50,8 +50,8 @@ pub fn strip_fence(text: &str) -> &str {
         return text;
     };
     let body_start = after + rel_newline + 1;
-    // 闭围栏；找不到 ⇒ 围栏不成对，原样返回（不吞内容）。
-    let Some(rel_close) = text[body_start..].find("```") else {
+    // 取最后一个闭围栏：避免 JSON 字符串内部含有字面 ``` 时被提前截断。
+    let Some(rel_close) = text[body_start..].rfind("```") else {
         return text;
     };
     text[body_start..body_start + rel_close].trim()

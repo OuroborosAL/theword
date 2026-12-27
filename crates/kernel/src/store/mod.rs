@@ -3,9 +3,9 @@
 //!
 //! ## 本文件的三个面（公开面）+ 一处 crate 内助手
 //!
-//! 1. `pub mod` 声明（八件 + 本文件 = 九个模块，规格 §1.2）：声明次序取规格 §5.3 与本片 brief
-//!    的登记序（atomlog / bridge / checkpoint / diagnostics / eventlog / fsio / pack_export /
-//!    state）；依赖方向另见规格 §2 表 —— `fsio` 是最低模块（00:439），下层模块不得反向 `use` 上层。
+//! 1. `pub mod` 声明（七件 + 本文件 = 八个模块）：声明次序取登记序
+//!    （atomlog / checkpoint / diagnostics / eventlog / fsio / pack_export / state）；
+//!    依赖方向：`fsio` 是最低模块，下层模块不得反向 `use` 上层。
 //! 2. crate 级错误根：[`Error`]（流件 / 落盘面，七变体）、[`Why`]（坏行成因载荷闭集，七变体）、
 //!    [`Snap`]（分区快照面，六变体）。三者的定义点唯一在此（§1.7 口径注 1：不另立纯转发的
 //!    `error` 模块；01:172 写的 `crate::store::error` 记法按此落点理解）。
@@ -43,7 +43,6 @@
 //! [`Store::checkpoint_mut`] 是 `checkpoint` 字段的**唯一**外借口（借出 `Checkpointer<S>`
 //! 本身，供 `world_asm` 的恢复面写档 / 读档）——组件本体仍不外借。
 //! 判据见 `tests/store_ports_visibility.rs` 的头注与该文件的用例。
-
 
 use core::fmt;
 use std::path::{Path, PathBuf};

@@ -433,8 +433,9 @@ fn metadata_hostnames_are_rejected_at_construction() {
         check_hostname("GATEWAY.DOCKER.INTERNAL."),
         Err(Reject::MetadataHost)
     );
-    // 普通域名不受影响。
+    // 普通域名与仅中间标签含 internal 的公网域名不受影响。
     assert_matches!(check_hostname("flint.local"), Ok(()));
+    assert_matches!(check_hostname("foo.internal.example.com"), Ok(()));
 
     // 构造期：白名单配成宽段也不放行（闸的次序：主机名闸 → DNS → 白名单 / 分类）。
     let cfg = make(

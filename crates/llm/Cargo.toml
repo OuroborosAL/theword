@@ -9,6 +9,7 @@ crate-type = ["rlib"]
 
 [dependencies]
 futures-util = { workspace = true }
+# Disable default features intentionally to omit external HTTP/file `$ref` resolvers (SSRF safety).
 jsonschema = { version = "0.60", default-features = false }
 kernel = { workspace = true }
 reqwest = { workspace = true }
