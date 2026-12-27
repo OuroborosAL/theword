@@ -461,3 +461,26 @@ fn death_estate_liquidation_repays_debt_transfers_heir_and_conserves() {
     let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn calendar_date_tracks_cross_day_clock() {
+    let dir = tmp_dir("calendar");
+    let places = vec!["集市".to_string()];
+    let cards = vec![Card {
+        name: "甲".to_string(),
+        persona: persona("甲"),
+        location: Some("集市".to_string()),
+    }];
+    let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0));
+    assert_eq!(world.calendar_date(), kernel::engine::from_day(0));
+    assert_eq!(world.day(), 0);
+
+    world.restore_clock(31, Some(9.5), 4).unwrap();
+    let d31 = world.calendar_date();
+    assert_eq!(d31, kernel::engine::from_day(31));
+    assert_eq!(d31.month, 2);
+    assert_eq!(d31.day_of_month, 2);
+
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}

@@ -59,6 +59,39 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     }
 }
 
+/// 逐行流式读取文件（复用单行缓冲，峰值内存 O(单行长度)）。
+///
+/// 回调参数为 `(行字节不含行尾 \r\n, 行首字节偏移, 1 基行号)`；返回 `false` 即提前中止。
+/// 返回读取到的总行数（空文件返回 `Ok(0)`）。
+pub(crate) fn stream_lines<F>(path: &Path, mut on_line: F) -> std::io::Result<u64>
+where
+    F: FnMut(&[u8], usize, u64) -> bool,
+{
+    use std::io::BufRead as _;
+
+    let file = std::fs::File::open(path)?;
+    let mut reader = std::io::BufReader::new(file);
+    let mut buf: Vec<u8> = Vec::new();
+    let mut offset: usize = 0;
+    let mut no: u64 = 0;
+    loop {
+        buf.clear();
+        let read = reader.read_until(b'\n', &mut buf)?;
+        if read == 0 {
+            break;
+        }
+        let line_start = offset;
+        offset += read;
+        no += 1;
+        let line = buf.strip_suffix(b"\n").unwrap_or(&buf);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if !on_line(line, line_start, no) {
+            break;
+        }
+    }
+    Ok(no)
+}
+
 // 模块声明九件（本文件 + 下列八件；规格 §1.2 / 02:119 的登记件数）。次序逐字取规格 §5.3 /
 // 本片 brief 的登记序（atomlog / bridge / checkpoint / diagnostics / eventlog / fsio /
 // pack_export / state）；依赖方向另见规格 §2 表：`fsio` 是最低模块（00:439），下层模块

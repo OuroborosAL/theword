@@ -1068,7 +1068,45 @@ fn round2_regression_guards() {
             evolve_persona: true,
             prune_checkpoints: 7,
             max_cache_mb: 64,
+            cassette_record: None,
+            cassette_replay: None,
         } if run_dir == Path::new("my-run") && cfg_dir == Path::new("my-cfg") && rep == Path::new("out/report.json")
+    );
+
+    let cas_rec = app::cli::Cli::try_parse_from([
+        "app",
+        "chain",
+        "--run-dir",
+        "r",
+        "--cassette-record",
+        "tape.jsonl",
+    ])
+    .expect("chain cassette-record CLI parse");
+    assert_matches!(
+        cas_rec.cmd,
+        app::cli::Command::Chain {
+            cassette_record: Some(rec),
+            cassette_replay: None,
+            ..
+        } if rec == Path::new("tape.jsonl")
+    );
+
+    let cas_rep = app::cli::Cli::try_parse_from([
+        "app",
+        "resume",
+        "--run-dir",
+        "r",
+        "--cassette-replay",
+        "tape.jsonl",
+    ])
+    .expect("resume cassette-replay CLI parse");
+    assert_matches!(
+        cas_rep.cmd,
+        app::cli::Command::Resume {
+            cassette_record: None,
+            cassette_replay: Some(rep),
+            ..
+        } if rep == Path::new("tape.jsonl")
     );
 
     let chain_cli = app::cli::Cli::try_parse_from([

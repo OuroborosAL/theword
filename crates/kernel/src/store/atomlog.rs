@@ -714,40 +714,13 @@ impl Log {
         let mut scanned: u64 = 0;
         let mut corrupt: u64 = 0;
         let mut first_bad: Option<usize> = None;
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                return (
-                    atoms,
-                    crate::schema::model::Report {
-                        scanned,
-                        corrupt,
-                        first_bad_byte_offset: None,
-                    },
-                );
-            }
-        };
-        if bytes.is_empty() {
-            // 空流件：缺头行（`Why::MissingHeader` 口径）。
-            corrupt += 1;
-            first_bad = Some(0);
-            self.degrade_corrupt();
-            return (
-                atoms,
-                crate::schema::model::Report {
-                    scanned,
-                    corrupt,
-                    first_bad_byte_offset: first_bad,
-                },
-            );
-        }
         let mut last_aid: Option<i64> = None;
-        for (line, offset, no) in Lines::new(&bytes) {
+        let read_lines = crate::store::stream_lines(&path, |line, offset, no| {
             if no == 1 && is_header_line(line) {
-                continue;
+                return true;
             }
             if line.is_empty() {
-                continue;
+                return true;
             }
             scanned += 1;
             match parse_atom_row(line) {
@@ -775,6 +748,26 @@ impl Log {
                     self.degrade_corrupt();
                 }
             }
+            true
+        });
+        match read_lines {
+            Ok(0) => {
+                // 空流件：缺头行（`Why::MissingHeader` 口径）。
+                corrupt += 1;
+                first_bad = Some(0);
+                self.degrade_corrupt();
+            }
+            Ok(_) => {}
+            Err(_) => {
+                return (
+                    atoms,
+                    crate::schema::model::Report {
+                        scanned: 0,
+                        corrupt: 0,
+                        first_bad_byte_offset: None,
+                    },
+                );
+            }
         }
         (
             atoms,
@@ -799,15 +792,26 @@ impl Log {
             .collect();
         let shard = self.dir.join(ATOM_ARCHIVE_NAME);
         if shard.exists() {
-            let bytes = fs::read(&shard).map_err(|source| io_error(&shard, source))?;
-            for (line, offset, no) in Lines::new(&bytes).skip(1) {
-                if line.is_empty() {
-                    continue;
+            let mut failure: Option<Error> = None;
+            crate::store::stream_lines(&shard, |line, offset, no| {
+                if no == 1 || line.is_empty() {
+                    return true;
                 }
-                let atom = parse_atom_row(line).map_err(|why| corrupt(&shard, no, offset, why))?;
+                let atom = match parse_atom_row(line) {
+                    Ok(atom) => atom,
+                    Err(why) => {
+                        failure = Some(corrupt(&shard, no, offset, why));
+                        return false;
+                    }
+                };
                 if atom.aid >= from_aid {
                     out.push(atom);
                 }
+                true
+            })
+            .map_err(|source| io_error(&shard, source))?;
+            if let Some(err) = failure {
+                return Err(err);
             }
         }
         out.sort_by_key(|atom| atom.aid);
@@ -894,45 +898,54 @@ impl Log {
         let edge_shard = self.dir.join(EDGE_ARCHIVE_NAME);
         let mut merged_atoms: BTreeMap<i64, Atom> = crate::store::lock(&self.atoms).clone();
         if atom_shard.exists() {
-            let bytes = fs::read(&atom_shard).map_err(|source| io_error(&atom_shard, source))?;
-            for (line, offset, no) in Lines::new(&bytes).skip(1) {
-                if line.is_empty() {
-                    continue;
+            let mut failure: Option<Error> = None;
+            crate::store::stream_lines(&atom_shard, |line, offset, no| {
+                if no == 1 || line.is_empty() {
+                    return true;
                 }
-                let atom =
-                    parse_atom_row(line).map_err(|why| corrupt(&atom_shard, no, offset, why))?;
+                let atom = match parse_atom_row(line) {
+                    Ok(atom) => atom,
+                    Err(why) => {
+                        failure = Some(corrupt(&atom_shard, no, offset, why));
+                        return false;
+                    }
+                };
                 merged_atoms.entry(atom.aid).or_insert(atom);
+                true
+            })
+            .map_err(|source| io_error(&atom_shard, source))?;
+            if let Some(err) = failure {
+                return Err(err);
             }
         }
         let mut merged_edges: Vec<Edge> = self.edges.clone();
         let mut merged_keys: HashSet<Key> = self.edge_keys.clone();
         if edge_shard.exists() {
-            let bytes = fs::read(&edge_shard).map_err(|source| io_error(&edge_shard, source))?;
-            for (line, offset, no) in Lines::new(&bytes).skip(1) {
-                if line.is_empty() {
-                    continue;
+            let mut failure: Option<Error> = None;
+            crate::store::stream_lines(&edge_shard, |line, offset, no| {
+                if no == 1 || line.is_empty() {
+                    return true;
                 }
-                let edge: Edge = match serde_json::from_slice(line) {
+                let edge = match parse_edge_row(line) {
                     Ok(edge) => edge,
-                    Err(err) => {
-                        return Err(corrupt(
-                            &edge_shard,
-                            no,
-                            offset,
-                            classify_row_error(line, &err),
-                        ));
+                    Err(why) => {
+                        failure = Some(corrupt(&edge_shard, no, offset, why));
+                        return false;
                     }
                 };
-                if edge.validate().is_err() {
-                    return Err(corrupt(&edge_shard, no, offset, Why::HeaderRejected));
-                }
                 if !merged_atoms.contains_key(&edge.src) || !merged_atoms.contains_key(&edge.dst) {
-                    return Err(corrupt(&edge_shard, no, offset, Why::DanglingEdge));
+                    failure = Some(corrupt(&edge_shard, no, offset, Why::DanglingEdge));
+                    return false;
                 }
                 let key = (edge.src, edge.dst, edge.rel.clone());
                 if merged_keys.insert(key) {
                     merged_edges.push(edge);
                 }
+                true
+            })
+            .map_err(|source| io_error(&edge_shard, source))?;
+            if let Some(err) = failure {
+                return Err(err);
             }
         }
         if atom_shard.exists() || edge_shard.exists() {
@@ -1073,11 +1086,15 @@ impl Log {
     fn rewrite_streams(&self, atoms: &[Atom], edges: &[Edge]) -> Result<(), Error> {
         let atoms_path = self.dir.join(ATOMS_NAME);
         let edges_path = self.dir.join(EDGES_NAME);
-        let atoms_bytes = fs::read(&atoms_path).map_err(|source| io_error(&atoms_path, source))?;
-        let header = read_header_text(&atoms_bytes, &atoms_path)?;
-        let edges_header = match fs::read(&edges_path) {
-            Ok(bytes) => read_header_text(&bytes, &edges_path)?,
-            Err(_) => canonical_line(&Header::new(fsio::now_iso8601()))?,
+        let header = read_header_line(&atoms_path)?;
+        let edges_header = match read_header_line(&edges_path) {
+            Ok(header) => header,
+            Err(Error::Fs(crate::schema::fsio::Error::Io { source, .. }))
+                if source.kind() == std::io::ErrorKind::NotFound =>
+            {
+                canonical_line(&Header::new(fsio::now_iso8601()))?
+            }
+            Err(err) => return Err(err),
         };
         let mut atom_rows: Vec<String> = Vec::with_capacity(atoms.len());
         for atom in atoms {
@@ -1135,35 +1152,43 @@ impl Log {
 /// 行数为奇数 ⇒ 最后一个事务未收敛 ⇒ 立即收敛（重写存留行 + 剔悬边 + 补收敛标记）。
 fn converge(stream: &Stream) -> Result<(), Error> {
     let txn_path = stream.dir().join(TXN_NAME);
-    let Ok(bytes) = fs::read(&txn_path) else {
-        // 缺侧车不是失败面（没有未收敛的事务）。
-        return Ok(());
-    };
-    let mut rows: Vec<Row> = Vec::new();
-    for (line, offset, no) in Lines::new(&bytes) {
+    let mut row_count: usize = 0;
+    let mut last_row: Option<Row> = None;
+    let mut failure: Option<Error> = None;
+    let read_lines = crate::store::stream_lines(&txn_path, |line, offset, no| {
         if line.is_empty() {
-            continue;
+            return true;
         }
         let row: Row = match serde_json::from_slice(line) {
             Ok(row) => row,
             Err(err) => {
-                return Err(corrupt(
+                failure = Some(corrupt(
                     &txn_path,
                     no,
                     offset,
                     classify_row_error(line, &err),
                 ));
+                return false;
             }
         };
-        rows.push(row);
-    }
-    if rows.len().is_multiple_of(2) {
+        row_count += 1;
+        last_row = Some(row);
+        true
+    });
+    if read_lines.is_err() {
+        // 缺侧车不是失败面（没有未收敛的事务）。
         return Ok(());
     }
-    let Some(marker) = rows.last() else {
+    if let Some(err) = failure {
+        return Err(err);
+    }
+    if row_count.is_multiple_of(2) {
+        return Ok(());
+    }
+    let Some(marker) = last_row else {
         return Ok(());
     };
-    converge_transaction(stream, marker)
+    converge_transaction(stream, &marker)
 }
 
 /// 收敛一个未完成的事务：重写存留行 + 剔悬边 + 补回退标记原子 + 补收敛标记。
@@ -1171,45 +1196,88 @@ fn converge_transaction(stream: &Stream, marker: &Row) -> Result<(), Error> {
     let atoms_path = stream.dir().join(ATOMS_NAME);
     let edges_path = stream.dir().join(EDGES_NAME);
     let txn_path = stream.dir().join(TXN_NAME);
-    let bytes = fs::read(&atoms_path).map_err(|source| io_error(&atoms_path, source))?;
-    let header = read_header_text(&bytes, &atoms_path)?;
+    let mut header_opt: Option<String> = None;
     // 存留行：aid <= boundary 的行（文件序即 aid 升序）。
     let mut survivors: Vec<Atom> = Vec::new();
-    for (line, offset, no) in Lines::new(&bytes).skip(1) {
-        if line.is_empty() {
-            continue;
+    let mut failure: Option<Error> = None;
+    crate::store::stream_lines(&atoms_path, |line, offset, no| {
+        if no == 1 {
+            match String::from_utf8(line.to_vec()) {
+                Ok(text) => header_opt = Some(text),
+                Err(_) => {
+                    failure = Some(corrupt(&atoms_path, 1, 0, Why::NotJson));
+                    return false;
+                }
+            }
+            return true;
         }
-        let atom = parse_atom_row(line).map_err(|why| corrupt(&atoms_path, no, offset, why))?;
+        if line.is_empty() {
+            return true;
+        }
+        let atom = match parse_atom_row(line) {
+            Ok(atom) => atom,
+            Err(why) => {
+                failure = Some(corrupt(&atoms_path, no, offset, why));
+                return false;
+            }
+        };
         if atom.aid <= marker.boundary {
             survivors.push(atom);
         }
+        true
+    })
+    .map_err(|source| io_error(&atoms_path, source))?;
+    if let Some(err) = failure {
+        return Err(err);
     }
+    let Some(header) = header_opt else {
+        return Err(corrupt(&atoms_path, 1, 0, Why::MissingHeader));
+    };
     // 存留边：两端都在存留集合里（悬边即剔，不留悬边）。
     let keep: HashSet<i64> = survivors.iter().map(|atom| atom.aid).collect();
     let mut kept_edges: Vec<Edge> = Vec::new();
-    let edges_header = match fs::read(&edges_path) {
-        Ok(edge_bytes) => {
-            let header = read_header_text(&edge_bytes, &edges_path)?;
-            for (line, offset, no) in Lines::new(&edge_bytes).skip(1) {
-                if line.is_empty() {
-                    continue;
-                }
-                let edge: Edge = match serde_json::from_slice(line) {
-                    Ok(edge) => edge,
-                    Err(err) => {
-                        return Err(corrupt(
-                            &edges_path,
-                            no,
-                            offset,
-                            classify_row_error(line, &err),
-                        ));
-                    }
-                };
-                if keep.contains(&edge.src) && keep.contains(&edge.dst) {
-                    kept_edges.push(edge);
+    let mut edge_header_opt: Option<String> = None;
+    let mut edge_failure: Option<Error> = None;
+    let edges_result = crate::store::stream_lines(&edges_path, |line, offset, no| {
+        if no == 1 {
+            match String::from_utf8(line.to_vec()) {
+                Ok(text) => edge_header_opt = Some(text),
+                Err(_) => {
+                    edge_failure = Some(corrupt(&edges_path, 1, 0, Why::NotJson));
+                    return false;
                 }
             }
-            header
+            return true;
+        }
+        if line.is_empty() {
+            return true;
+        }
+        let edge: Edge = match serde_json::from_slice(line) {
+            Ok(edge) => edge,
+            Err(err) => {
+                edge_failure = Some(corrupt(
+                    &edges_path,
+                    no,
+                    offset,
+                    classify_row_error(line, &err),
+                ));
+                return false;
+            }
+        };
+        if keep.contains(&edge.src) && keep.contains(&edge.dst) {
+            kept_edges.push(edge);
+        }
+        true
+    });
+    let edges_header = match edges_result {
+        Ok(_) => {
+            if let Some(err) = edge_failure {
+                return Err(err);
+            }
+            let Some(h) = edge_header_opt else {
+                return Err(corrupt(&edges_path, 1, 0, Why::MissingHeader));
+            };
+            h
         }
         Err(_) => canonical_line(&Header::new(fsio::now_iso8601()))?,
     };
@@ -1251,40 +1319,6 @@ fn converge_transaction(stream: &Stream, marker: &Row) -> Result<(), Error> {
 // ---------------------------------------------------------------------------
 // 读侧辅助
 // ---------------------------------------------------------------------------
-
-/// 流件行切分器：产出 `(行字节, 行起始偏移, 行号)`。
-struct Lines<'a> {
-    buf: &'a [u8],
-    pos: usize,
-    no: u64,
-}
-
-impl<'a> Lines<'a> {
-    /// 新切分器。
-    fn new(buf: &'a [u8]) -> Lines<'a> {
-        Lines { buf, pos: 0, no: 0 }
-    }
-}
-
-impl<'a> Iterator for Lines<'a> {
-    // 借出行片段的生命周期来自被实现的类型（`Lines<'a>`），不能省略写成裸 `&[u8]`。
-    type Item = (&'a [u8], usize, u64);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.pos >= self.buf.len() {
-            return None;
-        }
-        let start = self.pos;
-        let end = self.buf[start..]
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map_or(self.buf.len(), |offset| start + offset);
-        let line = &self.buf[start..end];
-        self.pos = end + 1;
-        self.no += 1;
-        Some((line, start, self.no))
-    }
-}
 
 /// 严格读面：逐行读流件（不整文件进内存），行号与字节偏移自准。
 struct Reader {
@@ -1398,40 +1432,75 @@ fn is_header_line(line: &[u8]) -> bool {
     parse_atom_row(line).is_err()
 }
 
-/// 读流件的头行文本（严格 UTF-8 解码，不有损）。
-fn read_header_text(bytes: &[u8], path: &Path) -> Result<String, Error> {
-    let Some((line, _, _)) = Lines::new(bytes).next() else {
-        return Err(corrupt(path, 1, 0, Why::MissingHeader));
+/// 解析并校验一行边（归档恢复与流件重建共用）。
+fn parse_edge_row(line: &[u8]) -> Result<Edge, Why> {
+    let edge: Edge = match serde_json::from_slice(line) {
+        Ok(edge) => edge,
+        Err(err) => return Err(classify_row_error(line, &err)),
     };
+    if edge.validate().is_err() {
+        return Err(Why::HeaderRejected);
+    }
+    Ok(edge)
+}
+
+/// 读流件首行头行文本（只读第一行，不载入整文件；严格 UTF-8 解码）。
+fn read_header_line(path: &Path) -> Result<String, Error> {
+    let file = File::open(path).map_err(|source| io_error(path, source))?;
+    let mut reader = BufReader::new(file);
+    let mut buf: Vec<u8> = Vec::new();
+    let read = reader
+        .read_until(b'\n', &mut buf)
+        .map_err(|source| io_error(path, source))?;
+    if read == 0 {
+        return Err(corrupt(path, 1, 0, Why::MissingHeader));
+    }
+    let line = buf.strip_suffix(b"\n").unwrap_or(&buf);
+    let line = line.strip_suffix(b"\r").unwrap_or(line);
     String::from_utf8(line.to_vec()).map_err(|_| corrupt(path, 1, 0, Why::NotJson))
 }
 
-/// 重建内存镜像（原子面）：逐行重建、aid 严格递增；坏行即 `Err`（fail-closed）。
+/// 重建内存镜像（原子面）：流式逐行重建、aid 严格递增；坏行即 `Err`（fail-closed）。
 fn rebuild_atoms(path: &Path) -> Result<BTreeMap<i64, Atom>, Error> {
-    let bytes = fs::read(path).map_err(|source| io_error(path, source))?;
     let mut out: BTreeMap<i64, Atom> = BTreeMap::new();
     let mut last: i64 = 0;
     let mut seen_header = false;
-    for (line, offset, no) in Lines::new(&bytes) {
+    let mut failure: Option<Error> = None;
+    crate::store::stream_lines(path, |line, offset, no| {
         if !seen_header {
             seen_header = true;
-            parse_header(line).map_err(|why| corrupt(path, no, offset, why))?;
-            continue;
+            if let Err(why) = parse_header(line) {
+                failure = Some(corrupt(path, no, offset, why));
+                return false;
+            }
+            return true;
         }
         if line.is_empty() {
-            continue;
+            return true;
         }
-        let atom = parse_atom_row(line).map_err(|why| corrupt(path, no, offset, why))?;
+        let atom = match parse_atom_row(line) {
+            Ok(atom) => atom,
+            Err(why) => {
+                failure = Some(corrupt(path, no, offset, why));
+                return false;
+            }
+        };
         if atom.aid <= last {
             let why = if atom.aid == last && last > 0 {
                 Why::EidDuplicated
             } else {
                 Why::EidRegressed
             };
-            return Err(corrupt(path, no, offset, why));
+            failure = Some(corrupt(path, no, offset, why));
+            return false;
         }
         last = atom.aid;
         out.insert(atom.aid, atom);
+        true
+    })
+    .map_err(|source| io_error(path, source))?;
+    if let Some(err) = failure {
+        return Err(err);
     }
     if !seen_header {
         return Err(corrupt(path, 1, 0, Why::MissingHeader));
@@ -1439,39 +1508,49 @@ fn rebuild_atoms(path: &Path) -> Result<BTreeMap<i64, Atom>, Error> {
     Ok(out)
 }
 
-/// 重建边面：两端须已在账（悬边即坏行）；边撞键即坏行（写侧幂等，撞键是外改）。
+/// 重建边面：流式逐行重建、两端须已在账（悬边即坏行）；边撞键即坏行。
 fn rebuild_edges(
     path: &Path,
     atoms: &BTreeMap<i64, Atom>,
 ) -> Result<(Vec<Edge>, HashSet<Key>), Error> {
-    let bytes = fs::read(path).map_err(|source| io_error(path, source))?;
     let mut edges: Vec<Edge> = Vec::new();
     let mut keys: HashSet<Key> = HashSet::new();
     let mut seen_header = false;
-    for (line, offset, no) in Lines::new(&bytes) {
+    let mut failure: Option<Error> = None;
+    crate::store::stream_lines(path, |line, offset, no| {
         if !seen_header {
             seen_header = true;
-            parse_header(line).map_err(|why| corrupt(path, no, offset, why))?;
-            continue;
+            if let Err(why) = parse_header(line) {
+                failure = Some(corrupt(path, no, offset, why));
+                return false;
+            }
+            return true;
         }
         if line.is_empty() {
-            continue;
+            return true;
         }
-        let edge: Edge = match serde_json::from_slice(line) {
+        let edge = match parse_edge_row(line) {
             Ok(edge) => edge,
-            Err(err) => return Err(corrupt(path, no, offset, classify_row_error(line, &err))),
+            Err(why) => {
+                failure = Some(corrupt(path, no, offset, why));
+                return false;
+            }
         };
-        if edge.validate().is_err() {
-            return Err(corrupt(path, no, offset, Why::HeaderRejected));
-        }
         if !atoms.contains_key(&edge.src) || !atoms.contains_key(&edge.dst) {
-            return Err(corrupt(path, no, offset, Why::DanglingEdge));
+            failure = Some(corrupt(path, no, offset, Why::DanglingEdge));
+            return false;
         }
         let key = (edge.src, edge.dst, edge.rel.clone());
         if !keys.insert(key) {
-            return Err(corrupt(path, no, offset, Why::EidDuplicated));
+            failure = Some(corrupt(path, no, offset, Why::EidDuplicated));
+            return false;
         }
         edges.push(edge);
+        true
+    })
+    .map_err(|source| io_error(path, source))?;
+    if let Some(err) = failure {
+        return Err(err);
     }
     if !seen_header {
         return Err(corrupt(path, 1, 0, Why::MissingHeader));

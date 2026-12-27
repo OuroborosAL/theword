@@ -37,7 +37,13 @@ fn route_path_is_health() {
 /// 那是叙述、不是暴露；判据盯的是**代码行**里的端点字面。
 #[test]
 fn endpoint_whitelist_is_one_generation_plus_one_observation_plus_three_control() {
-    let source = include_str!("../src/transport.rs");
+    let source = [
+        include_str!("../src/transport/mod.rs"),
+        include_str!("../src/transport/throttle.rs"),
+        include_str!("../src/transport/circuit.rs"),
+        include_str!("../src/transport/sse.rs"),
+    ]
+    .join("\n");
     let code: String = source
         .lines()
         .filter(|line| {

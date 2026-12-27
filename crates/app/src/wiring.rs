@@ -212,6 +212,122 @@ impl Ask for Asker {
     }
 }
 
+impl Ask for &Asker {
+    fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+        (**self).ask(req)
+    }
+}
+
+/// 轻量录制/回放 `Ask` 装饰器（封装 `llm::cassette::Cassette`）。
+///
+/// - `Record` 模式：转发底层 `Ask`，按确定性请求哈希记录 `Ok(reply)` / `Err(note)`；
+/// - `Replay` 模式：零网络、严格按顺序与请求哈希回放历史响应（绝不调用底层 `inner`）；
+/// - `Off` 模式：直接透传底层 `Ask`。
+#[derive(Debug)]
+pub struct CassetteAsk<A> {
+    inner: A,
+    cassette: llm::cassette::Cassette,
+}
+
+impl<A> CassetteAsk<A> {
+    /// 以录制模式包装底层端口。
+    #[must_use]
+    pub fn record(inner: A, cassette: llm::cassette::Cassette) -> Self {
+        Self { inner, cassette }
+    }
+
+    /// 以回放模式包装占位端口。
+    #[must_use]
+    pub fn replay(inner: A, cassette: llm::cassette::Cassette) -> Self {
+        Self { inner, cassette }
+    }
+
+    /// 从 JSONL 磁带文件加载并构造回放端口。
+    ///
+    /// # Errors
+    ///
+    /// 读取或解析磁带文件失败时返回 `llm::cassette::CassetteError`。
+    pub fn from_replay_file(inner: A, path: &Path) -> Result<Self, llm::cassette::CassetteError> {
+        let cassette = llm::cassette::Cassette::load_jsonl(path)?;
+        Ok(Self { inner, cassette })
+    }
+
+    /// 借出底层 `Cassette` 句柄（供查询模式/条数/游标）。
+    #[must_use]
+    pub fn cassette(&self) -> &llm::cassette::Cassette {
+        &self.cassette
+    }
+
+    /// 将录制内容原子写入 JSONL 文件。
+    ///
+    /// # Errors
+    ///
+    /// 写盘失败时返回 `llm::cassette::CassetteError`。
+    pub fn save_jsonl(&self, path: &Path) -> Result<(), llm::cassette::CassetteError> {
+        self.cassette.save_jsonl(path)
+    }
+
+    /// 计算请求的确定性 64-bit FNV-1a 十六进制哈希。
+    #[must_use]
+    pub fn request_hash(req: &Request) -> String {
+        let payload = serde_json::json!({
+            "model": req.model,
+            "kind": req.kind.as_str(),
+            "system": req.system,
+            "user": req.user,
+            "schema_json": req.schema_json,
+            "temperature": req.temperature,
+        });
+        let text = serde_json::to_string(&payload).unwrap_or_default();
+        llm::cassette::hash_request(&text)
+    }
+}
+
+impl<A: Ask> Ask for CassetteAsk<A> {
+    fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+        Box::pin(async move {
+            match self.cassette.mode() {
+                llm::cassette::CassetteMode::Off => self.inner.ask(req).await,
+                llm::cassette::CassetteMode::Record => {
+                    let req_hash = Self::request_hash(req);
+                    match self.inner.ask(req).await {
+                        Ok(reply) => {
+                            if let Err(err) =
+                                self.cassette.record_reply(&req_hash, reply.text.as_str())
+                            {
+                                tracing::warn!(error = %err, "cassette failed to record reply");
+                            }
+                            Ok(reply)
+                        }
+                        Err(loud) => {
+                            if let Err(err) =
+                                self.cassette.record_error(&req_hash, loud.note.as_str())
+                            {
+                                tracing::warn!(error = %err, "cassette failed to record error");
+                            }
+                            Err(loud)
+                        }
+                    }
+                }
+                llm::cassette::CassetteMode::Replay => {
+                    let req_hash = Self::request_hash(req);
+                    match self.cassette.replay(&req_hash) {
+                        Ok(Ok(text)) => Ok(kernel::schema::port::Reply { text }),
+                        Ok(Err(note)) => Err(Loud {
+                            kind: Kind::JsonCallError,
+                            note,
+                        }),
+                        Err(err) => Err(Loud {
+                            kind: Kind::JsonCallError,
+                            note: format!("cassette replay error: {err}"),
+                        }),
+                    }
+                }
+            }
+        })
+    }
+}
+
 /// 构造判定端口（默认启用 5 次/30s 熔断器与无正文 `UsageEvent` 观测）。
 pub fn llm_ask_port(cfg: &Config) -> Result<Asker, llm::error::Error> {
     Client::new(cfg.clone()).map(|client| {

@@ -232,40 +232,12 @@ impl Log {
         let mut corrupt: u64 = 0;
         let mut first_bad: Option<usize> = None;
         let mut last: Option<i64> = None;
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(_) => {
-                // 缺流件 / 不可读都不是坏行口径（无行可扫；诊断面同样不把缺流件算成坏行）。
-                return (
-                    events,
-                    crate::schema::model::Report {
-                        scanned,
-                        corrupt,
-                        first_bad_byte_offset: None,
-                    },
-                );
-            }
-        };
-        if bytes.is_empty() {
-            // 空流件：缺头行（`Why::MissingHeader` 口径；与诊断面同源）。
-            corrupt += 1;
-            first_bad = Some(0);
-            self.degrade_corrupt();
-            return (
-                events,
-                crate::schema::model::Report {
-                    scanned,
-                    corrupt,
-                    first_bad_byte_offset: first_bad,
-                },
-            );
-        }
-        for (line, offset, no) in Lines::new(&bytes) {
+        let read_lines = crate::store::stream_lines(&path, |line, offset, no| {
             if no == 1 && is_header_line(line) {
-                continue;
+                return true;
             }
             if line.is_empty() {
-                continue;
+                return true;
             }
             scanned += 1;
             match parse_event_row(line) {
@@ -291,6 +263,27 @@ impl Log {
                     }
                     self.degrade_corrupt();
                 }
+            }
+            true
+        });
+        match read_lines {
+            Ok(0) => {
+                // 空流件：缺头行（`Why::MissingHeader` 口径；与诊断面同源）。
+                corrupt += 1;
+                first_bad = Some(0);
+                self.degrade_corrupt();
+            }
+            Ok(_) => {}
+            Err(_) => {
+                // 缺流件 / 不可读都不是坏行口径（无行可扫；诊断面同样不把缺流件算成坏行）。
+                return (
+                    events,
+                    crate::schema::model::Report {
+                        scanned: 0,
+                        corrupt: 0,
+                        first_bad_byte_offset: None,
+                    },
+                );
             }
         }
         (
@@ -433,21 +426,21 @@ impl Log {
 fn rebuild(path: &Path) -> Result<(BTreeMap<i64, Event>, i64), Error> {
     let mut events: BTreeMap<i64, Event> = BTreeMap::new();
     let mut last: Option<i64> = None;
-    let bytes = match fs::read(path) {
-        Ok(bytes) => bytes,
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-            return Ok((events, 1));
-        }
-        Err(source) => return Err(io_error(path, source)),
-    };
-    for (line, offset, no) in Lines::new(&bytes) {
+    let mut failure: Option<Error> = None;
+    let read_lines = crate::store::stream_lines(path, |line, offset, no| {
         if no == 1 && is_header_line(line) {
-            continue;
+            return true;
         }
         if line.is_empty() {
-            continue;
+            return true;
         }
-        let event = parse_event_row(line).map_err(|why| corrupt(path, no, offset, why))?;
+        let event = match parse_event_row(line) {
+            Ok(event) => event,
+            Err(why) => {
+                failure = Some(corrupt(path, no, offset, why));
+                return false;
+            }
+        };
         if let Some(prev) = last
             && event.eid <= prev
         {
@@ -456,10 +449,22 @@ fn rebuild(path: &Path) -> Result<(BTreeMap<i64, Event>, i64), Error> {
             } else {
                 Why::EidRegressed
             };
-            return Err(corrupt(path, no, offset, why));
+            failure = Some(corrupt(path, no, offset, why));
+            return false;
         }
         last = Some(event.eid);
         events.insert(event.eid, event);
+        true
+    });
+    match read_lines {
+        Ok(_) => {}
+        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
+            return Ok((events, 1));
+        }
+        Err(source) => return Err(io_error(path, source)),
+    }
+    if let Some(err) = failure {
+        return Err(err);
     }
     Ok((events, last.map_or(1, |eid| eid + 1)))
 }
@@ -501,39 +506,6 @@ fn is_header_line(line: &[u8]) -> bool {
         return false;
     }
     parse_event_row(line).is_err()
-}
-
-/// 流件行切分器：产出 `(行字节, 行起始偏移, 行号)`。
-struct Lines<'a> {
-    buf: &'a [u8],
-    pos: usize,
-    no: u64,
-}
-
-impl<'a> Lines<'a> {
-    /// 新切分器。
-    fn new(buf: &'a [u8]) -> Lines<'a> {
-        Lines { buf, pos: 0, no: 0 }
-    }
-}
-
-impl<'a> Iterator for Lines<'a> {
-    type Item = (&'a [u8], usize, u64);
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if self.pos >= self.buf.len() {
-            return None;
-        }
-        let start = self.pos;
-        let end = self.buf[start..]
-            .iter()
-            .position(|byte| *byte == b'\n')
-            .map_or(self.buf.len(), |offset| start + offset);
-        let line = &self.buf[start..end];
-        self.pos = end + 1;
-        self.no += 1;
-        Some((line, start, self.no))
-    }
 }
 
 /// 严格读面：逐行读流件（不整文件进内存），行号与字节偏移自准。

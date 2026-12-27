@@ -93,6 +93,12 @@ pub enum Command {
         /// Turn 0 循环前预生成 `world_baseline.json`（缺省关闭）。
         #[arg(long, default_value_t = false)]
         bootstrap_baseline: bool,
+        /// 将本次运行的全部 LLM 请求/响应录制到指定 JSONL 磁带文件（与 `--cassette-replay` 互斥）。
+        #[arg(long)]
+        cassette_record: Option<PathBuf>,
+        /// 从指定 JSONL 磁带文件离线回放 LLM 响应，零网络、零拉起推理服务（与 `--cassette-record` 互斥）。
+        #[arg(long)]
+        cassette_replay: Option<PathBuf>,
     },
     /// 从既有 `run_dir` 的 checkpoint 恢复出世界并继续跑（进程级续跑入口）。
     Resume {
@@ -129,6 +135,12 @@ pub enum Command {
         /// `judge_cache.jsonl` 体积上限（MiB；0 = 不限；超限轮转为 `.bak`）。
         #[arg(long, default_value_t = 0)]
         max_cache_mb: u64,
+        /// 将本次运行的全部 LLM 请求/响应录制到指定 JSONL 磁带文件（与 `--cassette-replay` 互斥）。
+        #[arg(long)]
+        cassette_record: Option<PathBuf>,
+        /// 从指定 JSONL 磁带文件离线回放 LLM 响应，零网络、零拉起推理服务（与 `--cassette-record` 互斥）。
+        #[arg(long)]
+        cassette_replay: Option<PathBuf>,
     },
     /// 将活跃检查点安全回滚至指定回合及之前（后续检查点移入可恢复备份目录）。
     Rewind {
