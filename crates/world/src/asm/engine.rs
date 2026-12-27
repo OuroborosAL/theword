@@ -355,8 +355,17 @@ impl<'a> Engine<'a> {
         if cancel.is_cancelled() {
             return Err(Aborted::interrupted(Refuse::State(Fault::NotOpen)));
         }
+        // 本回合轻量涌现计数器归零（移动保留由 step_turn 在 run_round 前触发的标志，若已发生）。
+        world.last_metrics.traded = false;
+        world.last_metrics.debts_added = 0;
+        world.last_metrics.debts_overdue = 0;
+        world.last_metrics.major_event = false;
+        world.last_metrics.deaths = 0;
+        world.last_metrics.rumors_propagated = 0;
+        world.last_metrics.exposure_penalties = 0;
         let plan_digest = Digest::of_text(plan.action());
         let reputation = world.agent_reputation(plan.who());
+        let env_ctx = world.judge_env_ctx(plan.who());
         let ctx = Ctx {
             time: world.clock_mut().hour(),
             reputation,
@@ -365,6 +374,7 @@ impl<'a> Engine<'a> {
             schedule: &schedule_cfg,
             cancel: cancel.clone(),
             class,
+            env: Some(env_ctx),
         };
         rec.plan_digest = Some(plan_digest);
         rec.components_ran.push(Part::Perceive);
@@ -420,6 +430,9 @@ impl<'a> Engine<'a> {
         let is_major = verdict
             .as_ref()
             .map(|verdict| verdict.r#type == Kind::Defeat || verdict.superego_violation);
+        if is_major == Some(true) {
+            world.last_metrics.major_event = true;
+        }
         let when = When {
             turn: rec.turn,
             hour: world.clock_mut().hour(),
@@ -529,22 +542,25 @@ impl<'a> Engine<'a> {
         rec.components_ran.push(Part::Act);
 
         // —— T3.4 settle（天气 tick + 经济结算 + 天光/目击者记录 + needs 衰减 + 死亡判定）——
+        // 开启 state::Store 批量事务：本步高频 state 写（目击/反应/谣言/社交/衰减/暴露/经济）
+        // 统一暂存并经末尾 `commit_batch` 单次原子落盘，任何提前错误分支均显式 `abort_batch`。
         if cancel.is_cancelled() {
             return Err(Aborted::interrupted_with_eids(
                 Refuse::State(Fault::NotOpen),
                 rec.eids.clone(),
             ));
         }
-        let ambient_light = world.ambient_light();
-        let witnesses = world.record_witnesses(event_eid, plan.who(), &where_, ambient_light);
         let Ok(round_no) = u64::try_from(rec.turn) else {
             return Err(Aborted::rejected_with_eids(
                 Refuse::State(Fault::NotOpen),
                 rec.eids.clone(),
             ));
         };
-        // 天况推进：返回的 `Sky` 进 settle_notes（五档文案是回合的人读产出面）。
+        world.store.state_mut().begin_batch();
+        // 天况先推进，再计算目击者（使本回合强沙尘暴立即折减跨格视距）。
         let sky = world.weather_mut().tick(round_no);
+        let ambient_light = world.ambient_light();
+        let witnesses = world.record_witnesses(event_eid, plan.who(), &where_, ambient_light);
         let mut settle_notes = String::with_capacity(64);
         let _ = write!(
             settle_notes,
@@ -570,8 +586,16 @@ impl<'a> Engine<'a> {
         if matches!(plan.kind(), crate::asm::turn::Kind::Speech) && !social_targets.is_empty() {
             let rumor_n = world.propagate_rumor(plan.who(), &social_targets, 3);
             if rumor_n > 0 {
+                world.last_metrics.rumors_propagated = world
+                    .last_metrics
+                    .rumors_propagated
+                    .saturating_add(u32::try_from(rumor_n).unwrap_or(u32::MAX));
                 let _ = write!(settle_notes, " rumor={rumor_n}");
             }
+        }
+        let due_n = world.due_scheduled_count();
+        if due_n > 0 {
+            let _ = write!(settle_notes, " due_events={due_n}");
         }
         world.update_reputation_and_social(
             plan.who(),
@@ -619,6 +643,7 @@ impl<'a> Engine<'a> {
                             }
                         }
                         Err(_) => {
+                            world.store.state_mut().abort_batch();
                             return Err(Aborted::rejected_with_eids(
                                 Refuse::State(Fault::NotOpen),
                                 rec.eids.clone(),
@@ -627,6 +652,7 @@ impl<'a> Engine<'a> {
                     }
                     match world.check_and_apply_death(name, &when, &where_) {
                         Ok(true) => {
+                            world.last_metrics.deaths = world.last_metrics.deaths.saturating_add(1);
                             let _ = write!(settle_notes, " {name}:dead");
                         }
                         Ok(false) => {}
@@ -645,6 +671,11 @@ impl<'a> Engine<'a> {
                 let _ = write!(settle_notes, " needs-skip:no-cfg");
             }
         }
+        // 在 `tick_needs` 之后施加天气暴露伤害，避免同一拍被低阈泄压回钳抹平。
+        let exposure_notes = world.apply_weather_exposure(sky.level, hours_advanced);
+        for note in exposure_notes {
+            let _ = write!(settle_notes, " {note}");
+        }
         match world.settle_economy(&when) {
             Ok(econ_notes) => {
                 for note in econ_notes {
@@ -654,6 +685,16 @@ impl<'a> Engine<'a> {
             Err(_) => {
                 let _ = write!(settle_notes, " econ:skip");
             }
+        }
+        if let Err(_err) = world.store.state_mut().commit_batch() {
+            world.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                "settle: state batch commit failed",
+            );
+            return Err(Aborted::rejected_with_eids(
+                Refuse::State(Fault::NotOpen),
+                rec.eids.clone(),
+            ));
         }
         rec.components_ran.push(Part::Settle);
 

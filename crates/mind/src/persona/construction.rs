@@ -31,7 +31,7 @@ const MODEL: &str = "narrative-agent";
 ///
 /// **契约段**：回包面即 `T`；`Profile` 面 = `consistent`（布尔）+ `notes`（字符串数组，缺省
 /// 为空数组）；`consistent` 与 `notes` 不得互相矛盾（`notes` 非空 ⇒ `consistent` 为假）。
-/// 本位点请求的 `schema_json` 为 `None` ⇒ 回包键名无 schema 承载，契约必须写全。
+/// 本位点请求的 `schema_json` 与 [`Profile`] 严格同源，约束结构化输出。
 ///
 /// **不写段**（本位点提示词不写什么）：不写示例（不写样例画像、不写样例违例、不写示例
 /// JSON）；不写位点串（位点串是代码事实，由 `Request.kind` 承载，模型不据位点串反推任务
@@ -137,6 +137,9 @@ pub async fn profile(port: &impl Ask, persona: &Persona, text: &str) -> Result<P
     judge::<Profile>(port, &req).await
 }
 
+/// `construction.judge` 位点的 JSON Schema（与 [`Profile`] 严格同源）。
+pub(crate) const PROFILE_SCHEMA: &str = r#"{"type":"object","required":["consistent"],"properties":{"consistent":{"type":"boolean"},"notes":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}"#;
+
 /// 本位点的请求面：位点 + 本模块自持的系统提示词 + 画像面与待判文本的渲染。
 fn request(persona: &Persona, text: &str) -> Request {
     Request {
@@ -144,7 +147,7 @@ fn request(persona: &Persona, text: &str) -> Request {
         kind: Model::ConstructionJudge,
         system: profile_system(),
         user: render(persona, text),
-        schema_json: None,
+        schema_json: Some(String::from(PROFILE_SCHEMA)),
         temperature: NARRATIVE_AGENT_PERSONA_TEMPERATURE,
         timeout: None,
     }
@@ -153,7 +156,7 @@ fn request(persona: &Persona, text: &str) -> Request {
 #[cfg(test)]
 #[expect(clippy::panic, reason = "测试：未就绪即失败")]
 mod tests {
-    use super::{ATTEMPTS, Profile, judge, profile, profile_system};
+    use super::{ATTEMPTS, PROFILE_SCHEMA, Profile, judge, profile, profile_system};
     use crate::persona::error::{Cause, Error};
     use crate::persona::persona::Persona;
     use kernel::schema::consts::Model;
@@ -242,7 +245,7 @@ mod tests {
             kind: Model::ConstructionJudge,
             system: "s".to_owned(),
             user: "u".to_owned(),
-            schema_json: None,
+            schema_json: Some(String::from(PROFILE_SCHEMA)),
             temperature: 0.0,
             timeout: None,
         }
@@ -291,8 +294,23 @@ mod tests {
         let (kind, system, schema) = &seen[0];
         assert_eq!(*kind, Model::ConstructionJudge);
         assert_eq!(system.as_str(), profile_system().as_str());
-        // schema 面为 `None` ⇒ 回包键名无 schema 承载，契约必须写在系统提示词里。
-        assert!(schema.is_none());
+        // schema 面非空且为闭合对象 JSON Schema（与 Profile 同源）。
+        let schema_text = schema.as_deref().unwrap_or("");
+        assert!(!schema_text.is_empty());
+        let parsed: serde_json::Value = match serde_json::from_str(schema_text) {
+            Ok(val) => val,
+            Err(err) => panic!("PROFILE_SCHEMA 必须为合法 JSON：{err}"),
+        };
+        assert_eq!(
+            parsed.get("type").and_then(serde_json::Value::as_str),
+            Some("object")
+        );
+        assert_eq!(
+            parsed
+                .get("additionalProperties")
+                .and_then(serde_json::Value::as_bool),
+            Some(false)
+        );
         // 系统提示词不许带位点串（位点串是代码事实，由 `Request.kind` 承载）。
         assert!(!system.contains(kind.as_str()));
         // 不许写示例（提示词里出现带值的 JSON 片段即示例）。

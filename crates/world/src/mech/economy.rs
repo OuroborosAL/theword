@@ -529,6 +529,29 @@ impl Economy {
         Ok(())
     }
 
+    /// 只读查询某角色的当前资产余额映射（`钱` / `粮食` / `物料`，以及非零存款/贷款）。
+    pub fn balances_of(&self, who: &str) -> BTreeMap<String, i64> {
+        let mut out = BTreeMap::new();
+        out.insert(
+            MONEY.to_string(),
+            self.balance(&format!("money:{who}"), MONEY),
+        );
+        out.insert(FOOD.to_string(), self.balance(&format!("hold:{who}"), FOOD));
+        out.insert(
+            MATERIAL.to_string(),
+            self.balance(&format!("hold:{who}"), MATERIAL),
+        );
+        let deposit = self.balance(&format!("bank.deposit:{who}"), MONEY);
+        if deposit > 0 {
+            out.insert("bank.deposit".to_string(), deposit);
+        }
+        let loan = self.balance(&format!("bank.loan:{who}"), MONEY);
+        if loan > 0 {
+            out.insert("bank.loan".to_string(), loan);
+        }
+        out
+    }
+
     /// 账目余额（真源面）：缺账目读作 0。
     fn balance(&self, acct: &str, good: &str) -> i64 {
         let Some((kind, rest)) = acct.split_once(':') else {
@@ -691,6 +714,19 @@ impl<S> std::fmt::Debug for Deps<'_, S> {
     }
 }
 
+/// 回合经济结算的结构化反馈（供 `World` 将断粮/欠费/欠息转化为驱力压、声誉罚与债务）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SettleReport {
+    /// 人读注记。
+    pub notes: Vec<String>,
+    /// 本拍断粮的角色名。
+    pub food_short: Vec<String>,
+    /// 本拍交不起维持费的角色及差额 `(name, shortfall)`。
+    pub upkeep_short: Vec<(String, i64)>,
+    /// 本拍无力支付贷息的角色及欠息金额 `(name, interest)`。
+    pub loan_interest_short: Vec<(String, i64)>,
+}
+
 impl<'a, S> Deps<'a, S> {
     /// 唯一交割台：两闸 + 结算单点。
     ///
@@ -851,30 +887,41 @@ impl<'a, S> Deps<'a, S> {
         self.transact(Mode::PayService.as_str(), who, "", MONEY, price, when)
     }
 
-    /// 回合结算单点：口粮、维持费、存息与贷息。
-    ///
-    /// 参照实现 `worldsim/economy.py:303-330`（`settle_round`）。断粮与交不起维持
-    /// 产出一句注记（驱力压由调用方的驱力面承担）；账目变更一律经 [`Deps::transact`]。
+    /// 回合结算单点（兼容接口）：返回注记列表，内部委托 [`Deps::settle_detailed`]。
     pub fn settle(&mut self, when: &When) -> Result<Vec<String>, Error> {
+        Ok(self.settle_detailed(when)?.notes)
+    }
+
+    /// 回合结算单点（结构化反馈）：口粮、维持费、存息与贷息。
+    pub fn settle_detailed(&mut self, when: &When) -> Result<SettleReport, Error> {
         let names = self.economy.names();
         let consume = to_qty(self.economy.cfg.consume_per_agent);
         let upkeep = to_qty(self.economy.cfg.upkeep_fee);
         let deposit_rate = self.economy.cfg.deposit_rate;
         let loan_rate = self.economy.cfg.loan_rate;
-        let mut notes: Vec<String> = Vec::new();
+        let mut report = SettleReport::default();
         for name in names {
             let food = self.economy.balance(&format!("hold:{name}"), FOOD);
-            if food > 0 && consume > 0 {
-                let qty = food.min(consume);
-                self.transact(Mode::Consume.as_str(), &name, "", FOOD, qty, when)?;
-            } else {
-                notes.push(format!("{name} 断粮(驱力压)"));
+            if consume > 0 {
+                if food >= consume {
+                    self.transact(Mode::Consume.as_str(), &name, "", FOOD, consume, when)?;
+                } else {
+                    if food > 0 {
+                        self.transact(Mode::Consume.as_str(), &name, "", FOOD, food, when)?;
+                    }
+                    report.food_short.push(name.clone());
+                    report.notes.push(format!("{name} 断粮(驱力压)"));
+                }
             }
             let cash = self.economy.balance(&format!("money:{name}"), MONEY);
-            if upkeep > 0 && cash >= upkeep {
-                self.transact(Mode::PayService.as_str(), &name, "", MONEY, upkeep, when)?;
-            } else {
-                notes.push(format!("{name} 交不起维持(现金 {cash})"));
+            if upkeep > 0 {
+                if cash >= upkeep {
+                    self.transact(Mode::PayService.as_str(), &name, "", MONEY, upkeep, when)?;
+                } else {
+                    let shortfall = upkeep.saturating_sub(cash);
+                    report.upkeep_short.push((name.clone(), shortfall));
+                    report.notes.push(format!("{name} 交不起维持(现金 {cash})"));
+                }
             }
             let deposit = self.economy.balance(&format!("bank.deposit:{name}"), MONEY);
             if deposit > 0 {
@@ -898,12 +945,15 @@ impl<'a, S> Deps<'a, S> {
                             when,
                         )?;
                     } else {
-                        notes.push(format!("{name} 贷息 {interest} 无力支付, 挂账下回合"));
+                        report.loan_interest_short.push((name.clone(), interest));
+                        report
+                            .notes
+                            .push(format!("{name} 贷息 {interest} 无力支付, 挂账下回合"));
                     }
                 }
             }
         }
-        Ok(notes)
+        Ok(report)
     }
 
     /// ① 前置闸：数据驱动的充分性 + `steal` / `tribute` / `repay_loan` 特例。

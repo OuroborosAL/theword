@@ -22,6 +22,19 @@ pub const WORLD_BASELINE_FILE: &str = "world_baseline.json";
 /// 角色瞬态心智评估快照落盘档名（供下游只读消费与观测）。
 pub const AGENT_EVAL_FILE: &str = "agent_eval.json";
 
+/// `world_baseline.json` 与 `agent_eval.json` 的契约版本号。
+pub const ARTIFACT_SCHEMA_VERSION: u32 = 1;
+
+/// `agent_eval.json` 版本化信封结构（读取时同时向后兼容旧版裸数组）。
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct AgentEvalFile {
+    /// Schema 版本号。
+    #[serde(default)]
+    pub schema_version: u32,
+    /// 各角色瞬态评估列表。
+    pub agents: Vec<AgentEval>,
+}
+
 /// 驱力越阈生成新目标的缺省阈值（供给匮乏度 `1 - supply >= threshold`）。
 const DRIVE_SPAWN_THRESHOLD: f32 = 0.6;
 
@@ -179,6 +192,7 @@ pub fn save_world_baseline(
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<PathBuf, String> {
     let value = serde_json::json!({
+        "schema_version": ARTIFACT_SCHEMA_VERSION,
         "hour": baseline.hour,
         "daylight": baseline.daylight,
         "temperature": baseline.temperature,
@@ -192,7 +206,7 @@ pub fn save_world_baseline(
     Ok(path)
 }
 
-/// 原子持久化角色心智评估快照至 `<run_dir>/agent_eval.json`。
+/// 原子持久化角色心智评估快照至 `<run_dir>/agent_eval.json`（含 `schema_version`）。
 ///
 /// # Errors
 ///
@@ -202,7 +216,11 @@ pub fn save_agent_eval(
     evals: &[AgentEval],
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<PathBuf, String> {
-    let value = serde_json::to_value(evals).map_err(|err| format!("agent_eval value: {err}"))?;
+    let envelope = AgentEvalFile {
+        schema_version: ARTIFACT_SCHEMA_VERSION,
+        agents: evals.to_vec(),
+    };
+    let value = serde_json::to_value(envelope).map_err(|err| format!("agent_eval value: {err}"))?;
     let text = kernel::schema::value::canonical_json(&value)
         .map_err(|err| format!("agent_eval canonical json: {err}"))?;
     let path = run_dir.join(AGENT_EVAL_FILE);
@@ -211,13 +229,30 @@ pub fn save_agent_eval(
     Ok(path)
 }
 
-/// 读取既有 `<run_dir>/agent_eval.json`（不存在或形状不符时返回空表）。
+/// 读取既有 `<run_dir>/agent_eval.json`（兼容版本化信封与旧版裸数组；损坏时打印 `tracing::warn!`）。
 #[must_use]
 pub fn load_agent_eval(run_dir: &Path) -> Vec<AgentEval> {
-    let Ok(text) = std::fs::read_to_string(run_dir.join(AGENT_EVAL_FILE)) else {
+    let path = run_dir.join(AGENT_EVAL_FILE);
+    if !path.is_file() {
         return Vec::new();
+    }
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(err) => {
+            tracing::warn!(path = %path.display(), error = %err, "failed to read agent_eval.json");
+            return Vec::new();
+        }
     };
-    serde_json::from_str(&text).unwrap_or_default()
+    if let Ok(envelope) = serde_json::from_str::<AgentEvalFile>(&text) {
+        return envelope.agents;
+    }
+    match serde_json::from_str::<Vec<AgentEval>>(&text) {
+        Ok(legacy) => legacy,
+        Err(err) => {
+            tracing::warn!(path = %path.display(), error = %err, "failed to parse agent_eval.json");
+            Vec::new()
+        }
+    }
 }
 
 /// 一次性读取 `cards.yaml` 中的角色名列表（供多回合轮转复用，避免每回合重复读盘）。

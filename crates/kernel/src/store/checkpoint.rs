@@ -432,6 +432,49 @@ impl<S> Checkpointer<S> {
         Ok(next)
     }
 
+    /// 滚动保留最近 `keep` 份快照档，返回实际删除的份数。
+    ///
+    /// `keep == 0` 拒收（`Err(Error::Schema)`）；只操作匹配 `checkpoint-<gen>-<round>.json`
+    /// 的快照档，绝不误删 `meta.json` 或其他非快照文件，也不删除当前 `meta.json` 指向的已提交档。
+    pub fn prune_keep(&mut self, keep: usize) -> Result<usize, Error> {
+        if keep == 0 {
+            return Err(Error::Schema(crate::schema::error::Error(
+                "checkpoint prune_keep: keep 必须 >= 1".to_string(),
+            )));
+        }
+        let archives = list_archives(&self.dir).map_err(|err| match err {
+            Snap::LoadFailed { path, source } => Error::Fs(fsio_io(&path, source)),
+            other => Error::Schema(crate::schema::error::Error(other.to_string())),
+        })?;
+        if archives.len() <= keep {
+            return Ok(0);
+        }
+        let meta_path = self.dir.join(META_NAME);
+        let committed_meta = match std::fs::read_to_string(&meta_path) {
+            Ok(text) => Some(parse_meta(&meta_path, &text)?),
+            Err(source) if source.kind() == io::ErrorKind::NotFound => None,
+            Err(source) => return Err(Error::Fs(fsio_io(&meta_path, source))),
+        };
+        let to_drop = archives.len() - keep;
+        let mut removed = 0usize;
+        for archive in archives.into_iter().take(to_drop) {
+            if let Some(meta) = &committed_meta
+                && let Ok(cp) = read_checkpoint(&archive.path)
+                && cp.generation == meta.generation
+                && cp.created_wall == meta.created_wall
+                && cp.head_fingerprint == meta.head_fingerprint
+                && cp.prev_fingerprint == meta.prev_fingerprint
+            {
+                // 永不删除 `meta.json` 当前指向的已提交档。
+                continue;
+            }
+            std::fs::remove_file(&archive.path)
+                .map_err(|source| Error::Fs(fsio_io(&archive.path, source)))?;
+            removed += 1;
+        }
+        Ok(removed)
+    }
+
     /// 链头指纹：上一份快照的 `head_fingerprint`（链首取 genesis 值）。
     fn head_of_chain(&self) -> Result<Digest, Error> {
         let meta_path = self.dir.join(META_NAME);

@@ -300,6 +300,27 @@ fn ctx_of(kind: Model) -> Ctx<'static> {
     }
 }
 
+/// 一致与违例位点（`profile_consistency` / `relation_dynamics`）的 JSON Schema。
+pub(crate) const CONSISTENT_VIOLATIONS_SCHEMA: &str = r#"{"type":"object","required":["consistent","violations"],"properties":{"consistent":{"type":"boolean"},"violations":{"type":"array","items":{"type":"object","required":["rule","evidence"],"properties":{"rule":{"type":"string"},"evidence":{"type":"string"}},"additionalProperties":false}}},"additionalProperties":false}"#;
+
+/// 单条身份判定（`identity_single`）的 JSON Schema。
+pub(crate) const IDENTITY_SINGLE_SCHEMA: &str = r#"{"type":"object","required":["same","reason"],"properties":{"same":{"type":"boolean"},"reason":{"type":"string"}},"additionalProperties":false}"#;
+
+/// 批量身份判定（`identity_batch`）的 JSON Schema（根为数组，元素同 `IDENTITY_SINGLE_SCHEMA`）。
+pub(crate) const IDENTITY_BATCH_SCHEMA: &str = r#"{"type":"array","items":{"type":"object","required":["same","reason"],"properties":{"same":{"type":"boolean"},"reason":{"type":"string"}},"additionalProperties":false}}"#;
+
+/// 按位点选取对应的严格 JSON Schema。
+pub(crate) fn schema_for(kind: Model) -> Option<&'static str> {
+    match kind {
+        Model::ConstructionProfileConsistency | Model::ConstructionRelationDynamics => {
+            Some(CONSISTENT_VIOLATIONS_SCHEMA)
+        }
+        Model::ConstructionIdentitySingle => Some(IDENTITY_SINGLE_SCHEMA),
+        Model::ConstructionIdentityBatch => Some(IDENTITY_BATCH_SCHEMA),
+        _ => None,
+    }
+}
+
 /// 请求面：位点即形参，载荷是画像面 + 待判文本的渲染结果。
 fn request(kind: Model, system: String, persona: &Persona, input: &str) -> Request {
     Request {
@@ -307,7 +328,7 @@ fn request(kind: Model, system: String, persona: &Persona, input: &str) -> Reque
         kind,
         system,
         user: render(persona, input),
-        schema_json: None,
+        schema_json: schema_for(kind).map(String::from),
         temperature: NARRATIVE_AGENT_PERSONA_TEMPERATURE,
         timeout: None,
     }
@@ -681,6 +702,25 @@ mod tests {
         ] {
             for kind in SITES {
                 assert!(!system.contains(kind.as_str()));
+            }
+        }
+    }
+
+    #[test]
+    fn persona_sites_attach_valid_closed_json_schemas() {
+        for kind in SITES {
+            let schema_text = super::schema_for(kind).unwrap();
+            let parsed: Value = serde_json::from_str(schema_text).unwrap();
+            match kind {
+                Model::ConstructionIdentityBatch => {
+                    assert_eq!(parsed["type"], "array");
+                    assert_eq!(parsed["items"]["type"], "object");
+                    assert_eq!(parsed["items"]["additionalProperties"], false);
+                }
+                _ => {
+                    assert_eq!(parsed["type"], "object");
+                    assert_eq!(parsed["additionalProperties"], false);
+                }
             }
         }
     }

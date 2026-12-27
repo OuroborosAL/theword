@@ -306,6 +306,29 @@ impl Log {
             .collect()
     }
 
+    /// 按回合号闭区间 `[lo, hi]` 读取事件（按 `eid` 升序返回，零盘 IO）。
+    #[must_use]
+    pub fn events_by_turn_range(&self, lo: i64, hi: i64) -> Vec<Event> {
+        if lo > hi {
+            return Vec::new();
+        }
+        self.events
+            .values()
+            .filter(|ev| ev.when.turn >= lo && ev.when.turn <= hi)
+            .cloned()
+            .collect()
+    }
+
+    /// 按参与者名读取事件（按 `eid` 升序返回，零盘 IO）。
+    #[must_use]
+    pub fn events_by_who(&self, who: &str) -> Vec<Event> {
+        self.events
+            .values()
+            .filter(|ev| ev.who.iter().any(|actor| actor == who))
+            .cloned()
+            .collect()
+    }
+
     /// 追加的内部实现（durable 面只差一次 `sync_data`）。
     fn append_inner(&mut self, ev: &Event, durable: bool) -> Result<i64, Error> {
         // 闸一：回放闸（可恢复：捕获后继续回放）。

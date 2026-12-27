@@ -96,6 +96,7 @@ fn turn_ctx<'a>(cfg: &'a Snapshot, schedule: &'a ScheduleConfig) -> Ctx<'a> {
         schedule,
         cancel: Cancel::new(),
         class: Class::Regular,
+        env: None,
     }
 }
 

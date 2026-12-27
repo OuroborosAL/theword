@@ -149,6 +149,9 @@ fn ctx() -> Ctx<'static> {
     }
 }
 
+/// `personality.reflect` 位点的 JSON Schema（与 [`Change`] 严格同源）。
+pub(crate) const SCHEMA: &str = r#"{"type":"object","required":[],"properties":{"jung.archetype":{"type":"string"},"jung.individuation_stage":{"type":"string"},"jung.shadow":{"type":"string"}},"additionalProperties":false}"#;
+
 /// 请求面：载荷是 `jung.*` 三键现值 + 触发事件。
 fn request(persona: &Persona, trigger: &str) -> Request {
     Request {
@@ -161,7 +164,7 @@ fn request(persona: &Persona, trigger: &str) -> Request {
              不输出任何解释。",
         ),
         user: render(persona, trigger),
-        schema_json: None,
+        schema_json: Some(String::from(SCHEMA)),
         temperature: NARRATIVE_AGENT_PERSONALITY_EVOLUTION_TEMPERATURE,
         timeout: None,
     }
@@ -387,5 +390,20 @@ mod tests {
         assert_eq!(value.as_object().unwrap().len(), 7);
         assert_eq!(shift.persona.jung_shadow.as_deref(), Some("被压下的报复心"));
         assert_eq!(shift.changed, vec!["jung.shadow"]);
+    }
+
+    #[test]
+    fn request_attaches_closed_json_schema() {
+        let req = super::request(&persona(), "触发");
+        let parsed: serde_json::Value =
+            serde_json::from_str(req.schema_json.as_deref().unwrap()).unwrap();
+        assert_eq!(parsed["type"], "object");
+        assert_eq!(parsed["additionalProperties"], false);
+        assert_eq!(parsed["required"], serde_json::json!([]));
+        let props = parsed["properties"].as_object().unwrap();
+        assert_eq!(props.len(), 3);
+        for key in ["jung.archetype", "jung.individuation_stage", "jung.shadow"] {
+            assert!(props.contains_key(key));
+        }
     }
 }

@@ -428,6 +428,30 @@ impl Client {
         self.transport.reasoning_effort()
     }
 
+    /// Attach an optional sampling `seed` sent on `/v1/chat/completions` when `Some`.
+    #[must_use]
+    pub fn with_seed(mut self, seed: Option<u64>) -> Self {
+        self.transport.set_seed(seed);
+        self
+    }
+
+    /// Configured sampling `seed` sent on `/v1/chat/completions`, if any.
+    pub fn seed(&self) -> Option<u64> {
+        self.transport.seed()
+    }
+
+    /// Attach an opt-in circuit breaker to fail fast during sustained upstream outages.
+    #[must_use]
+    pub fn with_circuit_breaker(mut self, config: crate::transport::CircuitConfig) -> Self {
+        self.transport.set_circuit_breaker(config);
+        self
+    }
+
+    /// Current circuit breaker state (`Closed` when disabled).
+    pub fn circuit_state(&self) -> crate::transport::CircuitState {
+        self.transport.circuit_state()
+    }
+
     /// Enable collection of server-reported generation usage without retaining content.
     pub fn enable_usage_observation(&self) {
         if let Ok(mut events) = self.transport.usage_events.lock() {

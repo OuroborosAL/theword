@@ -1028,7 +1028,7 @@ fn round2_regression_guards() {
     drop(taken);
     let _ = fs::remove_dir_all(&lock_dir);
 
-    // 5. CLI resume 支持 --config-dir 与 --turns
+    // 5. CLI resume 支持 --config-dir / --turns / 节奏旋钮，以及新子命令 init / validate / inspect / export
     let cli = app::cli::Cli::try_parse_from([
         "app",
         "resume",
@@ -1038,6 +1038,16 @@ fn round2_regression_guards() {
         "my-cfg",
         "--turns",
         "5",
+        "--checkpoint-every",
+        "2",
+        "--eval-every",
+        "3",
+        "--audit-every",
+        "4",
+        "--report-json",
+        "out/report.json",
+        "--no-cache",
+        "--evolve-persona",
     ])
     .expect("resume CLI args parse");
     assert_matches!(
@@ -1046,7 +1056,66 @@ fn round2_regression_guards() {
             run_dir,
             config_dir: Some(cfg_dir),
             turns: 5,
-        } if run_dir == Path::new("my-run") && cfg_dir == Path::new("my-cfg")
+            checkpoint_every: 2,
+            eval_every: 3,
+            audit_every: 4,
+            report_json: Some(rep),
+            no_cache: true,
+            evolve_persona: true,
+        } if run_dir == Path::new("my-run") && cfg_dir == Path::new("my-cfg") && rep == Path::new("out/report.json")
+    );
+
+    let chain_cli = app::cli::Cli::try_parse_from([
+        "app",
+        "chain",
+        "--run-dir",
+        "r",
+        "--checkpoint-every",
+        "10",
+        "--eval-every",
+        "5",
+        "--audit-every",
+        "20",
+    ])
+    .expect("chain cadence CLI parse");
+    assert_matches!(
+        chain_cli.cmd,
+        app::cli::Command::Chain {
+            checkpoint_every: 10,
+            eval_every: 5,
+            audit_every: 20,
+            evolve_persona: false,
+            ..
+        }
+    );
+
+    assert!(
+        app::cli::Cli::try_parse_from(["app", "init", "--run-dir", "r", "--force"]).is_ok(),
+        "init CLI parse"
+    );
+    assert!(
+        app::cli::Cli::try_parse_from(["app", "validate", "--run-dir", "r"]).is_ok(),
+        "validate CLI parse"
+    );
+    assert!(
+        app::cli::Cli::try_parse_from([
+            "app",
+            "inspect",
+            "--run-dir",
+            "r",
+            "--format",
+            "json",
+            "--from-turn",
+            "2",
+            "--actor",
+            "甲",
+        ])
+        .is_ok(),
+        "inspect CLI parse"
+    );
+    assert!(
+        app::cli::Cli::try_parse_from(["app", "export", "--run-dir", "r", "--verify-only"]).is_ok(),
+        "export CLI parse"
     );
 
     // 6. project_agent_eval 消费真实 Anxiety 枚举四档（不再误配 "high"/"medium"）
@@ -1073,6 +1142,116 @@ fn round2_regression_guards() {
         psyche_authority: Authority::Absent,
     };
     assert_eq!(row.anxiety, Some(Anxiety::Panic));
+}
+
+/// Batch 2 回归验证：`propose_action_with_brief` 的 KV 缓存前缀稳定、核心字段注入与确定性裁剪。
+#[tokio::test]
+async fn planner_brief_prompt_kv_prefix_and_truncation() {
+    use std::sync::Mutex;
+
+    struct CaptureAsk {
+        system: Mutex<String>,
+        user: Mutex<String>,
+    }
+    impl Ask for CaptureAsk {
+        fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+            *self.system.lock().unwrap() = req.system.clone();
+            *self.user.lock().unwrap() = req.user.clone();
+            Box::pin(async move {
+                Ok(Reply {
+                    text: r#"{"kind":"act","action":"查看账册"}"#.to_string(),
+                })
+            })
+        }
+    }
+
+    let perception = world::asm::world::Perception {
+        actor: "甲".to_string(),
+        location: Some("茶馆".to_string()),
+        places: vec!["茶馆".to_string(), "码头".to_string()],
+        other_agents: vec!["乙".to_string()],
+        ambient_light: Some(0.8),
+        reputation: 0.2,
+        memories: vec![
+            "旧记忆A".to_string(),
+            "旧记忆B".to_string(),
+            "长尾记忆".repeat(1500),
+        ],
+        world_rules: vec!["夜间禁斗".to_string(), "规则尾项".repeat(1000)],
+        weather_level: 0.5,
+        weather_text: "晴".to_string(),
+        turn: 3,
+        hour: Some(10.0),
+    };
+    let mut needs = std::collections::BTreeMap::new();
+    needs.insert("safety".to_string(), 0.75);
+    let mut balances = std::collections::BTreeMap::new();
+    balances.insert("钱".to_string(), 100);
+    let mut trust_map = std::collections::BTreeMap::new();
+    trust_map.insert("乙".to_string(), 0.6);
+    let brief = world::asm::world::ActorBrief {
+        actor: "甲".to_string(),
+        location: Some("茶馆".to_string()),
+        faction: Some("青帮".to_string()),
+        co_located_agents: vec!["乙".to_string()],
+        other_agents: vec!["乙".to_string()],
+        needs,
+        balances,
+        debts: vec![serde_json::json!({"creditor":"乙","good":"钱","qty":10})],
+        whispers: vec!["耳闻A".to_string(), "耳闻尾项".repeat(1000)],
+        trust_map,
+        exposure_dose: 0.15,
+        reputation: 0.2,
+        day: 1,
+        hour: Some(10.0),
+        turn: 3,
+        weather_level: 0.5,
+        weather_text: "晴".to_string(),
+        ambient_light: Some(0.8),
+    };
+    let cap = CaptureAsk {
+        system: Mutex::new(String::new()),
+        user: Mutex::new(String::new()),
+    };
+    let (proposal, source) = app::planner::propose_action_with_brief(
+        &perception,
+        &brief,
+        &["查明真相".to_string()],
+        &cap,
+        "mock-model",
+    )
+    .await;
+    assert_eq!(source, app::planner::ProposalSource::Llm);
+    assert_eq!(proposal.action, "查看账册");
+
+    let sys = cap.system.lock().unwrap().clone();
+    let user = cap.user.lock().unwrap().clone();
+    assert!(sys.contains(app::planner::PROMPT_VERSION));
+    assert!(
+        user.chars().count() <= app::planner::PLANNER_PROMPT_CHAR_BUDGET,
+        "prompt must stay within budget, got {}",
+        user.chars().count()
+    );
+    let idx_ver = user.find("prompt_version").expect("prompt_version key");
+    let idx_actor = user.find("\"actor\"").expect("actor key");
+    let idx_goals = user.find("\"goals\"").expect("goals key");
+    assert!(
+        idx_ver < idx_actor && idx_actor < idx_goals,
+        "KV prefix ordering violated"
+    );
+    assert!(
+        user.contains("\"青帮\"")
+            && user.contains("\"balances\"")
+            && user.contains("\"exposure_dose\"")
+    );
+    assert!(
+        user.contains("查明真相"),
+        "goals must be preserved after truncation"
+    );
+    assert!(
+        !user.contains(&"长尾记忆".repeat(20)),
+        "oversized memory tail must be truncated"
+    );
 }
 
 /// 本 crate 的 manifest 目录（`rewrite/crates/app`）。

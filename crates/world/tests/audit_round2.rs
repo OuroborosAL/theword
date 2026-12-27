@@ -536,6 +536,7 @@ fn judge_rejects_bad_confidence_and_overlimit_drive_delta() {
         schedule: &schedule,
         cancel: Cancel::new(),
         class: Class::Regular,
+        env: None,
     };
     let plan = JudgePlan {
         who: "甲".into(),

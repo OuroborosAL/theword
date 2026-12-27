@@ -52,7 +52,9 @@ pub use self::error::{Error, Why};
 pub use client::{Client, Config, Health, Row, ThrottleConfig};
 pub use grammar::Violation;
 pub use rep::Guard;
-pub use transport::{Cidr, Reject, Route, Transport};
+pub use transport::{
+    Cidr, CircuitBreaker, CircuitConfig, CircuitState, Reject, Route, Transport, UsageEvent,
+};
 
 /// crate 内层错误面：`Error`（十三变体）与 `Why`（**六**变体闭集）。
 ///

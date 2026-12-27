@@ -102,6 +102,230 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(LLM_CLIENT_IDLE_TIMEOUT_S
 /// 应答体字节上限（32 MiB）：流式与非流式均按增量字节计，防止失控应答耗尽内存。
 pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
+/// 熔断器打开态的哨兵 `body_head` 字面（供 `jsonsafe` 快速失败不重试）。
+pub(crate) const CIRCUIT_OPEN_MARKER: &str = "circuit breaker open";
+
+/// 熔断器配置（`failure_threshold == 0` 表示禁用）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CircuitConfig {
+    /// 连续瞬态/服务端失败达到此阈值后熔断器打开（`0` = 禁用）。
+    pub failure_threshold: u32,
+    /// 打开态持续冷却时长，过后进入 `HalfOpen` 放行单次探测。
+    pub cooldown: Duration,
+}
+
+impl CircuitConfig {
+    /// 构造启用态熔断器配置。
+    #[must_use]
+    pub const fn new(failure_threshold: u32, cooldown: Duration) -> Self {
+        Self {
+            failure_threshold,
+            cooldown,
+        }
+    }
+
+    /// 构造禁用态配置（缺省行为，不影响既有调用）。
+    #[must_use]
+    pub const fn disabled() -> Self {
+        Self {
+            failure_threshold: 0,
+            cooldown: Duration::ZERO,
+        }
+    }
+}
+
+/// 熔断器三态。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CircuitState {
+    /// 正常放行。
+    Closed,
+    /// 快速失败，拒绝请求直至冷却到期。
+    Open,
+    /// 冷却到期，仅放行单次探测请求。
+    HalfOpen,
+}
+
+#[derive(Debug)]
+struct CircuitInner {
+    state: CircuitState,
+    consecutive_failures: u32,
+    opened_at: Option<tokio::time::Instant>,
+    probe_in_flight: bool,
+}
+
+/// 轻量并发安全三态熔断器（`Closed → Open → HalfOpen → Closed`）。
+#[derive(Clone, Debug)]
+pub struct CircuitBreaker {
+    config: CircuitConfig,
+    inner: std::sync::Arc<std::sync::Mutex<CircuitInner>>,
+}
+
+struct CircuitProbeGuard<'a> {
+    breaker: &'a CircuitBreaker,
+    armed: bool,
+}
+
+impl Drop for CircuitProbeGuard<'_> {
+    fn drop(&mut self) {
+        if !self.armed {
+            return;
+        }
+        let mut inner = self.breaker.lock();
+        if inner.state == CircuitState::HalfOpen {
+            inner.probe_in_flight = false;
+        }
+    }
+}
+
+impl CircuitBreaker {
+    /// 创建熔断器实例（初始为 `Closed`）。
+    #[must_use]
+    pub fn new(config: CircuitConfig) -> Self {
+        Self {
+            config,
+            inner: std::sync::Arc::new(std::sync::Mutex::new(CircuitInner {
+                state: CircuitState::Closed,
+                consecutive_failures: 0,
+                opened_at: None,
+                probe_in_flight: false,
+            })),
+        }
+    }
+
+    /// 创建禁用态熔断器。
+    #[must_use]
+    pub fn disabled() -> Self {
+        Self::new(CircuitConfig::disabled())
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, CircuitInner> {
+        match self.inner.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        }
+    }
+
+    /// 当前熔断状态（若已冷却到期，只读查询也反映 `HalfOpen`）。
+    #[must_use]
+    pub fn state(&self) -> CircuitState {
+        if self.config.failure_threshold == 0 {
+            return CircuitState::Closed;
+        }
+        let inner = self.lock();
+        if inner.state == CircuitState::Open
+            && let Some(opened_at) = inner.opened_at
+            && opened_at.elapsed() >= self.config.cooldown
+        {
+            return CircuitState::HalfOpen;
+        }
+        inner.state
+    }
+
+    /// 请求前检查：打开态或探测占满时立即返回 `Err(Error::BadStatusRetry { status: 503, .. })`。
+    pub fn check(&self) -> Result<(), Error> {
+        if self.config.failure_threshold == 0 {
+            return Ok(());
+        }
+        let mut inner = self.lock();
+        match inner.state {
+            CircuitState::Closed => Ok(()),
+            CircuitState::Open => {
+                if let Some(opened_at) = inner.opened_at {
+                    let elapsed = opened_at.elapsed();
+                    if elapsed >= self.config.cooldown {
+                        inner.state = CircuitState::HalfOpen;
+                        inner.probe_in_flight = true;
+                        return Ok(());
+                    }
+                    let remain = self.config.cooldown.saturating_sub(elapsed);
+                    let secs = remain.as_secs().max(1);
+                    return Err(Error::BadStatusRetry {
+                        status: 503,
+                        retry_after_s: Some(secs),
+                        body_head: CIRCUIT_OPEN_MARKER.to_owned(),
+                    });
+                }
+                Err(Error::BadStatusRetry {
+                    status: 503,
+                    retry_after_s: None,
+                    body_head: CIRCUIT_OPEN_MARKER.to_owned(),
+                })
+            }
+            CircuitState::HalfOpen => {
+                if inner.probe_in_flight {
+                    return Err(Error::BadStatusRetry {
+                        status: 503,
+                        retry_after_s: Some(1),
+                        body_head: CIRCUIT_OPEN_MARKER.to_owned(),
+                    });
+                }
+                inner.probe_in_flight = true;
+                Ok(())
+            }
+        }
+    }
+
+    fn acquire_probe_guard(&self) -> CircuitProbeGuard<'_> {
+        CircuitProbeGuard {
+            breaker: self,
+            armed: self.config.failure_threshold > 0,
+        }
+    }
+
+    /// 记录一次成功请求：重置计数并回到 `Closed`。
+    pub fn record_success(&self) {
+        if self.config.failure_threshold == 0 {
+            return;
+        }
+        let mut inner = self.lock();
+        inner.state = CircuitState::Closed;
+        inner.consecutive_failures = 0;
+        inner.opened_at = None;
+        inner.probe_in_flight = false;
+    }
+
+    /// 记录一次可熔断失败：累计达阈值或探测失败时切至 `Open`。
+    pub fn record_failure(&self) {
+        if self.config.failure_threshold == 0 {
+            return;
+        }
+        let now = tokio::time::Instant::now();
+        let mut inner = self.lock();
+        match inner.state {
+            CircuitState::HalfOpen => {
+                inner.state = CircuitState::Open;
+                inner.opened_at = Some(now);
+                inner.probe_in_flight = false;
+            }
+            CircuitState::Closed => {
+                inner.consecutive_failures = inner.consecutive_failures.saturating_add(1);
+                if inner.consecutive_failures >= self.config.failure_threshold {
+                    inner.state = CircuitState::Open;
+                    inner.opened_at = Some(now);
+                    inner.probe_in_flight = false;
+                }
+            }
+            CircuitState::Open => {
+                inner.opened_at = Some(now);
+                inner.probe_in_flight = false;
+            }
+        }
+    }
+}
+
+fn should_trip_circuit(err: &Error) -> bool {
+    match err {
+        Error::BadStatusRetry { body_head, .. } => body_head != CIRCUIT_OPEN_MARKER,
+        Error::BadStatus { status, .. } => *status >= 500,
+        Error::StreamIdle { .. } | Error::QueueBudget { .. } | Error::Incomplete { .. } => true,
+        Error::Transport(e) => e.is_timeout() || e.is_connect(),
+        Error::StreamError { kind, code, .. } => {
+            kind.contains("server_error") || code == "internal_error"
+        }
+        _ => false,
+    }
+}
+
 /// 端点路径的编译期单源（§11.7.3）。
 ///
 /// `path()` 返回 `&'static str` 常量——调用方不得自传路径（`Url::join` 对绝对 URL 会
@@ -286,7 +510,9 @@ pub struct Transport {
     pub(crate) response_diagnostics:
         std::sync::Arc<std::sync::Mutex<Option<Vec<ResponseDiagnostic>>>>,
     throttle: Throttle,
+    circuit: CircuitBreaker,
     reasoning_effort: Option<String>,
+    seed: Option<u64>,
 }
 
 /// Explicitly enabled, bounded response excerpt. It may contain sensitive model output.
@@ -465,7 +691,7 @@ fn estimated_chat_tokens(body: &ChatBody) -> u64 {
 }
 
 /// Per-generation server-reported usage and completion state; no content is retained.
-#[derive(Clone, Debug, serde::Serialize)]
+#[derive(Clone, Debug, Default, serde::Serialize)]
 pub struct UsageEvent {
     /// Whether the server provided a usage object.
     pub usage_present: bool,
@@ -477,6 +703,16 @@ pub struct UsageEvent {
     pub saw_done: bool,
     /// Whether generation ended at its length limit.
     pub incomplete: bool,
+    /// Measured time-to-first-non-empty-content-token in milliseconds (streaming only).
+    pub ttft_ms: Option<u64>,
+    /// Measured end-to-end request duration in milliseconds.
+    pub total_ms: u64,
+    /// Number of retries executed before this response (`0` = first attempt).
+    pub retries: u32,
+    /// Whether JSON truncation salvage produced the accepted payload.
+    pub salvaged: bool,
+    /// Whether incremental `rep::Guard` aborted this stream.
+    pub rep_tripped: bool,
 }
 
 /// 兼容面观测端点 `GET /health` 的应答面（§11.7.7 / §6.4 / M8.3.1）。
@@ -614,6 +850,9 @@ pub(crate) struct ChatBody {
     /// 由 `Client::with_reasoning_effort` 配置；未配置时默认 `"none"`。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) reasoning_effort: Option<String>,
+    /// 可选采样种子（`None` 时整个键不出现，保持既有线协议完全兼容）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) seed: Option<u64>,
 }
 
 impl ChatBody {
@@ -634,6 +873,7 @@ impl ChatBody {
             }),
             response_format: None,
             reasoning_effort: Some("none".to_owned()),
+            seed: None,
         }
     }
 
@@ -653,6 +893,7 @@ impl ChatBody {
             stream_options: None,
             response_format: None,
             reasoning_effort: Some("none".to_owned()),
+            seed: None,
         }
     }
 }
@@ -672,6 +913,10 @@ pub(crate) struct RawReply {
     pub(crate) reasoning_chars: u32,
     /// Server terminated generation because of a length limit.
     pub(crate) incomplete: bool,
+    /// Measured time-to-first-non-empty-content-token in milliseconds (streaming only).
+    pub(crate) ttft_ms: Option<u64>,
+    /// Measured end-to-end request duration in milliseconds.
+    pub(crate) total_ms: u64,
 }
 
 /// 建一次 HTTP 客户端：rustls 后端、禁系统代理、禁重定向、**地址钉定**（§11.7.6 / §6.8）。
@@ -953,7 +1198,9 @@ impl Transport {
             usage_events: std::sync::Arc::new(std::sync::Mutex::new(None)),
             response_diagnostics: std::sync::Arc::new(std::sync::Mutex::new(None)),
             throttle: Throttle::disabled(),
+            circuit: CircuitBreaker::disabled(),
             reasoning_effort: Some("none".to_owned()),
+            seed: None,
         })
     }
 
@@ -973,12 +1220,22 @@ impl Transport {
             usage_events: std::sync::Arc::new(std::sync::Mutex::new(None)),
             response_diagnostics: std::sync::Arc::new(std::sync::Mutex::new(None)),
             throttle: Throttle::disabled(),
+            circuit: CircuitBreaker::disabled(),
             reasoning_effort: Some("none".to_owned()),
+            seed: None,
         })
     }
 
     pub(crate) fn set_throttle(&mut self, config: crate::client::ThrottleConfig) {
         self.throttle = Throttle::new(config);
+    }
+
+    pub(crate) fn set_circuit_breaker(&mut self, config: CircuitConfig) {
+        self.circuit = CircuitBreaker::new(config);
+    }
+
+    pub(crate) fn circuit_state(&self) -> CircuitState {
+        self.circuit.state()
     }
 
     pub(crate) fn set_reasoning_effort(&mut self, effort: Option<String>) {
@@ -987,6 +1244,14 @@ impl Transport {
 
     pub(crate) fn reasoning_effort(&self) -> Option<&str> {
         self.reasoning_effort.as_deref()
+    }
+
+    pub(crate) fn set_seed(&mut self, seed: Option<u64>) {
+        self.seed = seed;
+    }
+
+    pub(crate) fn seed(&self) -> Option<u64> {
+        self.seed
     }
 
     /// Configured request timeout in seconds.
@@ -1095,6 +1360,29 @@ impl Transport {
         body: &ChatBody,
         timeout: Duration,
     ) -> Result<RawReply, Error> {
+        self.circuit.check()?;
+        let mut probe_guard = self.circuit.acquire_probe_guard();
+        let result = self.chat_completions_inner(body, timeout).await;
+        match &result {
+            Ok(_) => {
+                probe_guard.armed = false;
+                self.circuit.record_success();
+            }
+            Err(err) => {
+                probe_guard.armed = false;
+                if should_trip_circuit(err) {
+                    self.circuit.record_failure();
+                }
+            }
+        }
+        result
+    }
+
+    async fn chat_completions_inner(
+        &self,
+        body: &ChatBody,
+        timeout: Duration,
+    ) -> Result<RawReply, Error> {
         let acquire_started = tokio::time::Instant::now();
         let acquisition = self.throttle.acquire(estimated_chat_tokens(body));
         let _permit = tokio::time::timeout(timeout, acquisition)
@@ -1132,17 +1420,21 @@ impl Transport {
             let chunks = response
                 .bytes_stream()
                 .map(|item| item.map(|bytes| bytes.to_vec()).map_err(Error::Transport));
-            let parsed = read_sse_parsed(chunks, remaining, IDLE_TIMEOUT, MAX_BODY_BYTES).await?;
-            let reply = aggregate_parsed(parsed);
+            let outcome =
+                read_sse_inner(chunks, remaining, IDLE_TIMEOUT, MAX_BODY_BYTES, started).await?;
+            let reply = aggregate_parsed(outcome.chunks, outcome.ttft_ms, outcome.total_ms);
             tracing::debug!(
                 saw_done = reply.saw_done,
                 chars = reply.text.chars().count(),
                 reasoning_chars = reply.reasoning_chars,
+                ttft_ms = ?reply.ttft_ms,
+                total_ms = reply.total_ms,
                 "流式生成完成"
             );
             Ok(reply)
         } else {
             let payload = read_limited_bytes(response, remaining, MAX_BODY_BYTES).await?;
+            let total_ms = millis(started.elapsed());
             let usage = usage_of_body(&payload);
             let raw = String::from_utf8_lossy(&payload).into_owned();
             let reasoning_chars = reasoning_chars_of_message(&raw);
@@ -1160,11 +1452,14 @@ impl Transport {
                 saw_done: true,
                 reasoning_chars,
                 incomplete,
+                ttft_ms: None,
+                total_ms,
             };
             tracing::debug!(
                 saw_done = reply.saw_done,
                 chars = reply.text.chars().count(),
                 reasoning_chars = reply.reasoning_chars,
+                total_ms = reply.total_ms,
                 "非流式生成完成"
             );
             Ok(reply)
@@ -1346,12 +1641,20 @@ fn parse_sse_chunk(payload: &[u8]) -> Result<Option<ParsedChunk>, Error> {
     }))
 }
 
+struct SseOutcome {
+    payloads: Vec<Vec<u8>>,
+    chunks: Vec<ParsedChunk>,
+    ttft_ms: Option<u64>,
+    total_ms: u64,
+}
+
 async fn read_sse_inner<S>(
     stream: S,
     queue: Duration,
     idle: Duration,
     max_bytes: usize,
-) -> Result<(Vec<Vec<u8>>, Vec<ParsedChunk>), Error>
+    started: tokio::time::Instant,
+) -> Result<SseOutcome, Error>
 where
     S: Stream<Item = Result<Vec<u8>, Error>>,
 {
@@ -1361,6 +1664,7 @@ where
     let mut payloads: Vec<Vec<u8>> = Vec::new();
     let mut parsed_chunks: Vec<ParsedChunk> = Vec::new();
     let mut content_seen = false;
+    let mut ttft_ms: Option<u64> = None;
     let mut content_acc = String::new();
     let mut rep_guard = crate::rep::Guard::new(None);
     // 绝对排队截止时间：空增量/保活评论不得重置首字前的排队预算。
@@ -1399,6 +1703,8 @@ where
             &mut payloads,
             &mut parsed_chunks,
             &mut content_seen,
+            &mut ttft_ms,
+            started,
             &mut content_acc,
             &mut rep_guard,
         )?;
@@ -1412,18 +1718,31 @@ where
         &mut payloads,
         &mut parsed_chunks,
         &mut content_seen,
+        &mut ttft_ms,
+        started,
         &mut content_acc,
         &mut rep_guard,
     )?;
     sse.ensure_done()?;
-    Ok((payloads, parsed_chunks))
+    Ok(SseOutcome {
+        payloads,
+        chunks: parsed_chunks,
+        ttft_ms,
+        total_ms: millis(started.elapsed()),
+    })
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "SSE frame accumulator keeps timing, parsed chunks, and repetition guard together"
+)]
 fn handle_sse_payloads(
     emitted: Vec<Vec<u8>>,
     payloads: &mut Vec<Vec<u8>>,
     parsed_chunks: &mut Vec<ParsedChunk>,
     content_seen: &mut bool,
+    ttft_ms: &mut Option<u64>,
+    started: tokio::time::Instant,
     content_acc: &mut String,
     rep_guard: &mut crate::rep::Guard,
 ) -> Result<(), Error> {
@@ -1432,7 +1751,10 @@ fn handle_sse_payloads(
             if let Some(delta) = parsed.delta.as_deref()
                 && !delta.is_empty()
             {
-                *content_seen = true;
+                if !*content_seen {
+                    *content_seen = true;
+                    *ttft_ms = Some(millis(started.elapsed()));
+                }
                 content_acc.push_str(delta);
                 if let Some(window) = rep_guard.check(content_acc) {
                     return Err(Error::StreamError {
@@ -1449,18 +1771,6 @@ fn handle_sse_payloads(
     Ok(())
 }
 
-async fn read_sse_parsed<S>(
-    stream: S,
-    queue: Duration,
-    idle: Duration,
-    max_bytes: usize,
-) -> Result<Vec<ParsedChunk>, Error>
-where
-    S: Stream<Item = Result<Vec<u8>, Error>>,
-{
-    Ok(read_sse_inner(stream, queue, idle, max_bytes).await?.1)
-}
-
 /// 读取 SSE 字节流，返回按 `\n` 切出且已剥 `data:` 前缀的数据载荷列表。
 ///
 /// 执行四条纪律：跨块切行、`data:` 字节层判定、`[DONE]` 完整性核验（兼容 EOF 无换行）、
@@ -1470,7 +1780,15 @@ pub async fn read_sse<S>(stream: S, queue: Duration, idle: Duration) -> Result<V
 where
     S: Stream<Item = Result<Vec<u8>, Error>>,
 {
-    Ok(read_sse_inner(stream, queue, idle, MAX_BODY_BYTES).await?.0)
+    Ok(read_sse_inner(
+        stream,
+        queue,
+        idle,
+        MAX_BODY_BYTES,
+        tokio::time::Instant::now(),
+    )
+    .await?
+    .payloads)
 }
 
 /// SSE 行缓冲（§6.10 纪律 ①②③）。
@@ -1776,7 +2094,7 @@ fn decode_json<T: for<'de> Deserialize<'de>>(body: &[u8]) -> Option<T> {
 
 /// 聚合单次解析后的流式载荷：文本按增量拼接，`usage` 取最后一条带 `usage` 的载荷，
 /// reasoning **只计数不回退**（三别名全读，见 [`REASONING_ALIASES`]）。
-fn aggregate_parsed(chunks: Vec<ParsedChunk>) -> RawReply {
+fn aggregate_parsed(chunks: Vec<ParsedChunk>, ttft_ms: Option<u64>, total_ms: u64) -> RawReply {
     let mut text = String::new();
     let mut usage = Usage::default();
     let mut usage_present = false;
@@ -1802,6 +2120,8 @@ fn aggregate_parsed(chunks: Vec<ParsedChunk>) -> RawReply {
         saw_done: true,
         reasoning_chars,
         incomplete,
+        ttft_ms,
+        total_ms,
     }
 }
 
@@ -2074,5 +2394,74 @@ mod throttle_tests {
         );
         // 生成无帽后估值只含输入（输出不再预留）。
         assert_eq!(estimated_chat_tokens(&body), (6 + 4 + 4) + (4 + 2 + 4));
+    }
+
+    #[test]
+    fn seed_serializes_when_some_and_omits_when_none() {
+        let mut body = super::ChatBody::streaming(
+            "model".into(),
+            vec![super::Message {
+                role: "user".into(),
+                content: "hi".into(),
+            }],
+            0.0,
+        );
+        let without = serde_json::to_value(&body).unwrap_or(serde_json::Value::Null);
+        assert!(without.get("seed").is_none());
+
+        body.seed = Some(42);
+        let with_seed = serde_json::to_value(&body).unwrap_or(serde_json::Value::Null);
+        assert_eq!(
+            with_seed.get("seed").and_then(serde_json::Value::as_u64),
+            Some(42)
+        );
+    }
+
+    #[tokio::test]
+    async fn circuit_breaker_transitions_closed_open_half_open_closed() {
+        use super::{CIRCUIT_OPEN_MARKER, CircuitBreaker, CircuitConfig, CircuitState};
+        use crate::error::Error;
+        use std::time::Duration;
+
+        let breaker = CircuitBreaker::new(CircuitConfig::new(2, Duration::from_millis(40)));
+        assert_eq!(breaker.state(), CircuitState::Closed);
+        assert!(breaker.check().is_ok());
+
+        // 1st failure keeps Closed; 2nd failure trips Open.
+        breaker.record_failure();
+        assert_eq!(breaker.state(), CircuitState::Closed);
+        breaker.record_failure();
+        assert_eq!(breaker.state(), CircuitState::Open);
+
+        // Open state fails fast with synthetic 503 marker.
+        let err = breaker.check().err();
+        assert!(matches!(
+            err,
+            Some(Error::BadStatusRetry { status: 503, body_head, .. }) if body_head == CIRCUIT_OPEN_MARKER
+        ));
+
+        // After cooldown, transitions to HalfOpen allowing exactly one probe.
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(breaker.state(), CircuitState::HalfOpen);
+        assert!(breaker.check().is_ok());
+        assert_eq!(breaker.state(), CircuitState::HalfOpen);
+        // Second concurrent probe fails fast while first probe is in flight.
+        assert!(breaker.check().is_err());
+
+        // Dropping probe guard releases in-flight flag without wedging HalfOpen.
+        let guard = breaker.acquire_probe_guard();
+        drop(guard);
+        assert!(breaker.check().is_ok());
+
+        // Probe failure re-opens circuit.
+        breaker.record_failure();
+        assert_eq!(breaker.state(), CircuitState::Open);
+
+        // Wait cooldown again, probe succeeds -> returns Closed.
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert!(breaker.check().is_ok());
+        breaker.record_success();
+        assert_eq!(breaker.state(), CircuitState::Closed);
+        assert!(breaker.check().is_ok());
     }
 }

@@ -171,6 +171,25 @@ pub struct Plan {
     pub others: Vec<String>,
 }
 
+/// 判定面的只读环境与约束上下文（补足天况/地点/规则/生理摘要，避免判定器对黑夜或沙尘暴失明）。
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct EnvCtx {
+    /// 行动者当前地点。
+    pub location: Option<String>,
+    /// 当前五档天况文案（如 `无风` / `沙尘暴`）。
+    pub weather_text: Option<String>,
+    /// 当前环境天光（0.0–1.0）。
+    pub ambient_light: Option<f64>,
+    /// 世界观约束规则摘要。
+    pub rules: Vec<String>,
+    /// 行动者关键驱力值。
+    pub needs: BTreeMap<String, f64>,
+    /// 行动者当前暴露剂量。
+    pub exposure_dose: Option<f64>,
+    /// 行动者未清债务数量。
+    pub debts_count: usize,
+}
+
 /// 回合上下文（perceive 产出，判定面只读）。
 #[derive(Clone, Debug)]
 pub struct Ctx<'a> {
@@ -188,6 +207,8 @@ pub struct Ctx<'a> {
     pub cancel: Cancel,
     /// 回合类（预算档的选档输入）。
     pub class: Class,
+    /// 可选环境/规则上下文（`None` 时退化为纯基础字段）。
+    pub env: Option<EnvCtx>,
 }
 
 /// 判定面的请求模型名（占位）。
@@ -649,6 +670,40 @@ fn user_of(step: Step, ctx: &Ctx<'_>, plan: &Plan) -> String {
     let _ = writeln!(out, "行动：{}", plan.action);
     if !plan.others.is_empty() {
         let _ = writeln!(out, "在场他人：{}", plan.others.join("、"));
+    }
+    if let Some(env) = ctx.env.as_ref() {
+        if let Some(loc) = env.location.as_deref()
+            && !loc.is_empty()
+        {
+            let _ = writeln!(out, "地点：{loc}");
+        }
+        if let Some(weather) = env.weather_text.as_deref()
+            && !weather.is_empty()
+        {
+            let _ = writeln!(out, "天况：{weather}");
+        }
+        if let Some(light) = env.ambient_light {
+            let _ = writeln!(out, "天光：{light:.2}");
+        }
+        if let Some(dose) = env.exposure_dose
+            && dose > 0.0
+        {
+            let _ = writeln!(out, "暴露剂量：{dose:.2}");
+        }
+        if env.debts_count > 0 {
+            let _ = writeln!(out, "未清债务：{} 条", env.debts_count);
+        }
+        if !env.needs.is_empty() {
+            let parts: Vec<String> = env
+                .needs
+                .iter()
+                .map(|(k, v)| format!("{k}={v:.2}"))
+                .collect();
+            let _ = writeln!(out, "驱力：{}", parts.join("、"));
+        }
+        if !env.rules.is_empty() {
+            let _ = writeln!(out, "世界规则：{}", env.rules.join("；"));
+        }
     }
     match step {
         Step::Classify => {

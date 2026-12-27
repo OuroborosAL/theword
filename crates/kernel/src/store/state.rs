@@ -16,7 +16,7 @@
 #![forbid(unsafe_code)]
 
 use core::fmt;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -33,6 +33,14 @@ use crate::store::atomlog::Stream;
 /// 状态面档名：状态仓的唯一落盘件（规格 §1.5 表的 `state.json` 落点）。
 const STATE_FILE: &str = "state.json";
 
+/// 批量写事务暂存区：所有 `write_entry` 先暂存，待 `commit_batch` 一次性落盘。
+struct BatchState {
+    /// 暂存的条目视图（键 → 最新条目；`last_aid` 在提交前为 `None`）。
+    pending_entries: BTreeMap<String, Entry>,
+    /// 暂存的状态原子（保持写入先后序，供提交时按序发号并串接 `prev`）。
+    pending_atoms: Vec<(String, Atom)>,
+}
+
 /// 状态仓：状态面的唯一持有者与唯一写入口（写口三之一）。
 ///
 /// 字段私有；状态面是 L1 的 [`Snapshot`]（五键：`version` / `turn` / `hour` / `tick` /
@@ -46,6 +54,8 @@ pub struct Store {
     last_aid: Option<i64>,
     /// 与 `atomlog::Log` 共享的流件句柄（单文件、单发号计数器）。
     stream: Arc<Stream>,
+    /// 可选批量写事务暂存区（`None` 时保持单写即落盘的原有语义）。
+    batch: Option<BatchState>,
 }
 
 /// 状态仓的调试视图：只暴露状态面与上一条 aid，不要求流件句柄实现 `Debug`。
@@ -89,6 +99,7 @@ impl Store {
             state,
             last_aid,
             stream,
+            batch: None,
         };
         if created {
             store.persist()?;
@@ -102,7 +113,8 @@ impl Store {
     /// （先验后写：etype 派生与状态原子自闸都在写流件之前）。
     ///
     /// 回执是 [`Entry`]：`value` = 入参值、`etype` = 派生出的四值闭集词面、
-    /// `rev` = 同键旧 `rev` + 1（新键为 1）、`last_aid` = 刚落的那条状态原子的 aid。
+    /// `rev` = 同键旧 `rev` + 1（新键为 1）、`last_aid` = 刚落的那条状态原子的 aid
+    /// （若当前处于 `begin_batch` 事务内，则暂存且 `last_aid` 为 `None`，待 `commit_batch` 统一落盘回填）。
     pub fn write_entry(&mut self, key: &str, value: &Value, who: &str) -> Result<Entry, Error> {
         // ① 由 value 形状派生 etype（四值闭集；形状不在闭集内即 Err）。
         let Some(etype) = etype_of(value) else {
@@ -124,9 +136,27 @@ impl Store {
             tags: Vec::new(),
         };
         atom.validate().map_err(Error::Schema)?;
+        // 若处于批量写事务内：仅校验并暂存，待 `commit_batch` 一次落盘与 fsync。
+        if let Some(batch) = self.batch.as_mut() {
+            let rev = batch
+                .pending_entries
+                .get(key)
+                .or_else(|| self.state.entries.get(key))
+                .map_or(1, |old| old.rev + 1);
+            let entry = Entry {
+                value: value.clone(),
+                etype: etype.as_str().to_string(),
+                rev,
+                last_aid: None,
+            };
+            entry.validate().map_err(Error::Schema)?;
+            batch.pending_entries.insert(key.to_string(), entry.clone());
+            batch.pending_atoms.push((key.to_string(), atom));
+            return Ok(entry);
+        }
         // ③ 经共享流件句柄写原子并取回 aid（发号与落盘唯一）。
         let aid = self.stream.append(&atom)?;
-        // ④ rev = 同键旧 rev + 1（新键为 1）；写入 entries；回执 last_aid = 该 aid。
+        // ④ rev = 同键旧 `rev` + 1（新键为 1）；写入 entries；回执 last_aid = 该 aid。
         let rev = self.state.entries.get(key).map_or(1, |old| old.rev + 1);
         let entry = Entry {
             value: value.clone(),
@@ -142,9 +172,97 @@ impl Store {
         Ok(entry)
     }
 
-    /// 读面：缺键返回 `None`（不返回默认表）。
+    /// 开启批量写事务（幂等：若已在批次内则保持当前暂存区）。
+    pub fn begin_batch(&mut self) {
+        if self.batch.is_none() {
+            self.batch = Some(BatchState {
+                pending_entries: BTreeMap::new(),
+                pending_atoms: Vec::new(),
+            });
+        }
+    }
+
+    /// 提交当前批量写事务：按写入序追加所有暂存原子，仅执行 **1 次** `state.json` 原子落盘与 fsync。
+    ///
+    /// 返回本次提交的写入条数；若未开启批次或暂存为空，返回 `Ok(0)` 且零落盘。
+    pub fn commit_batch(&mut self) -> Result<usize, Error> {
+        let Some(mut batch) = self.batch.take() else {
+            return Ok(0);
+        };
+        let count = batch.pending_atoms.len();
+        if count == 0 {
+            return Ok(0);
+        }
+        let mut cur_last = self.last_aid;
+        let mut last_aid_by_key: BTreeMap<String, i64> = BTreeMap::new();
+        for (key, mut atom) in batch.pending_atoms {
+            atom.prev = cur_last;
+            let aid = self.stream.append(&atom)?;
+            cur_last = Some(aid);
+            last_aid_by_key.insert(key, aid);
+        }
+        for (key, mut entry) in std::mem::take(&mut batch.pending_entries) {
+            entry.last_aid = last_aid_by_key.get(&key).copied();
+            self.state.entries.insert(key, entry);
+        }
+        self.last_aid = cur_last;
+        self.persist()?;
+        Ok(count)
+    }
+
+    /// 放弃当前批量写事务：丢弃所有未提交暂存（零盘写、零原子追加）。
+    pub fn abort_batch(&mut self) {
+        self.batch = None;
+    }
+
+    /// 读面（支持批内 read-your-own-writes）：缺键返回 `None`。
     pub fn read(&self, key: &str) -> Option<&Entry> {
+        if let Some(batch) = &self.batch
+            && let Some(entry) = batch.pending_entries.get(key)
+        {
+            return Some(entry);
+        }
         self.state.entries.get(key)
+    }
+
+    /// 按前缀返回所有匹配键（字典序，包含当前批内未提交键）。
+    #[must_use]
+    pub fn keys_with_prefix(&self, prefix: &str) -> Vec<String> {
+        let mut keys: BTreeSet<String> = self
+            .state
+            .entries
+            .keys()
+            .filter(|k| k.starts_with(prefix))
+            .cloned()
+            .collect();
+        if let Some(batch) = &self.batch {
+            for key in batch.pending_entries.keys() {
+                if key.starts_with(prefix) {
+                    keys.insert(key.clone());
+                }
+            }
+        }
+        keys.into_iter().collect()
+    }
+
+    /// 按前缀返回所有匹配 `(key, Entry)`（字典序，包含当前批内未提交覆写）。
+    #[must_use]
+    pub fn entries_with_prefix(&self, prefix: &str) -> Vec<(String, Entry)> {
+        let mut merged: BTreeMap<String, Entry> = self
+            .state
+            .entries
+            .iter()
+            .filter(|(k, _)| k.starts_with(prefix))
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .collect();
+        if let Some(batch) = &self.batch {
+            for (k, v) in &batch.pending_entries {
+                if k.starts_with(prefix) {
+                    merged.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        merged.into_iter().collect()
     }
 
     /// 状态面只读视图。

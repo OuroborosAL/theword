@@ -293,11 +293,34 @@ pub(crate) async fn run_call(
     for attempt in 0..=retries {
         // 本轮的尝试序号（1 起）：`Reply.attempts` 的口径是「已发出几次」。
         let attempts = u32::from(attempt).saturating_add(1);
+        let retry_index = u32::from(attempt);
         let body = build_body(transport, &call);
         let timeout = timeout_for(transport, call.timeout);
+        let attempt_started = tokio::time::Instant::now();
         let raw = match transport.chat_completions(&body, timeout).await {
             Ok(raw) => raw,
             Err(err) => {
+                if matches!(
+                    &err,
+                    crate::error::Error::StreamError { code, .. } if code == "repetition_loop"
+                ) {
+                    record_usage_event(
+                        transport,
+                        crate::transport::UsageEvent {
+                            usage_present: false,
+                            prompt_tokens: 0,
+                            completion_tokens: 0,
+                            saw_done: false,
+                            incomplete: false,
+                            ttft_ms: None,
+                            total_ms: u64::try_from(attempt_started.elapsed().as_millis())
+                                .unwrap_or(u64::MAX),
+                            retries: retry_index,
+                            salvaged: false,
+                            rep_tripped: true,
+                        },
+                    );
+                }
                 // 502（服务端的结构化输出复核失败）是**软失败**（状态码映射表：502 不走
                 // `Err(Loud)`，由本模块包成 `Reply::failed`）；其余传输面一律硬失败。
                 if is_structured_output_failure(&err) {
@@ -320,7 +343,7 @@ pub(crate) async fn run_call(
                 }
                 // 服务器抖动类（server_error 流错误 / 5xx / 429、503 与带 `Retry-After` 的 409 /
                 // 瞬态连接或超时传输错误）可重试：优先遵循 `Retry-After`（封顶 60 s），
-                // 否则指数退避 + 抖动；永久传输/配置/4xx 鉴权与模型错误直接上抛。
+                // 否则指数退避 + 抖动；熔断打开态及永久传输/配置/4xx 错误直接上抛。
                 if let Some(delay) = transient_retry_delay(&err, u32::from(attempt))
                     && attempt < retries
                 {
@@ -338,21 +361,14 @@ pub(crate) async fn run_call(
             }
         };
 
-        if let Ok(mut events) = transport.usage_events.lock()
-            && let Some(events) = events.as_mut()
-        {
-            events.push(crate::transport::UsageEvent {
-                usage_present: raw.usage_present,
-                prompt_tokens: raw.usage.prompt_tokens,
-                completion_tokens: raw.usage.completion_tokens,
-                saw_done: raw.saw_done,
-                incomplete: raw.incomplete,
-            });
-        }
         record_diagnostic(transport, &raw.text);
         let produced = produced_of(&raw);
         let incomplete = raw.incomplete;
         let usage = raw.usage;
+        let usage_present = raw.usage_present;
+        let saw_done = raw.saw_done;
+        let ttft_ms = raw.ttft_ms;
+        let total_ms = raw.total_ms;
         let text = raw.text;
 
         // 撞帽翻倍重试机已随 max_new 一并拆除（2026-12-19）：生成无帽 ⇒ 不存在
@@ -364,6 +380,21 @@ pub(crate) async fn run_call(
         let stripped = crate::parse::strip_fence(&no_think);
         match parse_value(stripped) {
             Ok(obj) => {
+                record_usage_event(
+                    transport,
+                    crate::transport::UsageEvent {
+                        usage_present,
+                        prompt_tokens: usage.prompt_tokens,
+                        completion_tokens: usage.completion_tokens,
+                        saw_done,
+                        incomplete,
+                        ttft_ms,
+                        total_ms,
+                        retries: retry_index,
+                        salvaged: false,
+                        rep_tripped: false,
+                    },
+                );
                 return finish_validated_reply(
                     obj,
                     &text,
@@ -383,6 +414,21 @@ pub(crate) async fn run_call(
                 if let Some(salvaged) = salvaged
                     && let Ok(obj) = parse_value(&salvaged)
                 {
+                    record_usage_event(
+                        transport,
+                        crate::transport::UsageEvent {
+                            usage_present,
+                            prompt_tokens: usage.prompt_tokens,
+                            completion_tokens: usage.completion_tokens,
+                            saw_done,
+                            incomplete,
+                            ttft_ms,
+                            total_ms,
+                            retries: retry_index,
+                            salvaged: true,
+                            rep_tripped: false,
+                        },
+                    );
                     return finish_validated_reply(
                         obj,
                         &text,
@@ -396,6 +442,21 @@ pub(crate) async fn run_call(
                         &mut notes,
                     );
                 }
+                record_usage_event(
+                    transport,
+                    crate::transport::UsageEvent {
+                        usage_present,
+                        prompt_tokens: usage.prompt_tokens,
+                        completion_tokens: usage.completion_tokens,
+                        saw_done,
+                        incomplete,
+                        ttft_ms,
+                        total_ms,
+                        retries: retry_index,
+                        salvaged: false,
+                        rep_tripped: false,
+                    },
+                );
                 // 生成无帽 ⇒ 截断只可能源于服务端上下文耗尽或流中断；
                 // 「看着像被截断的 JSON」记截断说明，其余记解析说明。
                 let looks_truncated = stripped.contains('{') || stripped.contains('[');
@@ -484,6 +545,14 @@ fn finish_validated_reply(
 
 const MAX_RETRY_AFTER_S: u64 = 60;
 
+fn record_usage_event(transport: &Transport, event: crate::transport::UsageEvent) {
+    if let Ok(mut events) = transport.usage_events.lock()
+        && let Some(events) = events.as_mut()
+    {
+        events.push(event);
+    }
+}
+
 fn record_diagnostic(transport: &Transport, detail: &str) {
     if let Ok(mut diagnostics) = transport.response_diagnostics.lock()
         && let Some(diagnostics) = diagnostics.as_mut()
@@ -504,8 +573,8 @@ fn transient_retry_delay(err: &crate::error::Error, attempt: u32) -> Option<Dura
         crate::error::Error::BadStatusRetry {
             status: 429 | 503 | 409,
             retry_after_s,
-            ..
-        } => {
+            body_head,
+        } if body_head != crate::transport::CIRCUIT_OPEN_MARKER => {
             let delay = retry_after_s.map_or_else(
                 || backoff_delay(attempt),
                 |secs| Duration::from_secs(secs.min(MAX_RETRY_AFTER_S)),
@@ -799,6 +868,7 @@ fn build_body(transport: &Transport, call: &Call<'_>) -> ChatBody {
         call.temperature,
     );
     body.reasoning_effort = transport.reasoning_effort().map(str::to_owned);
+    body.seed = transport.seed();
     if let Some(raw_text) = call.schema_json
         && let Ok(raw_schema) = serde_json::value::RawValue::from_string(raw_text.to_owned())
     {

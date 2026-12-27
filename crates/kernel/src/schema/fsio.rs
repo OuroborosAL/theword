@@ -342,15 +342,41 @@ pub fn safe_dir(p: &Path) -> Result<PathBuf, crate::schema::error::Error> {
     if !full.starts_with(&root) {
         return Err(reject("realpath 越界", &rel));
     }
+    check_dir_target(&full, &rel)?;
+    Ok(rel)
+}
+
+/// 显式根锚定目录闸：校验 `target` 是无 `..` 的相对路径、其 realpath 落在 `root` 之下、
+/// 存在时必须是目录且目录内直接符号链接不得指向该目录之外。
+///
+/// 返回锚定在 canonical `root` 下的绝对目录路径（不依赖进程 CWD）。
+pub fn safe_dir_under(root: &Path, target: &Path) -> Result<PathBuf, crate::schema::error::Error> {
+    let root_full = fs::canonicalize(root).map_err(|e| reject_io("根目录不可解析", root, &e))?;
+    if !root_full.is_dir() {
+        return Err(reject("根目录不是目录", root));
+    }
+    let rel = relative_of(target)?;
+    let joined = root_full.join(&rel);
+    let (ancestor, tail) = resolve(&joined)?;
+    let full = join_tail(&ancestor, &tail);
+    if !full.starts_with(&root_full) {
+        return Err(reject("realpath 越界", &rel));
+    }
+    check_dir_target(&full, &rel)?;
+    Ok(full)
+}
+
+/// 目录目标存在性及直接符号链接不越界检查（`safe_dir` / `safe_dir_under` 共用）。
+fn check_dir_target(full: &Path, rel: &Path) -> Result<(), crate::schema::error::Error> {
     if !full.exists() {
-        return Ok(rel);
+        return Ok(());
     }
     if !full.is_dir() {
-        return Err(reject("不是目录", &rel));
+        return Err(reject("不是目录", rel));
     }
-    let entries = fs::read_dir(&full).map_err(|e| reject_io("目录不可读", &rel, &e))?;
+    let entries = fs::read_dir(full).map_err(|e| reject_io("目录不可读", rel, &e))?;
     for entry in entries {
-        let entry = entry.map_err(|e| reject_io("目录项不可读", &rel, &e))?;
+        let entry = entry.map_err(|e| reject_io("目录项不可读", rel, &e))?;
         let Ok(file_type) = entry.file_type() else {
             continue;
         };
@@ -359,11 +385,11 @@ pub fn safe_dir(p: &Path) -> Result<PathBuf, crate::schema::error::Error> {
         }
         let target = fs::canonicalize(entry.path())
             .map_err(|e| reject_io("目录内链接不可解析", &entry.path(), &e))?;
-        if !target.starts_with(&full) {
+        if !target.starts_with(full) {
             return Err(reject("目录含入外", &entry.path()));
         }
     }
-    Ok(rel)
+    Ok(())
 }
 
 /// 目录 + 档名的组合闸：档名过档名闸、目录过目录闸、档路径不得等于目录本体、

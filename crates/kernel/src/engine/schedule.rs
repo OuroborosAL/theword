@@ -5,6 +5,7 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::{BTreeSet, BinaryHeap, HashMap};
 
+use crate::schema::consts::HOURS_PER_DAY;
 use crate::schema::model::{Class, Part, Why};
 use serde::{Deserialize, Serialize};
 
@@ -252,6 +253,64 @@ impl Order {
     }
 }
 
+/// 调度队列条目快照：绝对世界时刻 `(day, hour)` 与事件号 `eid`。
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct QueueItem {
+    /// 世界日序（0 起）。
+    pub day: u32,
+    /// 日内小时数（通常在 `[0, 24)`）。
+    pub hour: f64,
+    /// 事件号。
+    pub eid: i64,
+}
+
+/// 将 `(day, hour)` 折叠为单调绝对小时键（`day * 24 + hour`）。
+///
+/// 非有限或负小时数返回 `None`；`day = 0` 时与旧 `schedule(hour, eid)` 完全同值。
+fn abs_hour(day: u32, hour: f64) -> Option<f64> {
+    if !hour.is_finite() || hour < 0.0 {
+        return None;
+    }
+    let abs = f64::from(day) * HOURS_PER_DAY + hour;
+    if abs.is_finite() { Some(abs) } else { None }
+}
+
+/// 将非负绝对小时拆回 `(day, hour)`（零裸 `as`）。
+fn split_abs_hour(abs: f64) -> (u32, f64) {
+    if !abs.is_finite() || abs < 0.0 {
+        return (0, abs);
+    }
+    let days_f = (abs / HOURS_PER_DAY).floor();
+    let day = saturating_floor_u32(days_f);
+    let hour = (abs - f64::from(day) * HOURS_PER_DAY).max(0.0);
+    (day, hour)
+}
+
+/// 将非负有限浮点下取整并饱和转换为 `u32`（零裸 `as`、零分配）。
+fn saturating_floor_u32(val: f64) -> u32 {
+    if !val.is_finite() || val <= 0.0 {
+        return 0;
+    }
+    let floor = val.floor();
+    if floor >= f64::from(u32::MAX) {
+        return u32::MAX;
+    }
+    let mut rem = floor;
+    let mut out = 0u32;
+    let mut bit = 32u32;
+    while bit > 0 {
+        bit -= 1;
+        let place = 1u32 << bit;
+        let place_f = f64::from(place);
+        if rem >= place_f {
+            rem -= place_f;
+            out |= place;
+        }
+    }
+    out
+}
+
 impl Queue {
     /// 新建空队列。
     pub fn new() -> Self {
@@ -285,6 +344,80 @@ impl Queue {
             out.push(eid);
         }
         out
+    }
+
+    /// 按绝对世界时刻 `(day, hour)` 入队；同一 `eid` 二次入队幂等去重。
+    ///
+    /// 内部键为 `f64::from(day) * HOURS_PER_DAY + hour`，跨午夜不回绕错乱；
+    /// `hour` 非有限或为负 ⇒ `Err(Error::NotRegistered { .. })`（保持错误枚举三变体冻结）。
+    pub fn schedule_at(&mut self, day: u32, hour: f64, eid: i64) -> Result<(), Error> {
+        let Some(abs) = abs_hour(day, hour) else {
+            return Err(Error::NotRegistered {
+                name: format!("time@d{day}+{hour}"),
+            });
+        };
+        self.schedule(abs, eid)
+    }
+
+    /// 取出绝对世界时刻 `<= (day, hour)` 的到期事件，按（绝对时刻, eid）升序返回。
+    ///
+    /// 若 `hour` 非有限或为负，不弹出任何事件（返回空列表）。
+    pub fn pop_due_at(&mut self, day: u32, hour: f64) -> Vec<i64> {
+        let Some(abs) = abs_hour(day, hour) else {
+            return Vec::new();
+        };
+        self.pop_due(abs)
+    }
+
+    /// 队内待触发事件条数。
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.queue.len()
+    }
+
+    /// 队列是否为空。
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.queue.is_empty()
+    }
+
+    /// 导出可序列化快照（按到期时刻与 `eid` 升序）。
+    #[must_use]
+    pub fn snapshot(&self) -> Vec<QueueItem> {
+        let mut raw: Vec<(Ordered, i64)> = self.queue.iter().map(|Reverse(pair)| *pair).collect();
+        raw.sort_unstable();
+        raw.into_iter()
+            .map(|(Ordered(abs), eid)| {
+                let (day, hour) = split_abs_hour(abs);
+                QueueItem { day, hour, eid }
+            })
+            .collect()
+    }
+
+    /// 从快照全或无恢复队列（校验全部条目有限后才替换本体；重复 `eid` 幂等保留首条）。
+    pub fn restore(&mut self, items: &[QueueItem]) -> Result<(), Error> {
+        let mut next_queue: BinaryHeap<Reverse<(Ordered, i64)>> =
+            BinaryHeap::with_capacity(items.len());
+        let mut next_scheduled: BTreeSet<i64> = BTreeSet::new();
+        for item in items {
+            if !item.hour.is_finite() {
+                return Err(Error::NotRegistered {
+                    name: format!("time@d{}+{}", item.day, item.hour),
+                });
+            }
+            let abs = f64::from(item.day) * HOURS_PER_DAY + item.hour;
+            if !abs.is_finite() {
+                return Err(Error::NotRegistered {
+                    name: format!("time@d{}+{}", item.day, item.hour),
+                });
+            }
+            if next_scheduled.insert(item.eid) {
+                next_queue.push(Reverse((Ordered(abs), item.eid)));
+            }
+        }
+        self.queue = next_queue;
+        self.scheduled = next_scheduled;
+        Ok(())
     }
 
     /// 队非空走 `advance_to`、队空走 `advance` 一拍；**钟写只此一路**。

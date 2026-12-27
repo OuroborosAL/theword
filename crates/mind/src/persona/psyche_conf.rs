@@ -27,7 +27,7 @@ use crate::persona::persona_templates::Axis;
 /// 本模块的 LLM 位点：**画像补丁**位点（`construction.persona_patch`）。
 ///
 /// 与 `crate::adapter::tasks::psyche` 的 `construction.psychoanalytic_screen` 是**两个任务**：
-/// 本件给画像面的空键补值（回画像八键 patch，`schema_json: None`，契约由提示词承载）；
+/// 本件给画像面的空键补值（回画像八键 patch，附带闭合 JSON Schema）；
 /// 那件判正文与画像是否一致并归三类违例（回包 `{consistent, violations}`）。
 /// 早前两者共用一个位点 ⇒ 同一位点两套互斥契约（本轮复评抓出的 blocking 项）。已拆开。
 ///
@@ -205,6 +205,9 @@ fn ctx() -> Ctx<'static> {
     }
 }
 
+/// `construction.persona_patch` 位点的 JSON Schema（与 [`Patch`] 严格同源）。
+pub(crate) const SCHEMA: &str = r#"{"type":"object","required":[],"properties":{"freud.id":{"type":"string"},"freud.core_conflict":{"type":"string"},"freud.defenses":{"type":"array","items":{"type":"string"}},"freud.superego":{"type":"string"},"jung.archetype":{"type":"string"},"jung.individuation_stage":{"type":"string"},"jung.shadow":{"type":"string"},"consistency_rules":{"type":"array","items":{"type":"string"}}},"additionalProperties":false}"#;
+
 /// 请求面：载荷是画像八键现值 + 心理配置的证据面。
 fn request(persona: &Persona, psyche: &crate::primitives::models::Psyche) -> Request {
     Request {
@@ -218,7 +221,7 @@ fn request(persona: &Persona, psyche: &crate::primitives::models::Psyche) -> Req
              不输出任何解释。",
         ),
         user: render(persona, psyche),
-        schema_json: None,
+        schema_json: Some(String::from(SCHEMA)),
         temperature: NARRATIVE_AGENT_PSYCHE_CONF_TEMPERATURE,
         timeout: None,
     }
@@ -518,5 +521,29 @@ mod tests {
             serde_json::to_value(&persona).unwrap()
         );
         assert_eq!(sink.kinds, vec![Kind::MaterialPackPsycheUnavailable]);
+    }
+
+    #[test]
+    fn request_attaches_closed_eight_key_json_schema() {
+        let req = super::request(&sparse_persona(), &psyche());
+        let parsed: serde_json::Value =
+            serde_json::from_str(req.schema_json.as_deref().unwrap()).unwrap();
+        assert_eq!(parsed["type"], "object");
+        assert_eq!(parsed["additionalProperties"], false);
+        assert_eq!(parsed["required"], serde_json::json!([]));
+        let props = parsed["properties"].as_object().unwrap();
+        assert_eq!(props.len(), 8);
+        for key in [
+            "freud.id",
+            "freud.core_conflict",
+            "freud.defenses",
+            "freud.superego",
+            "jung.archetype",
+            "jung.individuation_stage",
+            "jung.shadow",
+            "consistency_rules",
+        ] {
+            assert!(props.contains_key(key));
+        }
     }
 }

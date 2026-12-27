@@ -806,6 +806,125 @@ async fn status_429_retries_and_recovers() {
     assert_eq!(mock.recorded().len(), 2);
 }
 
+/// `seed` 缺省时线上不发该字段；配置后原样发送。
+#[tokio::test]
+async fn seed_is_sent_on_wire_when_configured_and_omitted_by_default() {
+    use kernel::schema::port::Port;
+
+    let mock_default = Mock::start();
+    mock_default.enqueue(sse(SSE_OK));
+    let client_default = llm::Client::new(common::config(mock_default.port())).expect("client");
+    client_default
+        .chat_json(&request(), &context())
+        .await
+        .expect("default ok");
+    let body_default: serde_json::Value =
+        serde_json::from_slice(&mock_default.recorded()[0].body).expect("json body");
+    assert!(body_default.get("seed").is_none());
+
+    let mock_seeded = Mock::start();
+    mock_seeded.enqueue(sse(SSE_OK));
+    let client_seeded = llm::Client::new(common::config(mock_seeded.port()))
+        .expect("client")
+        .with_seed(Some(20261227));
+    assert_eq!(client_seeded.seed(), Some(20261227));
+    client_seeded
+        .chat_json(&request(), &context())
+        .await
+        .expect("seeded ok");
+    let body_seeded: serde_json::Value =
+        serde_json::from_slice(&mock_seeded.recorded()[0].body).expect("json body");
+    assert_eq!(body_seeded["seed"], 20261227);
+}
+
+/// `UsageEvent` 实测采集 `ttft_ms`、`total_ms`、`retries`、`salvaged`。
+#[tokio::test]
+async fn usage_event_records_ttft_total_retries_and_salvaged() {
+    let mock = Mock::start();
+    mock.enqueue(error(503));
+    mock.enqueue(sse(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2} trailing\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\ndata: [DONE]\n\n",
+    ));
+    let client = llm::Client::new(common::config(mock.port())).expect("client");
+    client.enable_usage_observation();
+    let (reply, _row) = client
+        .chat_json_audit(&request(), &context())
+        .await
+        .expect("salvaged after retry");
+    assert_matches!(reply.state(), State::Ok);
+    assert!(reply.salvaged());
+
+    let events = client.take_usage_observations();
+    assert_eq!(events.len(), 1);
+    let ev = &events[0];
+    assert!(ev.usage_present);
+    assert_eq!(ev.prompt_tokens, 10);
+    assert_eq!(ev.completion_tokens, 5);
+    assert!(ev.saw_done);
+    assert!(ev.ttft_ms.is_some());
+    assert!(ev.total_ms >= ev.ttft_ms.unwrap_or(0));
+    assert_eq!(ev.retries, 1);
+    assert!(ev.salvaged);
+    assert!(!ev.rep_tripped);
+}
+
+/// 增量复读熔断触发时，`UsageEvent` 记录 `rep_tripped = true`。
+#[tokio::test]
+async fn usage_event_records_rep_tripped_on_stream_loop() {
+    let unit = "天地玄黄宇宙洪荒日月盈昃辰宿列张寒来暑往秋收冬藏闰余成岁律吕调阳云腾致雨露结为霜金生丽水玉出昆冈";
+    assert_eq!(unit.chars().count(), 48);
+    // Exceed default first check (1500 chars) with repeated 48-char cycle.
+    let looping = unit.repeat(34);
+    let payload = format!(
+        "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{looping}\"}}}}]}}\n\ndata: [DONE]\n\n"
+    );
+    let mock = Mock::start();
+    mock.enqueue(sse(&payload));
+    let client = llm::Client::new(common::config(mock.port())).expect("client");
+    client.enable_usage_observation();
+    let err = client
+        .chat_json_audit(&request(), &context())
+        .await
+        .expect_err("repetition loop must abort");
+    assert!(err.note.contains("repetition_loop"));
+
+    let events = client.take_usage_observations();
+    assert_eq!(events.len(), 1);
+    assert!(events[0].rep_tripped);
+    assert_eq!(events[0].retries, 0);
+}
+
+/// 熔断器打开态下快速失败且不再向服务端发请求、不在 `jsonsafe` 退避重试。
+#[tokio::test]
+async fn circuit_breaker_fast_fails_without_retry_when_open() {
+    use kernel::schema::port::Port;
+    use llm::{CircuitConfig, CircuitState};
+    use std::time::Duration;
+
+    let mock = Mock::start();
+    mock.enqueue(error(500));
+    let client = llm::Client::new(common::config(mock.port()))
+        .expect("client")
+        .with_circuit_breaker(CircuitConfig::new(1, Duration::from_secs(30)));
+    assert_eq!(client.circuit_state(), CircuitState::Closed);
+
+    // First call hits server 500 -> trips breaker Open immediately (and fails without retry loop).
+    let _first = client
+        .chat_json(&request(), &context())
+        .await
+        .expect_err("500");
+    assert_eq!(client.circuit_state(), CircuitState::Open);
+    assert_eq!(mock.recorded().len(), 1);
+
+    // Second call fails fast locally without hitting server.
+    let second = client
+        .chat_json(&request(), &context())
+        .await
+        .expect_err("open circuit");
+    assert!(second.note.contains("circuit breaker open"));
+    assert_eq!(mock.recorded().len(), 1);
+}
+
 /// 指向给定端口的传输对象（白名单列环回 ⇒ 环回放行，§6.8）。
 ///
 /// 配置面复用 `tests/common` 的 `config`（`Config` 六字段全私有 ⇒ 只能经 `Deserialize`

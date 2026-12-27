@@ -12,18 +12,21 @@
 #![warn(missing_debug_implementations)]
 #![warn(missing_docs)]
 
+use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use app::cli::{Cli, Command, Exit, exit_code};
 use app::config::Config;
+use app::metrics::{RUN_REPORT_REL_PATH, RunMetrics, TurnSample, parse_settle_emergence};
 use app::wiring::Asker;
 use clap::Parser as _;
-use kernel::schema::port::{Cancel, Ledger};
+use kernel::schema::consts::{Domain, Model};
+use kernel::schema::port::{Cancel, Ctx, Kind as SinkKind, Ledger};
 use kernel::schema::tuning::{LLM_CLIENT_READY_BUDGET_S, USAGE_CODE};
 use llm::client::Health;
 use world::asm::engine::Refuse;
@@ -52,9 +55,36 @@ const TRAVEL_MAX_HOURS: f64 = 6.0;
 /// 租约续租周期下限（毫秒）。
 const LEASE_RENEW_FLOOR_MS: u64 = 1_000;
 
-/// 运行期共享上下文（健康探针 + 租约失守标志 + 活跃取消句柄槽位）。
+/// VRAM 保留量低余量告警阈值（MiB）。
+const VRAM_LOW_RESERVE_WARN_MIB: u64 = 512;
+
+/// 同一角色两次荣格人格演化的最小冷却回合数。
+const PERSONA_EVOLVE_COOLDOWN_TURNS: i64 = 10;
+
+/// 长跑节奏旋钮与报告配置。
+#[derive(Clone, Debug)]
+struct RunOptions {
+    turns: u32,
+    checkpoint_every: u32,
+    eval_every: u32,
+    audit_every: u32,
+    report_json: Option<PathBuf>,
+    no_cache: bool,
+    evolve_persona: bool,
+}
+
+impl RunOptions {
+    fn report_path(&self, run_dir: &Path) -> PathBuf {
+        self.report_json
+            .clone()
+            .unwrap_or_else(|| run_dir.join(RUN_REPORT_REL_PATH))
+    }
+}
+
+/// 运行期共享上下文（健康探针 + 显存探针 + 租约失守标志 + 活跃取消句柄槽位）。
 struct RunContext<'a> {
     health_rx: &'a tokio::sync::watch::Receiver<Health>,
+    vram_rx: &'a tokio::sync::watch::Receiver<Option<u64>>,
     lease_lost: &'a AtomicBool,
     cancel_slot: &'a Mutex<Option<Cancel>>,
 }
@@ -85,9 +115,44 @@ async fn main() -> ExitCode {
     // ① 解析命令行：clap 的用法错误由 parse 接管（64 / EX_USAGE），不进 Exit 闭集。
     let cli = parse();
 
-    // 诊断子命令只读盘（模块文档第 4 条）：不看配置、不建客户端、不起生命周期序列。
-    if let Command::CheckRunDir { run_dir } = &cli.cmd {
-        return report(run_dir);
+    // 离线/只读子命令早退：不看推理配置、不建客户端、不起推理子进程。
+    match &cli.cmd {
+        Command::CheckRunDir { run_dir } => return report(run_dir),
+        Command::Init {
+            run_dir,
+            config_dir,
+            partial,
+            force,
+        } => {
+            let cfg_dir = config_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_DIR));
+            return run_init(run_dir, &cfg_dir, partial.as_deref(), *force);
+        }
+        Command::Validate {
+            run_dir,
+            config_dir,
+        } => {
+            let cfg_dir = config_dir
+                .clone()
+                .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_DIR));
+            return run_validate(run_dir, &cfg_dir);
+        }
+        Command::Inspect {
+            run_dir,
+            format,
+            from_turn,
+            actor,
+        } => {
+            return run_inspect(run_dir, *format, *from_turn, actor.as_deref());
+        }
+        Command::Export {
+            run_dir,
+            verify_only,
+        } => {
+            return run_export(run_dir, *verify_only);
+        }
+        Command::Chain { .. } | Command::Resume { .. } => {}
     }
 
     // ② 装载配置：Err ⇒ 打印后 exit(2)（Exit::Config）。
@@ -125,17 +190,19 @@ async fn main() -> ExitCode {
     // `DEGRADE_STRICT` 的唯一注入点（`refactor-spec-v2/specs/app.md:81`）：读数只在
     // `app::config`，注入在 `app::wiring::Gate`，本文件只把两者接起来。
     let gate = app::wiring::Gate::new(app::config::degrade_strict());
-    let vram = app::wiring::spawn_vram_probe(transport.clone());
+    let (vram, vram_rx) = app::wiring::spawn_vram_probe_watch(transport.clone());
+
+    // 提前启动全局 Ctrl-C 取消监听，覆盖 `await_ready` 与慢 LLM `propose_action` 阶段。
+    let shutdown_cancel = Cancel::new();
+    let global_stop = spawn_stop(shutdown_cancel.clone());
 
     // ⑤ 启动序（M9 三段，**序不可换**——`refactor-spec-v2/specs/app.md:87`-`:89`）：
     //    ① 拉起推理服务进程 → ② 等 `/health` 就绪 → ③ 起运行期健康探针。
-    //    旧的 `startup_seq(&t, Some(&cfg.model_name))` 已退役
-    //    （`refactor-spec-v2/specs/app.md:106`）：`loaded` 的新语义是「模型是否已驻留」，装入 /
-    //    重配驻留归控制面，不是启动序的隐式步骤。
     let spec = match app::config::inference(&config_dir) {
         Ok(spec) => spec,
         Err(err) => {
             eprintln!("app: config: 推理服务拉起规格读定失败：{err}");
+            global_stop.abort();
             vram.abort();
             return finish(Exit::Failure);
         }
@@ -144,37 +211,42 @@ async fn main() -> ExitCode {
         Ok(child) => child,
         Err(err) => {
             eprintln!("app: wiring: 推理服务进程拉起失败：{err}");
+            global_stop.abort();
             vram.abort();
             return finish(Exit::Failure);
         }
     };
-    // ② 就绪等待：预算是**启动期就绪预算** `LLM_CLIENT_READY_BUDGET_S`（唯一定义点在
-    // `kernel::schema::tuning`），与运行期单次探针预算 `LLM_CLIENT_PROBE_BUDGET_S`（同模块）
-    // **是两个数**，不得互相顶替（`refactor-spec-v2/03-推理后端与客户端.md:189`-`:190`）。
-    // 就绪预算**按本机三层装载口径重定**（GGUF 单文件 mmap + NVMe 冷页惰性分页 → RAM 专家
-    // 全集 → VRAM 热集），**首 token 不等全量载入**——旧口径「整份权重一次性载入」不成立
-    // （`specs/app.md` §1.1 就绪预算条、§3.3 的 T2 条；`arch-flint.md` **G3** / **D18** /
-    // **M9** 锚点）。故本等待只要 `/health` 首次应答成功，不要求模型全量驻留。
-    if let Err(err) =
-        app::wiring::await_ready(&transport, Duration::from_secs(LLM_CLIENT_READY_BUDGET_S)).await
-    {
+    // ② 就绪等待：支持 Ctrl-C 即时中断收尾。
+    let ready_res = tokio::select! {
+        res = app::wiring::await_ready(&transport, Duration::from_secs(LLM_CLIENT_READY_BUDGET_S)) => res,
+        _ = wait_cancelled(shutdown_cancel.clone()) => {
+            eprintln!("app: wiring: 收到取消信号，终止推理服务就绪等待");
+            global_stop.abort();
+            if let Err(err) = app::wiring::stop_inference(&mut child) {
+                eprintln!("app: wiring: 推理服务进程终止失败：{err}");
+            }
+            vram.abort();
+            return finish(Exit::Failure);
+        }
+    };
+    if let Err(err) = ready_res {
         eprintln!("app: wiring: 推理服务就绪等待失败：{err}");
+        global_stop.abort();
         if let Err(err) = app::wiring::stop_inference(&mut child) {
             eprintln!("app: wiring: 推理服务进程终止失败：{err}");
         }
         vram.abort();
         return finish(Exit::Failure);
     }
-    // ③ 运行期健康探针：只采样与广播，记账在主线程消费 receiver 后完成
-    // （`refactor-spec-v2/10-能力-画面组合根与门禁.md:336`）。
+    // ③ 运行期健康探针：只采样与广播，记账在主线程消费 receiver 后完成。
     let health_rx = app::wiring::spawn_health_probe(transport.clone());
 
-    // ⑥ run_dir 级租约：`Chain` / `Resume` 取；`CheckRunDir` 已在上方早退（不取）。
-    //    取锁失败 ⇒ 运行期失败（`Class::Runtime` ⇒ 退出码 1）。
+    // ⑥ run_dir 级租约：`Chain` / `Resume` 取；其余只读/离线子命令已在上方早退。
     let lease = match acquire_lease(&cli.cmd) {
         Ok(lease) => lease,
         Err(err) => {
             eprintln!("app: wiring: 运行目录租约取得失败：{err}");
+            global_stop.abort();
             if let Err(err) = app::wiring::stop_inference(&mut child) {
                 eprintln!("app: wiring: 推理服务进程终止失败：{err}");
             }
@@ -195,53 +267,123 @@ async fn main() -> ExitCode {
     );
     let run_ctx = RunContext {
         health_rx: &health_rx,
+        vram_rx: &vram_rx,
         lease_lost: &lease_lost,
         cancel_slot: &cancel_slot,
     };
 
-    // ⑦ 子命令分派：三变体穷尽（`--help` 恰列三个子命令）。
+    // ⑦ 子命令分派：穷尽匹配。
     let outcome = match &cli.cmd {
         Command::Chain {
             run_dir,
             turns,
             seed,
+            checkpoint_every,
+            eval_every,
+            audit_every,
+            report_json,
+            no_cache,
+            evolve_persona,
             ..
         } => {
-            if let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE)) {
-                eprintln!("app: wiring: 判定缓存打开失败（继续无缓存）：{err}");
+            let opts = RunOptions {
+                turns: *turns,
+                checkpoint_every: *checkpoint_every,
+                eval_every: *eval_every,
+                audit_every: *audit_every,
+                report_json: report_json.clone(),
+                no_cache: *no_cache,
+                evolve_persona: *evolve_persona,
+            };
+            let mut metrics = RunMetrics::new("chain", gate.strict());
+            if !opts.no_cache
+                && let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE))
+            {
+                let note = format!("judge_cache open failed: {err}");
+                eprintln!("app: wiring: {note}（继续无缓存）");
+                ledger.degrade(
+                    SinkKind::LlmCacheCorruptLine,
+                    Ctx {
+                        kind: Model::JudgeAgency,
+                        domain: Domain::Storygen,
+                        run_dir: Some(run_dir),
+                    },
+                    &note,
+                );
+                metrics.record_degrade(1);
             }
             chain(
                 run_dir,
-                *turns,
                 *seed,
+                &opts,
                 &cfg,
                 &asker,
                 &gate,
                 &mut ledger,
+                &mut metrics,
                 &run_ctx,
             )
             .await
         }
-        Command::Resume { run_dir, turns, .. } => {
-            if let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE)) {
-                eprintln!("app: wiring: 判定缓存打开失败（继续无缓存）：{err}");
+        Command::Resume {
+            run_dir,
+            turns,
+            checkpoint_every,
+            eval_every,
+            audit_every,
+            report_json,
+            no_cache,
+            evolve_persona,
+            ..
+        } => {
+            let opts = RunOptions {
+                turns: *turns,
+                checkpoint_every: *checkpoint_every,
+                eval_every: *eval_every,
+                audit_every: *audit_every,
+                report_json: report_json.clone(),
+                no_cache: *no_cache,
+                evolve_persona: *evolve_persona,
+            };
+            let mut metrics = RunMetrics::new("resume", gate.strict());
+            if !opts.no_cache
+                && let Err(err) = asker.attach_judge_cache(&run_dir.join(JUDGE_CACHE_FILE))
+            {
+                let note = format!("judge_cache open failed: {err}");
+                eprintln!("app: wiring: {note}（继续无缓存）");
+                ledger.degrade(
+                    SinkKind::LlmCacheCorruptLine,
+                    Ctx {
+                        kind: Model::JudgeAgency,
+                        domain: Domain::Storygen,
+                        run_dir: Some(run_dir),
+                    },
+                    &note,
+                );
+                metrics.record_degrade(1);
             }
             resume(
                 run_dir,
-                *turns,
+                &opts,
                 &cfg.model_name,
                 &asker,
                 &gate,
                 &mut ledger,
+                &mut metrics,
                 &run_ctx,
             )
             .await
         }
         // 上面已早退；保留本臂使 `Command` 新增变体时仍在编译期报错。
-        Command::CheckRunDir { .. } => finish(Exit::Ok),
+        Command::Init { .. }
+        | Command::Validate { .. }
+        | Command::Inspect { .. }
+        | Command::Export { .. }
+        | Command::CheckRunDir { .. } => finish(Exit::Ok),
     };
 
-    // ⑧ 停掉租约续租任务并汇总未消费的账本条目（不静默丢弃 `ledger`）。
+    // ⑧ 停掉全局取消监听与租约续租任务并汇总未消费的账本条目（不静默丢弃 `ledger`）。
+    global_stop.abort();
     renew_task.abort();
     let _ = renew_task.await;
     report_ledger(&ledger);
@@ -255,6 +397,7 @@ async fn main() -> ExitCode {
     // ② drop 客户端：连接池随最后一个句柄释放。
     //    探针与显存采样任务各持一份传输对象克隆，故一并停掉 / 丢弃，让句柄真正归零。
     vram.abort();
+    drop(vram_rx);
     drop(health_rx);
     drop(transport);
     drop(asker);
@@ -349,8 +492,12 @@ fn report_ledger(ledger: &Ledger) {
 fn acquire_lease(cmd: &Command) -> Result<app::roundlock::Lock, app::roundlock::Error> {
     let run_dir = match cmd {
         Command::Chain { run_dir, .. } | Command::Resume { run_dir, .. } => run_dir,
-        // `CheckRunDir` 不取租约；调用点已早退，本臂只为穷尽 `match` 而在。
-        Command::CheckRunDir { .. } => return Ok(unused_lease()),
+        // 只读/离线子命令不取租约；调用点已早退，本臂只为穷尽 `match` 而在。
+        Command::Init { .. }
+        | Command::Validate { .. }
+        | Command::Inspect { .. }
+        | Command::Export { .. }
+        | Command::CheckRunDir { .. } => return Ok(unused_lease()),
     };
     if !run_dir.is_dir() {
         std::fs::create_dir_all(run_dir).map_err(|_err| app::roundlock::Error::Unreadable {
@@ -395,19 +542,106 @@ fn ensure_runtime_healthy(ctx: &RunContext<'_>, cancel: &Cancel) -> Result<(), E
     Ok(())
 }
 
+/// 轮询等待 `Cancel` 置位（供 `tokio::select!` 包裹异步等待阶段）。
+async fn wait_cancelled(cancel: Cancel) {
+    let mut ticker = tokio::time::interval(Duration::from_millis(100));
+    loop {
+        ticker.tick().await;
+        if cancel.is_cancelled() {
+            return;
+        }
+    }
+}
+
+/// 采样显存读数并记录峰值与低余量告警。
+fn observe_vram(ctx: &RunContext<'_>, metrics: &mut RunMetrics) {
+    let sample = *ctx.vram_rx.borrow();
+    metrics.observe_vram_mib(sample);
+    if let Some(mib) = sample
+        && mib < VRAM_LOW_RESERVE_WARN_MIB
+    {
+        tracing::warn!(
+            reserve_mib = mib,
+            floor_mib = VRAM_LOW_RESERVE_WARN_MIB,
+            "vram reserve below warning floor"
+        );
+    }
+}
+
+/// 可选触发角色荣格人格演化闭环（仅在重大事件且冷却期满足时调用 LLM）。
+async fn maybe_evolve_persona(
+    world: &mut world::World,
+    actor: &str,
+    turn: i64,
+    trigger: &str,
+    asker: &Asker,
+    ledger: &mut Ledger,
+    last_evolved: &mut BTreeMap<String, i64>,
+) {
+    if let Some(&prev_turn) = last_evolved.get(actor)
+        && turn.saturating_sub(prev_turn) < PERSONA_EVOLVE_COOLDOWN_TURNS
+    {
+        return;
+    }
+    let Some(raw_persona) = world.agent_persona(actor) else {
+        return;
+    };
+    let Ok(persona) = serde_json::from_value::<kernel::schema::material_pack::Persona>(raw_persona)
+    else {
+        tracing::warn!(
+            actor,
+            turn,
+            "persona json failed to deserialize for evolution"
+        );
+        return;
+    };
+    let shift = app::pipeline::evolve_persona_jung(asker, ledger, &persona, trigger).await;
+    last_evolved.insert(actor.to_string(), turn);
+    if !shift.changed.is_empty()
+        && let Ok(updated) = serde_json::to_value(&shift.persona)
+        && world.set_agent_persona(actor, &updated).is_err()
+    {
+        tracing::warn!(actor, turn, "failed to persist evolved persona");
+    }
+}
+
+/// 提取并记录本回合 LLM `UsageEvent` 观测样本至 `RunMetrics` 与 `audit/llm_metrics.jsonl`。
+fn flush_llm_usage(run_dir: &Path, turn: i64, asker: &Asker, metrics: &mut RunMetrics) {
+    let obs = asker.take_usage_observations();
+    if obs.is_empty() {
+        return;
+    }
+    metrics.record_usage_events(&obs);
+    if let Err(err) = RunMetrics::append_llm_metrics_jsonl(run_dir, turn, &obs) {
+        tracing::warn!(turn, error = %err, "failed to append audit/llm_metrics.jsonl");
+    }
+}
+
 /// `chain` 与 `resume` 共用的单回合闭环：
-/// 健康/租约检查 → 调度（Reaction → Queue → 轮转）→ 感知快照 → 自主规划 → 移动与耗时推进 → 回合引擎 → 交易执行 → 断点落盘。
+/// 健康/显存/租约检查 → 调度 → 感知与 `ActorBrief` → 自主规划（支持取消中断）→ 移动与耗时推进（含完整时钟回滚）→ 回合引擎 → 交易执行 → 可选人格演化 → 按节奏落断点档。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "单回合闭环统一接收名册、评估、指标、演化冷却与取消上下文"
+)]
 async fn step_turn(
     world: &mut world::World,
+    run_dir: &Path,
     actor_names: &[String],
     turn_idx: usize,
     prior_evals: &[app::pipeline::AgentEval],
     model_name: &str,
     asker: &Asker,
+    save_checkpoint_now: bool,
+    evolve_persona: bool,
+    last_evolved: &mut BTreeMap<String, i64>,
+    ledger: &mut Ledger,
+    metrics: &mut RunMetrics,
     ctx: &RunContext<'_>,
-) -> Result<world::Summary, ExitCode> {
+) -> Result<TurnSample, ExitCode> {
+    let turn_started = Instant::now();
     let cancel = world.cancel_handle();
     ensure_runtime_healthy(ctx, &cancel)?;
+    observe_vram(ctx, metrics);
 
     let scheduled = world.next_scheduled_turn();
     let (actor, turn_class, cause_eid) = match scheduled {
@@ -427,17 +661,30 @@ async fn step_turn(
         .map(|e| e.spawned_goals.clone())
         .unwrap_or_default();
     let perception = world.perceive_snapshot(&actor, PLANNER_MEM_LIMIT);
-    let (proposal, source) =
-        app::planner::propose_action(&perception, &goals, asker, model_name).await;
+    let brief = world.actor_brief(&actor);
+
+    let propose_started = Instant::now();
+    let (proposal, source) = tokio::select! {
+        res = app::planner::propose_action_with_brief(&perception, &brief, &goals, asker, model_name) => res,
+        _ = wait_cancelled(cancel.clone()) => {
+            eprintln!("app: wiring: 规划阶段收到取消信号，中止本回合");
+            return Err(finish(Exit::Failure));
+        }
+    };
+    let propose_ms = propose_started.elapsed().as_secs_f64() * 1000.0;
+    let llm_ok = source == app::planner::ProposalSource::Llm;
 
     ensure_runtime_healthy(ctx, &cancel)?;
 
+    let saved_clock = world.clock_snapshot();
+    let mut moved = false;
     let mut moved_from: Option<String> = None;
     if let Some(dest) = proposal.target_location.as_deref()
         && Some(dest) != perception.location.as_deref()
     {
         match world.move_agent(&actor, dest) {
             Ok(steps) if steps > 0 => {
+                moved = true;
                 moved_from = perception.location.clone();
                 // 跨格移动按步数及当前天气强度推进权威逻辑钟（上限 TRAVEL_MAX_HOURS），避免零成本瞬移。
                 let weather_mult =
@@ -458,34 +705,84 @@ async fn step_turn(
     }
     let plan = app::planner::to_plan(&actor, &proposal, cause_eid);
     tracing::debug!(?source, actor, "planned turn");
+    let round_started = Instant::now();
     match world::asm::engine::run_round(world, &plan, turn_class, asker).await {
         Ok(summary) => {
+            let round_ms = round_started.elapsed().as_secs_f64() * 1000.0;
+            let mut traded = false;
             if let Some(trade) = proposal.trade.as_ref()
                 && summary.judge_state == world::mech::judge::Voted::Ok
-                && world
-                    .apply_trade(&trade.mode, &actor, &trade.dst, &trade.good, trade.qty)
-                    .is_err()
             {
-                tracing::warn!(
-                    actor,
-                    mode = %trade.mode,
-                    dst = %trade.dst,
-                    good = %trade.good,
-                    qty = trade.qty,
-                    "planner: trade rejected"
-                );
+                if world
+                    .apply_trade(&trade.mode, &actor, &trade.dst, &trade.good, trade.qty)
+                    .is_ok()
+                {
+                    traded = true;
+                } else {
+                    tracing::warn!(
+                        actor,
+                        mode = %trade.mode,
+                        dst = %trade.dst,
+                        good = %trade.good,
+                        qty = trade.qty,
+                        "planner: trade rejected"
+                    );
+                }
             }
-            if let Err(err) = world.save_checkpoint(summary.turn) {
-                eprintln!(
-                    "app: wiring: 第 {} 回合后写断点档失败（中止）：{err}",
-                    summary.turn
-                );
-                return Err(finish(Exit::Failure));
+            let tm = world.take_turn_metrics();
+            if evolve_persona && tm.major_event {
+                maybe_evolve_persona(
+                    world,
+                    &actor,
+                    summary.turn,
+                    &proposal.action,
+                    asker,
+                    ledger,
+                    last_evolved,
+                )
+                .await;
             }
-            Ok(summary)
+            flush_llm_usage(run_dir, summary.turn, asker, metrics);
+            let checkpoint_ms = if save_checkpoint_now {
+                let ckpt_started = Instant::now();
+                if let Err(err) = world.save_checkpoint(summary.turn) {
+                    eprintln!(
+                        "app: wiring: 第 {} 回合后写断点档失败（中止）：{err}",
+                        summary.turn
+                    );
+                    return Err(finish(Exit::Failure));
+                }
+                ckpt_started.elapsed().as_secs_f64() * 1000.0
+            } else {
+                0.0
+            };
+            let (note_rumors, note_deaths) = parse_settle_emergence(&summary.settle_notes);
+            let rumors = u64::from(tm.rumors_propagated).max(note_rumors);
+            let deaths = u64::from(tm.deaths).max(note_deaths);
+            let total_ms = turn_started.elapsed().as_secs_f64() * 1000.0;
+            Ok(TurnSample {
+                turn: summary.turn,
+                propose_ms,
+                round_ms,
+                checkpoint_ms,
+                eval_ms: 0.0,
+                total_ms,
+                llm_ok,
+                events: u64::try_from(summary.turn_record.eids.len()).unwrap_or(u64::MAX),
+                moved: moved || tm.moved,
+                traded: traded || tm.traded,
+                debts_added: u64::from(tm.debts_added),
+                debts_overdue: u64::from(tm.debts_overdue),
+                exposure_penalties: u64::from(tm.exposure_penalties),
+                deaths,
+                rumors,
+                findings: u64::try_from(summary.findings.len())
+                    .unwrap_or(u64::MAX)
+                    .saturating_add(u64::from(tm.major_event)),
+            })
         }
         Err(err) => {
-            // 回合失败时尽量回滚本拍跨格位移（完整时钟回滚需 `world::World` 暴露 `day()`）。
+            // 回合失败时同时回滚位移与权威逻辑钟快照（day / hour / turn）。
             if let Some(prev) = moved_from.as_deref()
                 && world.move_agent(&actor, prev).is_err()
             {
@@ -495,6 +792,16 @@ async fn step_turn(
                     "planner: failed to roll back move_agent after turn failure"
                 );
             }
+            if world
+                .restore_clock(saved_clock.0, saved_clock.1, saved_clock.2)
+                .is_err()
+            {
+                tracing::warn!(
+                    actor,
+                    "planner: failed to roll back clock after turn failure"
+                );
+            }
+            flush_llm_usage(run_dir, saved_clock.2, asker, metrics);
             match err {
                 Refuse::State(fault) => {
                     eprintln!("app: wiring: 第 {turn_idx} 回合被中止：{fault}");
@@ -509,6 +816,27 @@ async fn step_turn(
     }
 }
 
+/// 判定某回合下标（0-based）是否命中给定节奏间隔（`every == 0` 仅收尾执行）。
+fn should_run_cadence(step_idx: u32, total: u32, every: u32) -> bool {
+    let is_last = step_idx + 1 >= total;
+    if is_last {
+        return true;
+    }
+    every > 0 && (step_idx + 1).is_multiple_of(every)
+}
+
+/// 写出结构化运行报告（失败仅打印警告，不覆盖已有退出结论）。
+fn flush_metrics(run_dir: &Path, opts: &RunOptions, metrics: &mut RunMetrics, ledger: &mut Ledger) {
+    metrics.sync_ledger(ledger);
+    let path = opts.report_path(run_dir);
+    if let Err(err) = metrics.write_report_json(&path, ledger) {
+        eprintln!(
+            "app: metrics: 运行报告落盘失败（{}）：{err}",
+            path.display()
+        );
+    }
+}
+
 /// 绑定活跃世界的取消句柄至租约续租槽位。
 fn bind_cancel_slot(slot: &Mutex<Option<Cancel>>, cancel: Cancel) {
     let mut guard = match slot.lock() {
@@ -518,19 +846,20 @@ fn bind_cancel_slot(slot: &Mutex<Option<Cancel>>, cancel: Cancel) {
     *guard = Some(cancel);
 }
 
-/// ⑥ `chain`：装配世界 → 轮转推进 `turns` 回合并每回合落断点档 → 导出 `material_pack.json` / `world_baseline.json` / `agent_eval.json`。
+/// ⑥ `chain`：装配世界 → 轮转推进 `turns` 回合并按节奏落断点档/评估/守恒 → 导出产物与运行报告。
 #[expect(
     clippy::too_many_arguments,
-    reason = "薄壳子命令入口聚合配置、账本与运行上下文"
+    reason = "薄壳子命令入口聚合配置、账本、指标与运行上下文"
 )]
 async fn chain(
     run_dir: &Path,
-    turns: u32,
     seed: i64,
+    opts: &RunOptions,
     cfg: &Config,
     asker: &Asker,
     gate: &app::wiring::Gate,
     ledger: &mut Ledger,
+    metrics: &mut RunMetrics,
     ctx: &RunContext<'_>,
 ) -> ExitCode {
     let args = app::wiring::Args {
@@ -557,24 +886,53 @@ async fn chain(
     bind_cancel_slot(ctx.cancel_slot, world.cancel_handle());
     let _slot_guard = CancelSlotGuard(ctx.cancel_slot);
     let stop = spawn_stop(world.cancel_handle());
-    for turn in 0..turns {
+    let mut last_evolved: BTreeMap<String, i64> = BTreeMap::new();
+    let mut conservation_err = false;
+    for turn in 0..opts.turns {
         let idx = usize::try_from(turn).unwrap_or(0);
-        if let Err(code) = step_turn(
+        let save_ckpt = should_run_cadence(turn, opts.turns, opts.checkpoint_every);
+        let mut sample = match step_turn(
             &mut world,
+            run_dir,
             &actor_names,
             idx,
             &prior_evals,
             &cfg.model_name,
             asker,
+            save_ckpt,
+            opts.evolve_persona,
+            &mut last_evolved,
+            ledger,
+            metrics,
             ctx,
         )
         .await
         {
-            stop.abort();
-            return code;
+            Ok(sample) => sample,
+            Err(code) => {
+                stop.abort();
+                drop(world);
+                flush_metrics(run_dir, opts, metrics, ledger);
+                return code;
+            }
+        };
+        if opts.audit_every > 0
+            && (turn + 1).is_multiple_of(opts.audit_every)
+            && world.check_conservation().is_err()
+        {
+            conservation_err = true;
+            metrics.set_conservation_error(true);
+            eprintln!("app: audit: 周期守恒对账不一致（turn={}）", sample.turn);
+            if gate.strict() {
+                stop.abort();
+                drop(world);
+                flush_metrics(run_dir, opts, metrics, ledger);
+                return finish(Exit::Failure);
+            }
         }
-        // 多回合运行中刷新角色涌现目标（纯本地零 LLM）。
-        if turn + 1 < turns {
+        // 多回合运行中按节奏刷新角色涌现目标（纯本地零 LLM）。
+        if turn + 1 < opts.turns && should_run_cadence(turn, opts.turns, opts.eval_every) {
+            let eval_started = Instant::now();
             match app::pipeline::refresh_agent_eval(run_dir, gate.strict(), ledger) {
                 Ok((_, evals)) if !evals.is_empty() => prior_evals = evals,
                 Ok(_) => {}
@@ -582,11 +940,14 @@ async fn chain(
                     tracing::warn!(turn = idx, error = %err, "failed to refresh agent_eval mid-chain");
                 }
             }
+            sample.eval_ms = eval_started.elapsed().as_secs_f64() * 1000.0;
         }
+        metrics.push_turn(sample);
     }
     stop.abort();
-    let conservation_err = world.check_conservation().is_err();
-    if conservation_err {
+    if world.check_conservation().is_err() {
+        conservation_err = true;
+        metrics.set_conservation_error(true);
         eprintln!("app: audit: 守恒对账不一致（chain 结束）");
     }
     // 释放世界句柄后再打开流件导出素材包与评估快照，确保单写者边界清晰。
@@ -602,9 +963,11 @@ async fn chain(
         Ok((None, _)) => {}
         Err(err) => {
             eprintln!("app: worldsim: 收尾导出失败：{err}");
+            flush_metrics(run_dir, opts, metrics, ledger);
             return finish(Exit::Failure);
         }
     }
+    flush_metrics(run_dir, opts, metrics, ledger);
     if conservation_err && gate.strict() {
         return finish(Exit::Failure);
     }
@@ -615,13 +978,18 @@ async fn chain(
 ///
 /// 无 checkpoint ⇒ `world::asm::engine::resume` 的 `Rewind::MissingCheckpoint`，退出码非 0，
 /// **不静默新建世界**。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "薄壳子命令入口聚合配置、账本、指标与运行上下文"
+)]
 async fn resume(
     run_dir: &Path,
-    turns: u32,
+    opts: &RunOptions,
     model_name: &str,
     asker: &Asker,
     gate: &app::wiring::Gate,
     ledger: &mut Ledger,
+    metrics: &mut RunMetrics,
     ctx: &RunContext<'_>,
 ) -> ExitCode {
     let mut world = match world::asm::engine::resume(run_dir, asker).await {
@@ -640,23 +1008,52 @@ async fn resume(
     bind_cancel_slot(ctx.cancel_slot, world.cancel_handle());
     let _slot_guard = CancelSlotGuard(ctx.cancel_slot);
     let stop = spawn_stop(world.cancel_handle());
-    for offset in 0..turns {
+    let mut last_evolved: BTreeMap<String, i64> = BTreeMap::new();
+    let mut conservation_err = false;
+    for offset in 0..opts.turns {
         let turn_idx = start_turn.saturating_add(usize::try_from(offset).unwrap_or(0));
-        if let Err(code) = step_turn(
+        let save_ckpt = should_run_cadence(offset, opts.turns, opts.checkpoint_every);
+        let mut sample = match step_turn(
             &mut world,
+            run_dir,
             &actor_names,
             turn_idx,
             &prior_evals,
             model_name,
             asker,
+            save_ckpt,
+            opts.evolve_persona,
+            &mut last_evolved,
+            ledger,
+            metrics,
             ctx,
         )
         .await
         {
-            stop.abort();
-            return code;
+            Ok(sample) => sample,
+            Err(code) => {
+                stop.abort();
+                drop(world);
+                flush_metrics(run_dir, opts, metrics, ledger);
+                return code;
+            }
+        };
+        if opts.audit_every > 0
+            && (offset + 1).is_multiple_of(opts.audit_every)
+            && world.check_conservation().is_err()
+        {
+            conservation_err = true;
+            metrics.set_conservation_error(true);
+            eprintln!("app: audit: 周期守恒对账不一致（turn={}）", sample.turn);
+            if gate.strict() {
+                stop.abort();
+                drop(world);
+                flush_metrics(run_dir, opts, metrics, ledger);
+                return finish(Exit::Failure);
+            }
         }
-        if offset + 1 < turns {
+        if offset + 1 < opts.turns && should_run_cadence(offset, opts.turns, opts.eval_every) {
+            let eval_started = Instant::now();
             match app::pipeline::refresh_agent_eval(run_dir, gate.strict(), ledger) {
                 Ok((_, evals)) if !evals.is_empty() => prior_evals = evals,
                 Ok(_) => {}
@@ -664,11 +1061,14 @@ async fn resume(
                     tracing::warn!(turn = turn_idx, error = %err, "failed to refresh agent_eval mid-resume");
                 }
             }
+            sample.eval_ms = eval_started.elapsed().as_secs_f64() * 1000.0;
         }
+        metrics.push_turn(sample);
     }
     stop.abort();
-    let conservation_err = world.check_conservation().is_err();
-    if conservation_err {
+    if world.check_conservation().is_err() {
+        conservation_err = true;
+        metrics.set_conservation_error(true);
         eprintln!("app: audit: 守恒对账不一致（resume 结束）");
     }
     drop(world);
@@ -676,12 +1076,151 @@ async fn resume(
         app::pipeline::finalize_worldsim_artifacts(run_dir, asker, gate.strict(), ledger).await
     {
         eprintln!("app: worldsim: 续跑后导出失败：{err}");
+        flush_metrics(run_dir, opts, metrics, ledger);
         return finish(Exit::Failure);
     }
+    flush_metrics(run_dir, opts, metrics, ledger);
     if conservation_err && gate.strict() {
         return finish(Exit::Failure);
     }
     finish(Exit::Ok)
+}
+
+/// 离线子命令 `init`：创建最小合法配置与初始运行目录。
+fn run_init(run_dir: &Path, config_dir: &Path, partial: Option<&Path>, force: bool) -> ExitCode {
+    let partial_yaml = match partial {
+        Some(path) => match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(err) => {
+                eprintln!("app: init: 读取部分设定失败（{}）：{err}", path.display());
+                return finish(Exit::Config);
+            }
+        },
+        None => None,
+    };
+    match app::scaffold::init_project(run_dir, config_dir, partial_yaml.as_deref(), force) {
+        Ok(rep) => {
+            println!(
+                "init ok: run_dir={} config_dir={} written={} skipped={}",
+                rep.run_dir.display(),
+                rep.config_dir.display(),
+                rep.files_written,
+                rep.files_skipped
+            );
+            finish(Exit::Ok)
+        }
+        Err(err) => {
+            eprintln!("app: init: 初始化失败：{err}");
+            finish(Exit::Config)
+        }
+    }
+}
+
+/// 离线子命令 `validate`：零 LLM、零进程一次性预检配置与装配件。
+fn run_validate(run_dir: &Path, config_dir: &Path) -> ExitCode {
+    match app::scaffold::validate_project(run_dir, config_dir) {
+        Ok(rep) => {
+            println!(
+                "validate ok: model={} era={} places={} actors={} warnings={}",
+                rep.model_name,
+                if rep.era.is_empty() {
+                    "-"
+                } else {
+                    rep.era.as_str()
+                },
+                rep.places,
+                rep.actors,
+                rep.warnings.len()
+            );
+            for w in &rep.warnings {
+                eprintln!("app: validate: warning: {w}");
+            }
+            finish(Exit::Ok)
+        }
+        Err(err) => {
+            eprintln!("app: validate: 预检失败：{err}");
+            finish(Exit::Config)
+        }
+    }
+}
+
+/// 只读子命令 `inspect`：输出时间线、角色表与异常摘要。
+fn run_inspect(
+    run_dir: &Path,
+    format: app::inspect::OutputFormat,
+    from_turn: Option<i64>,
+    actor: Option<&str>,
+) -> ExitCode {
+    let filter = app::inspect::InspectFilter {
+        from_turn,
+        actor: actor.map(str::to_string),
+    };
+    let report = match app::inspect::inspect_run_dir(run_dir, &filter) {
+        Ok(report) => report,
+        Err(err) => {
+            eprintln!("app: inspect: 观测失败：{err}");
+            return finish(Exit::Failure);
+        }
+    };
+    match app::inspect::format_report(&report, format) {
+        Ok(text) => {
+            print!("{text}");
+            finish(Exit::Ok)
+        }
+        Err(err) => {
+            eprintln!("app: inspect: 格式化失败：{err}");
+            finish(Exit::Failure)
+        }
+    }
+}
+
+/// 离线子命令 `export`：重导出或只读校验 `material_pack.json`。
+fn run_export(run_dir: &Path, verify_only: bool) -> ExitCode {
+    let pack_path = run_dir.join("material_pack.json");
+    let mut ledger = app::wiring::decon_ledger();
+    let target = if verify_only {
+        if !pack_path.is_file() {
+            eprintln!("app: export: 校验失败，缺少 {}", pack_path.display());
+            return finish(Exit::Failure);
+        }
+        pack_path
+    } else {
+        match app::wiring::export_material_pack(run_dir, &mut ledger) {
+            Ok(Some(path)) => path,
+            Ok(None) => {
+                println!("export skipped: no events in {}", run_dir.display());
+                report_ledger(&ledger);
+                return finish(Exit::Ok);
+            }
+            Err(err) => {
+                eprintln!("app: export: 导出失败：{err}");
+                report_ledger(&ledger);
+                return finish(Exit::Failure);
+            }
+        }
+    };
+    match mind::adapter::adapter_worldsim::load_world(mind::adapter::adapter_worldsim::Input {
+        pack: Some(target.as_path()),
+        events_path: None,
+        per_turn: None,
+        strict: app::config::degrade_strict(),
+    }) {
+        Ok(view) => {
+            println!(
+                "export ok: pack={} agents={} verify_only={}",
+                target.display(),
+                view.agents().len(),
+                verify_only
+            );
+            report_ledger(&ledger);
+            finish(Exit::Ok)
+        }
+        Err(err) => {
+            eprintln!("app: export: 契约校验失败：{err}");
+            report_ledger(&ledger);
+            finish(Exit::Failure)
+        }
+    }
 }
 
 /// ⑦ `check-run-dir`：输出各流件的 `Report` 与首个坏字节偏移（**只报告、不删除、不改写**）。
@@ -732,6 +1271,14 @@ fn config_dir(cmd: &Command) -> PathBuf {
         | Command::Resume {
             config_dir: Some(dir),
             ..
+        }
+        | Command::Init {
+            config_dir: Some(dir),
+            ..
+        }
+        | Command::Validate {
+            config_dir: Some(dir),
+            ..
         } => dir.clone(),
         Command::Chain {
             config_dir: None, ..
@@ -739,6 +1286,14 @@ fn config_dir(cmd: &Command) -> PathBuf {
         | Command::Resume {
             config_dir: None, ..
         }
+        | Command::Init {
+            config_dir: None, ..
+        }
+        | Command::Validate {
+            config_dir: None, ..
+        }
+        | Command::Inspect { .. }
+        | Command::Export { .. }
         | Command::CheckRunDir { .. } => PathBuf::from(DEFAULT_CONFIG_DIR),
     }
 }

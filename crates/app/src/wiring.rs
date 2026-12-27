@@ -60,6 +60,17 @@ impl Asker {
         &self.inner
     }
 
+    /// 取出自上次提取以来的 LLM 传输层观测事件（无正文载荷）。
+    pub fn take_usage_observations(&self) -> Vec<llm::transport::UsageEvent> {
+        self.inner.take_usage_observations()
+    }
+
+    /// 当前客户端熔断器状态。
+    #[must_use]
+    pub fn circuit_state(&self) -> llm::transport::CircuitState {
+        self.inner.circuit_state()
+    }
+
     /// Override wire model id for all downstream requests sent through this port.
     #[must_use]
     pub fn with_model(mut self, model: String) -> Self {
@@ -201,12 +212,19 @@ impl Ask for Asker {
     }
 }
 
-/// 构造判定端口。
+/// 构造判定端口（默认启用 5 次/30s 熔断器与无正文 `UsageEvent` 观测）。
 pub fn llm_ask_port(cfg: &Config) -> Result<Asker, llm::error::Error> {
-    Client::new(cfg.clone()).map(|inner| Asker {
-        inner,
-        model_override: None,
-        cache: None,
+    Client::new(cfg.clone()).map(|client| {
+        let inner = client.with_circuit_breaker(llm::transport::CircuitConfig::new(
+            5,
+            Duration::from_secs(30),
+        ));
+        inner.enable_usage_observation();
+        Asker {
+            inner,
+            model_override: None,
+            cache: None,
+        }
     })
 }
 
@@ -684,16 +702,32 @@ pub fn spawn_health_probe(t: Transport) -> tokio::sync::watch::Receiver<Health> 
 
 /// 显存采样：按 [`VRAM_PROBE_INTERVAL_S`] 秒的 interval 调一次显存保留量端点。
 pub fn spawn_vram_probe(t: Transport) -> tokio::task::JoinHandle<()> {
-    tokio::spawn(async move {
+    let (handle, _rx) = spawn_vram_probe_watch(t);
+    handle
+}
+
+/// 显存采样（带 `watch::Receiver<Option<u64>>` 读数出口，供主循环追踪峰值与高水位告警）。
+///
+/// 广播值为服务端返回的 `reserve_mib`（MiB）；失败拍不覆盖既有读数。
+pub fn spawn_vram_probe_watch(
+    t: Transport,
+) -> (
+    tokio::task::JoinHandle<()>,
+    tokio::sync::watch::Receiver<Option<u64>>,
+) {
+    let (tx, rx) = tokio::sync::watch::channel(None);
+    let handle = tokio::spawn(async move {
         let mut ticker = tokio::time::interval(Duration::from_secs(VRAM_PROBE_INTERVAL_S));
         loop {
             ticker.tick().await;
-            // 成功拍才有读数；失败拍本任务无事可做（不 panic、不降级、不退出）。
-            if t.vram_reserve(None).await.is_ok() {
-                tracing::trace!("vram probe sampled");
+            // 成功拍才广播读数；失败拍本任务无事可做（不 panic、不降级、不退出）。
+            if let Ok(vram) = t.vram_reserve(None).await {
+                tracing::trace!(reserve_mib = ?vram.reserve_mib, "vram probe sampled");
+                let _ = tx.send(vram.reserve_mib);
             }
         }
-    })
+    });
+    (handle, rx)
 }
 
 /// 将 `world::mech::agents` 落盘的数值焦虑值（`0.0..=1.0`）映射为 `material_pack::Anxiety` 四档闭集。

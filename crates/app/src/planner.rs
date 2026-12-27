@@ -8,7 +8,7 @@ use kernel::schema::consts::Model;
 use kernel::schema::port::{Ask, Request};
 use serde::{Deserialize, Serialize};
 use world::asm::turn::{Kind, Plan};
-use world::asm::world::Perception;
+use world::asm::world::{ActorBrief, Perception};
 
 /// 规划来源：区分真 LLM 提案与离线确定性规则回退。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,8 +50,20 @@ pub struct ActionProposal {
     pub trade: Option<TradeProposal>,
 }
 
+/// 规划器提示词版本号（KV 缓存前缀稳定标识）。
+pub const PROMPT_VERSION: &str = "worldsim-planner-v2";
+
+/// 规划器 `user` 提示词字符预算上限（超限按确定性顺序裁剪尾部项，避免爆窗）。
+pub const PLANNER_PROMPT_CHAR_BUDGET: usize = 6_000;
+
 /// 规划器默认采样温度。
 pub const PLANNER_TEMPERATURE: f64 = 0.4;
+
+/// 静态系统提示词前缀（固定不变，最大化服务端 KV 缓存前缀命中）。
+const PLANNER_SYSTEM_PREFIX: &str = "prompt_version=worldsim-planner-v2\n\
+你是世界推演的角色行动规划器。仅输出合法 JSON ActionProposal，禁止额外说明与围栏。\n\
+输出要求：kind 取 \"act\" 或 \"speech\"；action 简明可执行；others 仅选在场存活角色；\
+如需跨格移动才填 target_location（须位于 places）；如需交易才填 trade（mode/dst/good/qty）。";
 
 /// 日志预览最大字符数（避免长文本刷屏）。
 const LOG_PREVIEW_CHARS: usize = 160;
@@ -95,13 +107,122 @@ pub async fn propose_action(
     let req = Request {
         model: model.to_string(),
         kind: Model::JudgeAgency,
-        system: "你是世界推演的角色行动规划器。仅输出合法 JSON ActionProposal，禁止额外说明。"
-            .to_string(),
+        system: PLANNER_SYSTEM_PREFIX.to_string(),
         user,
         schema_json: Some(PROPOSAL_SCHEMA.to_string()),
         temperature: PLANNER_TEMPERATURE,
         timeout: None,
     };
+    dispatch_proposal_request(req, perception, goals, port).await
+}
+
+/// 按 **KV 缓存友好顺序**构造包含完整 `ActorBrief` 的结构化 `user` 文本，并在超出字符预算时
+/// 依次裁剪 `memories` 尾项、`whispers` 尾项与 `world_rules` 尾项（保留核心身份/位置/目标/在场/驱力/余额）。
+#[must_use]
+pub fn build_brief_prompt_json(
+    perception: &Perception,
+    brief: &ActorBrief,
+    goals: &[String],
+    char_budget: usize,
+) -> String {
+    let mut world_rules = perception.world_rules.clone();
+    let mut memories = perception.memories.clone();
+    let mut whispers = brief.whispers.clone();
+
+    let render = |rules: &[String], mems: &[String], whis: &[String]| -> String {
+        let mut out = String::with_capacity(512);
+        // 1) 静态前缀段：版本与合法地点/世界规则
+        out.push_str("{\"prompt_version\":");
+        push_json_str(&mut out, PROMPT_VERSION);
+        out.push_str(",\"places\":");
+        push_json_val(&mut out, &perception.places);
+        out.push_str(",\"world_rules\":");
+        push_json_val(&mut out, rules);
+        // 2) 半静态身份段：角色、阵营、当前位置
+        out.push_str(",\"actor\":");
+        push_json_str(&mut out, &brief.actor);
+        out.push_str(",\"faction\":");
+        push_json_val(&mut out, &brief.faction);
+        out.push_str(",\"location\":");
+        push_json_val(&mut out, &brief.location);
+        // 3) 动态尾部段：同格角色、驱力、余额、债务、信任、耳闻、记忆、环境、时钟、目标
+        out.push_str(",\"co_located_agents\":");
+        push_json_val(&mut out, &brief.co_located_agents);
+        out.push_str(",\"other_agents\":");
+        push_json_val(&mut out, &brief.other_agents);
+        out.push_str(",\"needs\":");
+        push_json_val(&mut out, &brief.needs);
+        out.push_str(",\"balances\":");
+        push_json_val(&mut out, &brief.balances);
+        out.push_str(",\"debts\":");
+        push_json_val(&mut out, &brief.debts);
+        out.push_str(",\"trust_map\":");
+        push_json_val(&mut out, &brief.trust_map);
+        out.push_str(",\"reputation\":");
+        push_json_val(&mut out, &brief.reputation);
+        out.push_str(",\"whispers\":");
+        push_json_val(&mut out, whis);
+        out.push_str(",\"memories\":");
+        push_json_val(&mut out, mems);
+        out.push_str(",\"ambient_light\":");
+        push_json_val(&mut out, &brief.ambient_light);
+        out.push_str(",\"weather_level\":");
+        push_json_val(&mut out, &brief.weather_level);
+        out.push_str(",\"weather_text\":");
+        push_json_str(&mut out, &brief.weather_text);
+        out.push_str(",\"exposure_dose\":");
+        push_json_val(&mut out, &brief.exposure_dose);
+        out.push_str(",\"day\":");
+        push_json_val(&mut out, &brief.day);
+        out.push_str(",\"hour\":");
+        push_json_val(&mut out, &brief.hour);
+        out.push_str(",\"turn\":");
+        push_json_val(&mut out, &brief.turn);
+        out.push_str(",\"goals\":");
+        push_json_val(&mut out, goals);
+        out.push('}');
+        out
+    };
+
+    let mut rendered = render(&world_rules, &memories, &whispers);
+    while rendered.chars().count() > char_budget {
+        if memories.pop().is_some() || whispers.pop().is_some() || world_rules.pop().is_some() {
+            rendered = render(&world_rules, &memories, &whispers);
+            continue;
+        }
+        break;
+    }
+    rendered
+}
+
+/// 生成本回合行动提案（完整 `ActorBrief` + KV 友好前缀排序 + 动态预算裁剪）。
+pub async fn propose_action_with_brief(
+    perception: &Perception,
+    brief: &ActorBrief,
+    goals: &[String],
+    port: &dyn Ask,
+    model: &str,
+) -> (ActionProposal, ProposalSource) {
+    let user = build_brief_prompt_json(perception, brief, goals, PLANNER_PROMPT_CHAR_BUDGET);
+    let req = Request {
+        model: model.to_string(),
+        kind: Model::JudgeAgency,
+        system: PLANNER_SYSTEM_PREFIX.to_string(),
+        user,
+        schema_json: Some(PROPOSAL_SCHEMA.to_string()),
+        temperature: PLANNER_TEMPERATURE,
+        timeout: None,
+    };
+    dispatch_proposal_request(req, perception, goals, port).await
+}
+
+/// 公共出站与校验回退路径（`propose_action` / `propose_action_with_brief` 共用）。
+async fn dispatch_proposal_request(
+    req: Request,
+    perception: &Perception,
+    goals: &[String],
+    port: &dyn Ask,
+) -> (ActionProposal, ProposalSource) {
     match port.ask(&req).await {
         Ok(reply) => {
             if let Some(proposal) = parse_proposal(&reply.text, perception) {
@@ -132,6 +253,24 @@ pub async fn propose_action(
                 ProposalSource::Fallback,
             )
         }
+    }
+}
+
+/// 向确定性 JSON 字符串缓冲追加转义字符串值。
+fn push_json_str(out: &mut String, s: &str) {
+    if let Ok(encoded) = serde_json::to_string(s) {
+        out.push_str(&encoded);
+    } else {
+        out.push_str("\"\"");
+    }
+}
+
+/// 向确定性 JSON 字符串缓冲追加任意可序列化字段。
+fn push_json_val<T: Serialize + ?Sized>(out: &mut String, value: &T) {
+    if let Ok(encoded) = serde_json::to_string(value) {
+        out.push_str(&encoded);
+    } else {
+        out.push_str("null");
     }
 }
 

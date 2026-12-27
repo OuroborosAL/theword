@@ -110,6 +110,11 @@ pub fn safe_dir(p: &Path) -> Result<PathBuf, Error> {
     Ok(crate::schema::fsio::safe_dir(p)?)
 }
 
+/// 显式根锚定目录闸（不依赖进程 CWD；失败面：`Error::Schema`）。
+pub fn safe_dir_under(root: &Path, target: &Path) -> Result<PathBuf, Error> {
+    Ok(crate::schema::fsio::safe_dir_under(root, target)?)
+}
+
 /// 四闸之一：目录 + 档名的组合闸（档路径不得等于目录本体、realpath 不得越出目录）。
 ///
 /// 失败面：crate 根 `Error::Schema`（路径拒收面）。

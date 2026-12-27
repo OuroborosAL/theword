@@ -32,7 +32,9 @@ use crate::mech::weather::Weather;
 use crate::mech::worldview;
 use kernel::engine::clock::Clock;
 use kernel::engine::rng_book::Book;
-use kernel::engine::schedule::{Config as ScheduleConfig, Mode as ScheduleMode, Order, Queue};
+use kernel::engine::schedule::{
+    Config as ScheduleConfig, Mode as ScheduleMode, Order, Queue, QueueItem,
+};
 use kernel::engine::space::Space;
 use kernel::schema::frame::Frame;
 use kernel::schema::material_pack::Persona;
@@ -78,6 +80,77 @@ pub struct Perception {
     /// 当前日内小时（未知时 `None`）。
     pub hour: Option<f64>,
 }
+
+/// 单角色全状态只读认知/身体/社交投影（Batch 1 增量出口；不影响现有 `Perception` 字段面）。
+#[derive(Clone, Debug, PartialEq)]
+pub struct ActorBrief {
+    /// 行动者名。
+    pub actor: String,
+    /// 当前位置（未落位时 `None`）。
+    pub location: Option<String>,
+    /// 当前阵营（缺省 `None`）。
+    pub faction: Option<String>,
+    /// 与行动者同格的其他存活角色。
+    pub co_located_agents: Vec<String>,
+    /// 其他在册存活角色全集。
+    pub other_agents: Vec<String>,
+    /// 关键驱力值映射（`libido_supply` 等四键）。
+    pub needs: std::collections::BTreeMap<String, f64>,
+    /// 当前资产余额映射（`钱` / `粮食` / `物料`，及非零存款/贷款）。
+    pub balances: std::collections::BTreeMap<String, i64>,
+    /// 当前未清债务条目（含 `due_turn` 与 `status`）。
+    pub debts: Vec<serde_json::Value>,
+    /// 耳闻/谣言摘要。
+    pub whispers: Vec<String>,
+    /// 有向信任映射：`rel/{actor}/{other}/trust`。
+    pub trust_map: std::collections::BTreeMap<String, f64>,
+    /// 当前天气/沙尘暴露剂量。
+    pub exposure_dose: f64,
+    /// 当前声誉值。
+    pub reputation: f64,
+    /// 当前日序（0 起）。
+    pub day: u32,
+    /// 当前日内小时（未知时 `None`）。
+    pub hour: Option<f64>,
+    /// 当前回合号。
+    pub turn: i64,
+    /// 当前天况强度。
+    pub weather_level: f64,
+    /// 当前五档天况文案。
+    pub weather_text: String,
+    /// 当前环境天光（未知时 `None`）。
+    pub ambient_light: Option<f64>,
+}
+
+/// 单回合轻量涌现计数器（供 Batch 2 接入 `metrics.rs`）。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TurnMetrics {
+    /// 本回合是否发生跨格移动。
+    pub moved: bool,
+    /// 本回合是否发生交易交割。
+    pub traded: bool,
+    /// 本回合新增债务条数。
+    pub debts_added: u32,
+    /// 本回合新触发逾期债务条数。
+    pub debts_overdue: u32,
+    /// 本回合是否产出重大事件。
+    pub major_event: bool,
+    /// 本回合死亡人数。
+    pub deaths: u32,
+    /// 本回合谣言传播条数。
+    pub rumors_propagated: u32,
+    /// 本回合天气暴露超阈扣减次数。
+    pub exposure_penalties: u32,
+}
+
+/// 默认债务账期（回合数）。
+const DEFAULT_DEBT_TERM_TURNS: i64 = 6;
+
+/// 反应队列连续抢占上限（避免双角色乒乓饿死定时队列与主轮转环）。
+const MAX_CONSECUTIVE_REACTIONS: u32 = 3;
+
+/// 暴露剂量超阈门槛（达到后扣减 `safety` 需求）。
+const EXPOSURE_SAFETY_THRESHOLD: f64 = 1.0;
 
 /// 装配所需的全部只读入参（`00-实施总纲.md:556`–`:520`）。
 ///
@@ -186,8 +259,12 @@ pub struct World {
     pub(crate) ring: Order,
     /// 定时事件队列（`kernel::engine::schedule::Queue`）。
     pub(crate) event_queue: Queue,
-    /// `event_queue` 的可序列化镜像 `(evt_time, eid)`，随断点档持久化并在 `resume` 时恢复。
+    /// `event_queue` 的兼容镜像 `(evt_time, eid)`（供旧档兼容；真源为 `event_queue.snapshot()`）。
     pub(crate) scheduled_events: Vec<(f64, i64)>,
+    /// 反应队列连续抢占计数（防乒乓饿死）。
+    pub(crate) consecutive_reactions: u32,
+    /// 最近一回合轻量涌现计数。
+    pub(crate) last_metrics: TurnMetrics,
     /// 装配日志：八步序标记（只读出口 [`World::assembly_log`]）。
     pub(crate) steps: Vec<&'static str>,
 }
@@ -401,6 +478,20 @@ impl World {
                 }
             },
         };
+        let event_queue_items: Option<Vec<QueueItem>> = match stripped
+            .as_object_mut()
+            .and_then(|o| o.remove("event_queue_items"))
+        {
+            None | Some(serde_json::Value::Null) => None,
+            Some(v) => match serde_json::from_value(v) {
+                Ok(items) => Some(items),
+                Err(_) => {
+                    malformed_notes
+                        .push("resume: malformed event_queue_items in cfg partition".to_string());
+                    None
+                }
+            },
+        };
         let scheduled_events: Vec<(f64, i64)> = match stripped
             .as_object_mut()
             .and_then(|o| o.remove("scheduled_events"))
@@ -436,8 +527,8 @@ impl World {
         // `agents` 段随档重解析（装配期解析的派生面不进档，恢复后重建；
         // 缺段即配置不合，不兜底——与 cfg 分区自身的 fail-closed 同口径）。
         self.agents_cfg = Some(snapshot.agents().map_err(|_| Error::Config)?);
-        // 空间网格随档重建：避免恢复后静默退化为 1×1 单格。
-        self.space = build_space(place_count)?;
+        // 空间网格随档重建并注册 `place_cells`，避免恢复后退化或让事实核查空转。
+        self.space = build_space_with_places(place_count, &self.places)?;
         self.place_count = place_count;
         // 天气随档重建（2026-12-15）：恢复面的占位天气是 `enabled = false` 的最小件，
         // 不重建即「恢复后天气静默关停」的假恢复。相位按档内 `seed` 键同路径重算。
@@ -464,9 +555,22 @@ impl World {
         self.light_obs = light_obs;
         self.event_queue = Queue::new();
         self.scheduled_events.clear();
-        for (evt_time, eid) in scheduled_events {
-            if evt_time.is_finite() && self.event_queue.schedule(evt_time, eid).is_ok() {
-                self.scheduled_events.push((evt_time, eid));
+        if let Some(items) = event_queue_items {
+            if self.event_queue.restore(&items).is_err() {
+                self.record_degrade(
+                    kernel::schema::port::Kind::StoreCorruptRow,
+                    "resume: event_queue_items rejected",
+                );
+            } else {
+                for item in self.event_queue.snapshot() {
+                    self.scheduled_events.push((item.hour, item.eid));
+                }
+            }
+        } else {
+            for (evt_time, eid) in scheduled_events {
+                if evt_time.is_finite() && self.event_queue.schedule_at(0, evt_time, eid).is_ok() {
+                    self.scheduled_events.push((evt_time, eid));
+                }
             }
         }
         self.schedule = schedule_of(&snapshot);
@@ -554,10 +658,101 @@ impl World {
             })
     }
 
+    /// 裁剪旧断点档，仅保留最新 `keep` 份（委托 `Checkpointer::prune_keep`）。
+    pub fn prune_checkpoints(&mut self, keep: usize) -> Result<usize, Error> {
+        self.store
+            .checkpoint_mut()
+            .prune_keep(keep)
+            .map_err(store_error)
+    }
+
     /// 当前回合号（只读出口，供续跑计划轮转等外部只读查询使用）。
     #[must_use]
     pub fn turn(&self) -> i64 {
         self.clock.turn()
+    }
+
+    /// 当前日序（0 起）。
+    #[must_use]
+    pub fn day(&self) -> u32 {
+        self.clock.day()
+    }
+
+    /// 获取当前逻辑钟快照 `(day, hour, turn)`，供回滚使用。
+    #[must_use]
+    pub fn clock_snapshot(&self) -> (u32, Option<f64>, i64) {
+        (self.clock.day(), self.clock.hour(), self.clock.turn())
+    }
+
+    /// 从快照值原位恢复逻辑钟（统一经 `Clock::apply_dict` 单写点）。
+    pub fn restore_clock(&mut self, day: u32, hour: Option<f64>, turn: i64) -> Result<(), Error> {
+        let payload = serde_json::json!({
+            "day": day,
+            "hour": hour,
+            "turn": turn,
+        });
+        self.clock.apply_dict(&payload).map_err(|_| Error::Config)
+    }
+
+    /// 最近一回合的轻量涌现计数。
+    #[must_use]
+    pub fn last_turn_metrics(&self) -> &TurnMetrics {
+        &self.last_metrics
+    }
+
+    /// 取出并重置最近一回合的轻量涌现计数（避免 `moved` 等跨回合残留）。
+    pub fn take_turn_metrics(&mut self) -> TurnMetrics {
+        std::mem::take(&mut self.last_metrics)
+    }
+
+    /// 写入角色演化后的画像 JSON（并同步 `consistency_rules` 字符串列表若存在）。
+    pub fn set_agent_persona(
+        &mut self,
+        name: &str,
+        persona: &serde_json::Value,
+    ) -> Result<(), Error> {
+        if name.trim().is_empty() {
+            return Err(Error::Config);
+        }
+        self.store
+            .write_entry(&format!("agent/{name}/persona"), persona, name)
+            .map_err(|_| Error::Config)?;
+        if let Some(rules) = persona
+            .get("consistency_rules")
+            .and_then(serde_json::Value::as_array)
+        {
+            let encoded: Vec<serde_json::Value> = rules
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(serde_json::Value::from)
+                .collect();
+            self.store
+                .write_entry(
+                    &format!("agent/{name}/consistency_rules"),
+                    &serde_json::Value::Array(encoded),
+                    name,
+                )
+                .map_err(|_| Error::Config)?;
+        }
+        Ok(())
+    }
+
+    /// 读取角色当前画像 JSON（未写入时 `None`）。
+    pub fn agent_persona(&mut self, name: &str) -> Option<serde_json::Value> {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{name}/persona"))
+            .map(|entry| entry.value.clone())
+    }
+
+    /// 读取角色当前天气/沙尘暴露剂量（缺键或非有限数按 `0.0`）。
+    pub fn agent_exposure_dose(&mut self, name: &str) -> f64 {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{name}/exposure_dose"))
+            .and_then(|entry| entry.value.as_f64())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0)
     }
 
     /// 装配日志（八步序标记）的只读出口。
@@ -575,7 +770,7 @@ impl World {
     pub(crate) fn restore(run_dir: &Path, _port: &dyn Ask) -> Result<World, Error> {
         let clock = Clock::new(None, START_TURN).map_err(|_| Error::Config)?;
         let mut store = build_components(run_dir)?;
-        let space = build_space(1)?;
+        let space = build_space_with_places(1, &[])?;
         let weather =
             Weather::from_config(&space, &minimal_weather_cfg(), 0.0).map_err(|_| Error::Config)?;
         let economy = Economy::new(minimal_economy());
@@ -611,6 +806,8 @@ impl World {
             ring: Order::new(ScheduleMode::RoundRobin),
             event_queue: Queue::new(),
             scheduled_events: Vec::new(),
+            consecutive_reactions: 0,
+            last_metrics: TurnMetrics::default(),
             steps: Vec::new(),
         })
     }
@@ -653,8 +850,8 @@ impl World {
             weather_params.dose_rate = dose_rate;
         }
 
-        // ⑤ 几何与天气。
-        let space = build_space(spec.places.len())?;
+        // ⑤ 几何与天气（同步注册 `place_cells`，激活 `consistency::places_of` 事实核查）。
+        let space = build_space_with_places(spec.places.len(), spec.places)?;
         let weather = Weather::from_config(&space, &weather_params, weather_phase0(seed))
             .map_err(|_| Error::Config)?;
         steps.push(STEP_GEOMETRY);
@@ -698,6 +895,8 @@ impl World {
             ring,
             event_queue: Queue::new(),
             scheduled_events: Vec::new(),
+            consecutive_reactions: 0,
+            last_metrics: TurnMetrics::default(),
             steps,
         })
     }
@@ -808,17 +1007,20 @@ impl World {
         }
     }
 
-    /// 记录一条债务（写穿状态仓 `agent/<债务人>/debts`，供素材包与规划器读取）。
+    /// 记录一条债务（写穿状态仓 `agent/<债务人>/debts`，含到期回合 `due_turn` 与 `status`）。
     pub fn record_debt(&mut self, debtor: &str, creditor: &str, good: &str, qty: i64) {
         if qty <= 0 || debtor.trim().is_empty() || creditor.trim().is_empty() {
             return;
         }
+        let turn = self.clock.turn();
         let mut debts = self.agent_debts(debtor);
         debts.push(serde_json::json!({
             "creditor": creditor,
             "good": good,
             "qty": qty,
-            "turn": self.clock.turn(),
+            "turn": turn,
+            "due_turn": turn.saturating_add(DEFAULT_DEBT_TERM_TURNS),
+            "status": "open",
         }));
         if self
             .store
@@ -833,6 +1035,8 @@ impl World {
                 kernel::schema::port::Kind::StoreCorruptRow,
                 &format!("debt write failed ({debtor} -> {creditor})"),
             );
+        } else {
+            self.last_metrics.debts_added = self.last_metrics.debts_added.saturating_add(1);
         }
     }
 
@@ -1053,19 +1257,22 @@ impl World {
         };
         crate::mech::agents::place_agent(&mut self.store, name, dest).map_err(|_| Error::Config)?;
         write_agent_cell(&mut self.store, name, to)?;
+        self.last_metrics.moved = true;
         Ok(steps)
     }
 
-    /// 调度一条未来定时事件（同步写入内存队列与断点镜像 `scheduled_events`）。
+    /// 调度一条未来定时事件（按当前世界日序 `self.clock.day()` 走 `Queue::schedule_at`）。
     pub fn schedule_event(&mut self, evt_time: f64, eid: i64) -> Result<(), Error> {
-        if !evt_time.is_finite() {
-            return Err(Error::Config);
-        }
+        self.schedule_event_at(self.clock.day(), evt_time, eid)
+    }
+
+    /// 按绝对世界时刻 `(day, hour)` 调度未来定时事件（跨午夜安全，随检查点持久化）。
+    pub fn schedule_event_at(&mut self, day: u32, hour: f64, eid: i64) -> Result<(), Error> {
         self.event_queue
-            .schedule(evt_time, eid)
+            .schedule_at(day, hour, eid)
             .map_err(|_| Error::Config)?;
         if !self.scheduled_events.iter().any(|&(_, id)| id == eid) {
-            self.scheduled_events.push((evt_time, eid));
+            self.scheduled_events.push((hour, eid));
         }
         Ok(())
     }
@@ -1084,58 +1291,69 @@ impl World {
     }
 
     /// 按调度优先级返回下一回合 `(actor, class, cause_eid)`：
-    /// ① `Reaction` 反应队列（跳过已亡角色，批量落盘一次）→ ② 定时 `event_queue`（保留其余到期项）→ ③ `RingOrder` 存活轮转。
+    /// ① `Reaction` 反应队列（连续抢占受 `MAX_CONSECUTIVE_REACTIONS` 限制，防乒乓饿死）
+    /// → ② 定时 `event_queue`（保留其余到期项）→ ③ `RingOrder` 存活轮转。
     pub fn next_scheduled_turn(&mut self) -> Option<(String, Class, Option<i64>)> {
-        let mut reactions = self.read_reactions();
-        let mut dirty = false;
-        let mut picked: Option<(String, i64)> = None;
-        while !reactions.is_empty() {
-            let (actor, cause_eid) = reactions.remove(0);
-            dirty = true;
-            if self.agent_alive(&actor) {
-                picked = Some((actor, cause_eid));
-                break;
+        if self.consecutive_reactions < MAX_CONSECUTIVE_REACTIONS {
+            let mut reactions = self.read_reactions();
+            let mut dirty = false;
+            let mut picked: Option<(String, i64)> = None;
+            while !reactions.is_empty() {
+                let (actor, cause_eid) = reactions.remove(0);
+                dirty = true;
+                if self.agent_alive(&actor) {
+                    picked = Some((actor, cause_eid));
+                    break;
+                }
+            }
+            if dirty {
+                self.write_reactions(&reactions);
+            }
+            if let Some((actor, cause_eid)) = picked {
+                self.consecutive_reactions = self.consecutive_reactions.saturating_add(1);
+                return Some((actor, Class::Reaction, Some(cause_eid)));
             }
         }
-        if dirty {
-            self.write_reactions(&reactions);
-        }
-        if let Some((actor, cause_eid)) = picked {
-            return Some((actor, Class::Reaction, Some(cause_eid)));
-        }
+        // 已达到连续反应上限或无可用反应：让出调度片给定时事件/常规轮转，重置连发计数。
+        self.consecutive_reactions = 0;
         if let Some(hour) = self.clock.hour() {
-            let due = self.event_queue.pop_due(hour);
+            let day = self.clock.day();
+            let before_items = self.event_queue.snapshot();
+            let due = self.event_queue.pop_due_at(day, hour);
             if let Some(&eid) = due.first() {
                 if let Some(actor) = self.ring.next().ok().map(str::to_string)
                     && self.agent_alive(&actor)
                 {
-                    // 将其余到期事件重新压回队列（保留原时刻镜像），避免静默丢失。
-                    self.scheduled_events.retain(|&(_, id)| id != eid);
+                    // 将其余到期事件按原 `(day, hour)` 压回队列，避免静默丢失。
                     for &rest in due.iter().skip(1) {
-                        if let Some((t, _)) = self
-                            .scheduled_events
-                            .iter()
-                            .copied()
-                            .find(|&(_, id)| id == rest)
-                        {
-                            let _ = self.event_queue.schedule(t, rest);
+                        if let Some(item) = before_items.iter().find(|it| it.eid == rest) {
+                            let _ = self.event_queue.schedule_at(item.day, item.hour, rest);
                         } else {
-                            let _ = self.event_queue.schedule(hour, rest);
-                            self.scheduled_events.push((hour, rest));
+                            let _ = self.event_queue.schedule_at(day, hour, rest);
                         }
                     }
+                    self.scheduled_events = self
+                        .event_queue
+                        .snapshot()
+                        .into_iter()
+                        .map(|it| (it.hour, it.eid))
+                        .collect();
                     return Some((actor, Class::Director, Some(eid)));
                 }
-                // 无可用存活行动者：全部到期事件保留在队列中。
+                // 无可用存活行动者：全部到期事件按原 `(day, hour)` 保留在队列中。
                 for &id in &due {
-                    let t = self
-                        .scheduled_events
-                        .iter()
-                        .copied()
-                        .find(|&(_, saved)| saved == id)
-                        .map_or(hour, |(t, _)| t);
-                    let _ = self.event_queue.schedule(t, id);
+                    if let Some(item) = before_items.iter().find(|it| it.eid == id) {
+                        let _ = self.event_queue.schedule_at(item.day, item.hour, id);
+                    } else {
+                        let _ = self.event_queue.schedule_at(day, hour, id);
+                    }
                 }
+                self.scheduled_events = self
+                    .event_queue
+                    .snapshot()
+                    .into_iter()
+                    .map(|it| (it.hour, it.eid))
+                    .collect();
             }
         }
         let total = self.ring.actors().len();
@@ -1302,11 +1520,32 @@ impl World {
         else {
             return Vec::new();
         };
+        // 按当前天气强度折减跨格有效视距（沙尘暴压低跨格目击距离，不改 `Space` 约束）。
+        let weather_level = self.weather.level().clamp(0.0, 1.0);
+        let eff_f = (f64::from(params.sight_range)
+            * (1.0 - params.sight_dust_damp * weather_level))
+            .round()
+            .max(1.0);
+        let effective_range = eff_f.to_string().parse::<i64>().unwrap_or(1).max(1);
         let mut witnesses: Vec<String> = result
             .observers
             .into_iter()
-            .chain(result.subjects)
-            .filter(|name| name != actor)
+            .filter(|name| {
+                if name == actor {
+                    return false;
+                }
+                if weather_level <= kernel::schema::tuning::STORM_ON {
+                    return true;
+                }
+                let Some(cell) = occupants.get(name) else {
+                    return false;
+                };
+                let dist = (i64::from(cell.0) - i64::from(at.0)).abs()
+                    + (i64::from(cell.1) - i64::from(at.1)).abs()
+                    + (i64::from(cell.2) - i64::from(at.2)).abs();
+                dist <= effective_range && !(weather_level >= 0.9 && dist > 1)
+            })
+            .chain(result.subjects.into_iter().filter(|name| name != actor))
             .collect();
         // 同格在场角色在非全黑环境下也是直接目击者（`sight::witnesses_of` 仅把跨格可见者计入 observers）。
         if ambient_light.unwrap_or(1.0) > kernel::schema::consts::DARK_LIGHT {
@@ -1457,16 +1696,421 @@ impl World {
         Ok(true)
     }
 
-    /// 经济回合结算：驱动 `crate::mech::economy::Deps::settle` 结算口粮、维持费与存贷息。
-    pub(crate) fn settle_economy(&mut self, when: &When) -> Result<Vec<String>, Error> {
-        let mut deps = EconomyDeps {
-            sink: &mut self.sink,
-            store: &mut self.store,
-            economy: &mut self.economy,
-            space: Some(&self.space),
-            worldview: self.worldview.as_ref(),
+    /// 天气暴露剂量更新（零 LLM 物理联动）：室外角色随 `dose_rate * sky_level * hours` 累积，
+    /// 室内或无风时按 `dose_decay * hours` 衰减；达到阈值后扣减 `safety` 需求。
+    pub(crate) fn apply_weather_exposure(&mut self, sky_level: f64, hours: f64) -> Vec<String> {
+        let mut notes = Vec::new();
+        let dt = hours.max(0.0);
+        if dt == 0.0 || !dt.is_finite() {
+            return notes;
+        }
+        let dose_rate = self.weather.dose_rate.max(0.0);
+        let dose_decay = self.weather.dose_decay.max(0.0);
+        let level = sky_level.clamp(0.0, 1.0);
+        let indoor = crate::mech::weather::indoor_mask(&self.space, 0);
+        let (w, _) = self.space.size();
+        let wu = usize::try_from(w).unwrap_or(1).max(1);
+        let safety_drop = self
+            .agents_cfg
+            .as_ref()
+            .map_or(0.05, |cfg| cfg.upkeep_safety_drop.max(0.0));
+        let registry = self.agent_registry();
+        for name in registry {
+            if !self.agent_alive(&name) {
+                continue;
+            }
+            let is_indoor = self
+                .agent_location(&name)
+                .and_then(|loc| self.place_cell(&loc))
+                .and_then(|cell| {
+                    let x = usize::try_from(cell.1).ok()?;
+                    let y = usize::try_from(cell.2).ok()?;
+                    indoor.get(y.saturating_mul(wu).saturating_add(x)).copied()
+                })
+                .unwrap_or(false);
+            let old = self.agent_exposure_dose(&name);
+            let next = if !is_indoor && level > kernel::schema::tuning::STORM_ON {
+                (old + dose_rate * level * dt).clamp(0.0, 10.0)
+            } else {
+                (old - dose_decay * dt).clamp(0.0, 10.0)
+            };
+            if (next - old).abs() > f64::EPSILON
+                && self
+                    .store
+                    .write_entry(
+                        &format!("agent/{name}/exposure_dose"),
+                        &serde_json::Value::from(next),
+                        "engine",
+                    )
+                    .is_err()
+            {
+                self.record_degrade(
+                    kernel::schema::port::Kind::StoreCorruptRow,
+                    &format!("exposure_dose write failed ({name})"),
+                );
+            }
+            if next >= EXPOSURE_SAFETY_THRESHOLD && safety_drop > 0.0 {
+                self.load_agent_cursor(&name);
+                if let Some(safety_need) = kernel::schema::schema_actor::Need::ALL
+                    .iter()
+                    .copied()
+                    .find(|n| n.as_str() == "safety")
+                {
+                    let delta = std::collections::BTreeMap::from([(safety_need, -safety_drop)]);
+                    if self.apply_verdict_drive(&delta).is_ok() {
+                        self.last_metrics.exposure_penalties =
+                            self.last_metrics.exposure_penalties.saturating_add(1);
+                        notes.push(format!("{name}:exposure={next:.2}"));
+                    }
+                }
+            }
+        }
+        notes
+    }
+
+    /// 检查当前钟面下已到期的定时事件数量（按 `(day, hour)` 绝对时刻比较，只读不消费队列）。
+    pub(crate) fn due_scheduled_count(&self) -> usize {
+        let Some(hour) = self.clock.hour() else {
+            return 0;
         };
-        deps.settle(when).map_err(|_| Error::Config)
+        let now = f64::from(self.clock.day()) * 24.0 + hour;
+        self.event_queue
+            .snapshot()
+            .into_iter()
+            .filter(|it| f64::from(it.day) * 24.0 + it.hour <= now)
+            .count()
+    }
+
+    /// 经济回合结算：驱动 `settle_detailed`，将断粮/欠费/欠息转化为驱力压、声誉罚与带到期日的债务，
+    /// 并扫描全部在册存活角色的到期未清债务（逾期扣声誉、降债权人信任并唤醒债权人反应）。
+    pub(crate) fn settle_economy(&mut self, when: &When) -> Result<Vec<String>, Error> {
+        let report = {
+            let mut deps = EconomyDeps {
+                sink: &mut self.sink,
+                store: &mut self.store,
+                economy: &mut self.economy,
+                space: Some(&self.space),
+                worldview: self.worldview.as_ref(),
+            };
+            deps.settle_detailed(when).map_err(|_| Error::Config)?
+        };
+        let mut notes = report.notes;
+        let safety_drop = self
+            .agents_cfg
+            .as_ref()
+            .map_or(0.05, |cfg| cfg.upkeep_safety_drop.max(0.0));
+        // 1. 断粮 → 实际扣减 `safety` / `libido_supply`。
+        for name in report.food_short {
+            if !self.agent_alive(&name) {
+                continue;
+            }
+            self.load_agent_cursor(&name);
+            let mut delta = std::collections::BTreeMap::new();
+            for &need in kernel::schema::schema_actor::Need::ALL {
+                if need.as_str() == "safety" || need.as_str() == "libido_supply" {
+                    delta.insert(need, -safety_drop);
+                }
+            }
+            if !delta.is_empty() && self.apply_verdict_drive(&delta).is_ok() {
+                notes.push(format!("{name}:food_pressure"));
+            }
+        }
+        // 2. 交不起维持费 → 记带到期日债务并扣声誉。
+        for (name, shortfall) in report.upkeep_short {
+            if !self.agent_alive(&name) || shortfall <= 0 {
+                continue;
+            }
+            self.record_debt(&name, "world", crate::mech::economy::MONEY, shortfall);
+            self.adjust_reputation(&name, -0.02);
+            notes.push(format!("{name}:upkeep_debt={shortfall}"));
+        }
+        // 3. 贷息无力支付 → 记带到期日银行债务。
+        for (name, unpaid) in report.loan_interest_short {
+            if !self.agent_alive(&name) || unpaid <= 0 {
+                continue;
+            }
+            self.record_debt(&name, "bank", crate::mech::economy::MONEY, unpaid);
+            notes.push(format!("{name}:interest_debt={unpaid}"));
+        }
+        // 4. 扫描逾期未还债务 → 置 `overdue`、罚声誉、降债权人信任、唤醒债权人 Reaction。
+        let overdue_penalty = {
+            let configured = self.economy.cfg().overdue_rep_penalty.abs();
+            if configured > 0.0 && configured.is_finite() {
+                configured.min(1.0)
+            } else {
+                0.10
+            }
+        };
+        let cur_turn = when.turn;
+        let registry = self.agent_registry();
+        for debtor in registry {
+            if !self.agent_alive(&debtor) {
+                continue;
+            }
+            let mut debts = self.agent_debts(&debtor);
+            let mut changed = false;
+            let mut overdue_creditors = Vec::new();
+            for item in &mut debts {
+                let Some(obj) = item.as_object_mut() else {
+                    continue;
+                };
+                let status = obj
+                    .get("status")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("open");
+                if status != "open" {
+                    continue;
+                }
+                let due_turn = obj
+                    .get("due_turn")
+                    .and_then(serde_json::Value::as_i64)
+                    .or_else(|| {
+                        obj.get("turn")
+                            .and_then(serde_json::Value::as_i64)
+                            .map(|t| t.saturating_add(DEFAULT_DEBT_TERM_TURNS))
+                    });
+                if due_turn.is_some_and(|due| cur_turn >= due) {
+                    obj.insert("status".to_string(), serde_json::Value::from("overdue"));
+                    changed = true;
+                    if let Some(creditor) = obj
+                        .get("creditor")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                    {
+                        overdue_creditors.push(creditor);
+                    }
+                }
+            }
+            if changed {
+                if self
+                    .store
+                    .write_entry(
+                        &format!("agent/{debtor}/debts"),
+                        &serde_json::Value::Array(debts),
+                        "engine",
+                    )
+                    .is_err()
+                {
+                    self.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        &format!("overdue debt write failed ({debtor})"),
+                    );
+                }
+                for creditor in overdue_creditors {
+                    self.adjust_reputation(&debtor, -overdue_penalty);
+                    self.last_metrics.debts_overdue =
+                        self.last_metrics.debts_overdue.saturating_add(1);
+                    notes.push(format!("{debtor}:debt_overdue:{creditor}"));
+                    if creditor != debtor
+                        && creditor != "world"
+                        && creditor != "bank"
+                        && self.agent_alive(&creditor)
+                    {
+                        let next_trust =
+                            (self.agent_trust(&creditor, &debtor) - 0.15).clamp(-1.0, 1.0);
+                        if self
+                            .store
+                            .write_entry(
+                                &format!("rel/{creditor}/{debtor}/trust"),
+                                &serde_json::Value::from(next_trust),
+                                "engine",
+                            )
+                            .is_err()
+                        {
+                            self.record_degrade(
+                                kernel::schema::port::Kind::StoreCorruptRow,
+                                &format!("overdue trust write failed ({creditor} -> {debtor})"),
+                            );
+                        }
+                        self.enqueue_reaction(&creditor, 0);
+                    }
+                }
+            }
+        }
+        Ok(notes)
+    }
+
+    /// 增量调整声誉并钳制在配置区间（回退 `[-1.0, 1.0]`）。
+    fn adjust_reputation(&mut self, actor: &str, delta: f64) {
+        let min_rep = self
+            .economy
+            .cfg()
+            .reputation_min
+            .min(self.economy.cfg().reputation_max);
+        let max_rep = self
+            .economy
+            .cfg()
+            .reputation_max
+            .max(self.economy.cfg().reputation_min);
+        let (lo, hi) = if min_rep.is_finite() && max_rep.is_finite() && min_rep < max_rep {
+            (min_rep.max(-1.0), max_rep.min(1.0))
+        } else {
+            (-1.0, 1.0)
+        };
+        let next = (self.agent_reputation(actor) + delta).clamp(lo, hi);
+        if self
+            .store
+            .write_entry(
+                &format!("agent/{actor}/reputation"),
+                &serde_json::Value::from(next),
+                "engine",
+            )
+            .is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                &format!("reputation adjust failed ({actor})"),
+            );
+        }
+    }
+
+    /// 构造供 `judge::Ctx` 使用的只读环境与约束上下文（不新增 LLM 票）。
+    pub(crate) fn judge_env_ctx(&mut self, actor: &str) -> crate::mech::judge::EnvCtx {
+        let location = self.agent_location(actor);
+        let ambient_light = self.ambient_light();
+        let exposure_dose = self.agent_exposure_dose(actor);
+        let debts_count = self
+            .agent_debts(actor)
+            .into_iter()
+            .filter(|v| v.get("status").and_then(serde_json::Value::as_str) != Some("settled"))
+            .count();
+        let mut needs = std::collections::BTreeMap::new();
+        for need in kernel::schema::schema_actor::Need::ALL {
+            if let Some(v) = self
+                .store
+                .state_mut()
+                .read(&format!("agent/{actor}/{}", need.as_str()))
+                .and_then(|e| e.value.as_f64())
+                .filter(|v| v.is_finite())
+            {
+                needs.insert(need.as_str().to_string(), v);
+            }
+        }
+        let rules = self
+            .worldview
+            .as_ref()
+            .map(|view| view.constraints().to_vec())
+            .unwrap_or_default();
+        crate::mech::judge::EnvCtx {
+            location,
+            weather_text: Some(self.weather.text()),
+            ambient_light,
+            rules,
+            needs,
+            exposure_dose: (exposure_dose > 0.0).then_some(exposure_dose),
+            debts_count,
+        }
+    }
+
+    /// 构造单角色全状态认知/身体/社交只读投影（使用 `entries_with_prefix` 单次前缀读取）。
+    pub fn actor_brief(&mut self, actor: &str) -> ActorBrief {
+        let prefix = format!("agent/{actor}/");
+        let entries = self.store.state_mut().entries_with_prefix(&prefix);
+        let mut by_suffix: std::collections::BTreeMap<&str, &serde_json::Value> =
+            std::collections::BTreeMap::new();
+        for (k, entry) in &entries {
+            if let Some(suffix) = k.strip_prefix(&prefix) {
+                by_suffix.insert(suffix, &entry.value);
+            }
+        }
+        let location = by_suffix
+            .get("location")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let faction = by_suffix
+            .get("faction")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+            .map(str::to_string);
+        let mut needs = std::collections::BTreeMap::new();
+        for need in kernel::schema::schema_actor::Need::ALL {
+            if let Some(v) = by_suffix
+                .get(need.as_str())
+                .and_then(|val| val.as_f64())
+                .filter(|v| v.is_finite())
+            {
+                needs.insert(need.as_str().to_string(), v);
+            }
+        }
+        let debts = by_suffix
+            .get("debts")
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter(|v| {
+                        v.get("status").and_then(serde_json::Value::as_str) != Some("settled")
+                    })
+                    .cloned()
+                    .collect()
+            })
+            .unwrap_or_default();
+        let whispers = by_suffix
+            .get("whispers")
+            .and_then(|v| v.as_array())
+            .map(|items| {
+                items
+                    .iter()
+                    .filter_map(|v| v.as_str().map(str::to_string))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let exposure_dose = by_suffix
+            .get("exposure_dose")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0);
+        let reputation = by_suffix
+            .get("reputation")
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite())
+            .unwrap_or(0.0);
+        let rel_prefix = format!("rel/{actor}/");
+        let mut trust_map = std::collections::BTreeMap::new();
+        for (k, entry) in self.store.state_mut().entries_with_prefix(&rel_prefix) {
+            if let Some(rest) = k.strip_prefix(&rel_prefix)
+                && let Some(other) = rest.strip_suffix("/trust")
+                && let Some(v) = entry.value.as_f64()
+                && v.is_finite()
+            {
+                trust_map.insert(other.to_string(), v);
+            }
+        }
+        let mut other_agents = Vec::new();
+        let mut co_located_agents = Vec::new();
+        for name in self.agent_registry() {
+            if name == actor || !self.agent_alive(&name) {
+                continue;
+            }
+            if location.is_some() && self.agent_location(&name) == location {
+                co_located_agents.push(name.clone());
+            }
+            trust_map.entry(name.clone()).or_insert(0.0);
+            other_agents.push(name);
+        }
+        let balances = self.economy.balances_of(actor);
+        let ambient_light = self.ambient_light();
+        ActorBrief {
+            actor: actor.to_string(),
+            location,
+            faction,
+            co_located_agents,
+            other_agents,
+            needs,
+            balances,
+            debts,
+            whispers,
+            trust_map,
+            exposure_dose,
+            reputation,
+            day: self.clock.day(),
+            hour: self.clock.hour(),
+            turn: self.clock.turn(),
+            weather_level: self.weather.level(),
+            weather_text: self.weather.text(),
+            ambient_light,
+        }
     }
 
     /// 构造供阶段 C 行动规划器消费的只读感知快照（严格基于私有记忆与环境真值）。
@@ -1526,6 +2170,7 @@ impl World {
         };
         deps.transact(mode, src, dst, good, qty, &when)
             .map_err(|_| Error::Config)?;
+        self.last_metrics.traded = true;
         Ok(())
     }
 
@@ -1828,7 +2473,9 @@ pub struct Aggregate {
     rng_state: Option<kernel::engine::rng_book::State>,
     /// 书载光线观察行表（随 `cfg` 分区持久化，保证续跑不丢天光观察）。
     light_obs: Vec<Row>,
-    /// 定时事件队列镜像 `(evt_time, eid)`（随 `cfg` 分区持久化，保证续跑不丢定时事件）。
+    /// 定时事件队列原生跨日快照（`Queue::snapshot()`）。
+    event_queue_items: Vec<QueueItem>,
+    /// 定时事件队列兼容镜像 `(evt_time, eid)`。
     scheduled_events: Vec<(f64, i64)>,
     /// 地点表长度（`cfg` 分区的附带键）：恢复面据此重建 `Space` 网格宽。
     place_count: usize,
@@ -1837,6 +2484,8 @@ pub struct Aggregate {
 impl Aggregate {
     /// 从世界取可快照面投影（写档前的投影取态）。
     fn from_world(world: &World) -> Self {
+        let items = world.event_queue.snapshot();
+        let compat = items.iter().map(|it| (it.hour, it.eid)).collect();
         Self {
             clock_hour: world.clock.hour(),
             clock_turn: world.clock.turn(),
@@ -1845,7 +2494,8 @@ impl Aggregate {
             seed: world.rng.seed(),
             rng_state: Some(world.rng.get_state()),
             light_obs: world.light_obs.clone(),
-            scheduled_events: world.scheduled_events.clone(),
+            event_queue_items: items,
+            scheduled_events: compat,
             place_count: world.place_count.max(1),
         }
     }
@@ -1923,6 +2573,11 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
             {
                 out.insert("light_obs".to_string(), encoded);
             }
+            if !aggregate.event_queue_items.is_empty()
+                && let Ok(encoded) = serde_json::to_value(&aggregate.event_queue_items)
+            {
+                out.insert("event_queue_items".to_string(), encoded);
+            }
             if !aggregate.scheduled_events.is_empty()
                 && let Ok(encoded) = serde_json::to_value(&aggregate.scheduled_events)
             {
@@ -1962,6 +2617,14 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
                     Some(v) => serde_json::from_value(v)
                         .map_err(|err| make_err(format!("cfg 分区 light_obs 损坏：{err}")))?,
                 };
+            let event_queue_items: Vec<QueueItem> = match value
+                .as_object_mut()
+                .and_then(|o| o.remove("event_queue_items"))
+            {
+                None | Some(serde_json::Value::Null) => Vec::new(),
+                Some(v) => serde_json::from_value(v)
+                    .map_err(|err| make_err(format!("cfg 分区 event_queue_items 损坏：{err}")))?,
+            };
             let scheduled_events: Vec<(f64, i64)> = match value
                 .as_object_mut()
                 .and_then(|o| o.remove("scheduled_events"))
@@ -1984,6 +2647,7 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
             aggregate.seed = seed;
             aggregate.rng_state = rng_state;
             aggregate.light_obs = light_obs;
+            aggregate.event_queue_items = event_queue_items;
             aggregate.scheduled_events = scheduled_events;
             aggregate.place_count = place_count;
             Ok(())
@@ -2028,13 +2692,31 @@ fn mount_background(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// 装配第 ⑤ 步：几何（地点数即网格宽）。
-fn build_space(place_count: usize) -> Result<Space, Error> {
-    let width = i32::try_from(place_count).map_err(|_| Error::Config)?;
+/// 装配第 ⑤ 步：几何（地点数即网格宽，并经 `Space` 反序列化面注册 `place_cells` 以激活 `consistency::places_of`）。
+fn build_space_with_places(place_count: usize, places: &[String]) -> Result<Space, Error> {
+    let width = i32::try_from(place_count.max(places.len())).map_err(|_| Error::Config)?;
     let mut space = Space::new(width.max(1), 1, (0, 0));
     // `Space::new` 默认无层；确保层 0 存在，使 `sight::witnesses_of` / `light_field` 真正可用。
     space.layer(0);
-    Ok(space)
+    if places.is_empty() {
+        return Ok(space);
+    }
+    let Ok(mut value) = serde_json::to_value(&space) else {
+        return Ok(space);
+    };
+    if let Some(obj) = value.as_object_mut() {
+        let mut place_cells = serde_json::Map::new();
+        for (idx, place) in places.iter().enumerate() {
+            if let Ok(x) = i32::try_from(idx) {
+                place_cells.insert(place.clone(), serde_json::json!([0, x, 0]));
+            }
+        }
+        obj.insert(
+            "place_cells".to_string(),
+            serde_json::Value::Object(place_cells),
+        );
+    }
+    serde_json::from_value(value).or(Ok(space))
 }
 
 /// 装配第 ⑥ 步：角色建档与落位（空间 v1）。

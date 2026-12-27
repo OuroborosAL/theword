@@ -146,12 +146,20 @@ fn config_failure_exits_with_two() {
 }
 
 #[test]
-fn help_lists_exactly_the_three_subcommands() {
-    // §11.15.1 验收 4：--help 列出且只列出 chain / resume / check-run-dir。
+fn help_lists_all_subcommands() {
+    // --help 列出全部 7 个子命令：init / validate / chain / resume / inspect / export / check-run-dir。
     let output = Spawn::new(binary()).arg("--help").output().unwrap();
     assert_eq!(output.status.code(), Some(0), "--help 必须成功");
     let stdout = String::from_utf8_lossy(&output.stdout);
-    for name in ["chain", "resume", "check-run-dir"] {
+    for name in [
+        "init",
+        "validate",
+        "chain",
+        "resume",
+        "inspect",
+        "export",
+        "check-run-dir",
+    ] {
         assert!(stdout.contains(name), "--help 必须列出子命令 {name}");
     }
 
