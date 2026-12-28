@@ -1,0 +1,1342 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Worldsim · System Architecture Blueprint (02e22db)</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+      -webkit-font-smoothing: antialiased;
+    }
+    .tnum { font-variant-numeric: tabular-nums; }
+
+    /* Blueprint subtle architectural transitions */
+    .arch-node {
+      cursor: pointer;
+      transition: opacity 0.22s ease, transform 0.18s ease;
+    }
+    .arch-node .node-surface {
+      transition: stroke 0.18s ease, stroke-width 0.18s ease, filter 0.18s ease;
+    }
+    .arch-node:hover .node-surface {
+      stroke: var(--primary);
+      stroke-width: 1.8;
+    }
+    .arch-node.is-selected .node-surface {
+      stroke: var(--primary);
+      stroke-width: 2.2;
+      filter: drop-shadow(0 0 10px color-mix(in srgb, var(--primary) 26%, transparent));
+    }
+    .arch-node.is-related .node-surface {
+      stroke: var(--foreground);
+      stroke-width: 1.5;
+    }
+    .arch-node.is-dimmed { opacity: 0.18; }
+
+    .arch-edge {
+      fill: none;
+      transition: opacity 0.22s ease, stroke 0.22s ease, stroke-width 0.22s ease;
+    }
+    .arch-edge.is-dimmed { opacity: 0.08; }
+    .arch-edge.is-active {
+      stroke-width: 2.2;
+      opacity: 1;
+    }
+
+    @keyframes pulseDash {
+      to { stroke-dashoffset: -36; }
+    }
+    .edge-flow {
+      stroke-dasharray: 6 6;
+      animation: pulseDash 1.4s linear infinite;
+    }
+    .edge-flow-slow {
+      stroke-dasharray: 4 7;
+      animation: pulseDash 2.2s linear infinite;
+    }
+
+    /* Sequence diagram highlights */
+    .seq-step {
+      cursor: pointer;
+      transition: opacity 0.2s ease;
+    }
+    .seq-step.is-dimmed { opacity: 0.26; }
+    .seq-step.is-current rect.seq-hl {
+      opacity: 1;
+    }
+    .seq-step rect.seq-hl {
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    /* Hairline tabs */
+    .nav-tab {
+      position: relative;
+      transition: color 0.16s ease, background-color 0.16s ease;
+    }
+    .nav-tab[aria-selected="true"] {
+      color: var(--foreground);
+      font-weight: 600;
+    }
+    .nav-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -1px;
+      height: 2px;
+      background: var(--primary);
+      border-radius: 1px;
+    }
+
+    .pill-btn {
+      transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+    }
+    .pill-btn[aria-pressed="true"] {
+      background: var(--primary);
+      color: var(--primary-foreground);
+      border-color: var(--primary);
+    }
+
+    /* Subtle custom scrollbar */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb {
+      background: color-mix(in srgb, var(--muted-foreground) 32%, transparent);
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] m-0 p-0">
+  <div class="max-w-[1520px] mx-auto px-4 sm:px-6 lg:px-8 py-5 space-y-5">
+
+    <!-- Top Header: Clean Engineering Identity -->
+    <header class="border-b border-[var(--border)] pb-4 flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+      <div class="space-y-1.5 min-w-0">
+        <div class="flex flex-wrap items-center gap-2.5 text-xs">
+          <span class="font-mono uppercase tracking-[0.14em] text-[var(--muted-foreground)]">OuroborosAL / theword</span>
+          <span class="text-[var(--border)]">/</span>
+          <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--card)] font-mono text-[var(--foreground)]">
+            <span class="w-1.5 h-1.5 rounded-full" style="background: var(--success);"></span>
+            main @ 02e22db
+          </span>
+          <span class="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]">Pure Worldsim · DAG Zero-Cycle</span>
+        </div>
+        <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--foreground)]">Worldsim 系统架构蓝图</h1>
+      </div>
+
+      <!-- Minimal Swiss KPI Strip -->
+      <dl class="grid grid-cols-2 sm:grid-cols-4 gap-x-6 gap-y-2 shrink-0 border-t lg:border-t-0 lg:border-l border-[var(--border)] pt-3 lg:pt-0 lg:pl-6 text-xs">
+        <div>
+          <dt class="text-[var(--muted-foreground)]">源码规模</dt>
+          <dd class="text-base font-semibold tnum text-[var(--foreground)] mt-0.5">44,299 <span class="text-xs font-normal text-[var(--muted-foreground)]">LOC</span></dd>
+        </div>
+        <div>
+          <dt class="text-[var(--muted-foreground)]">模块拓扑</dt>
+          <dd class="text-base font-semibold tnum text-[var(--foreground)] mt-0.5">102 <span class="text-xs font-normal text-[var(--muted-foreground)]">files · 6 crates</span></dd>
+        </div>
+        <div>
+          <dt class="text-[var(--muted-foreground)]">离线测试</dt>
+          <dd class="text-base font-semibold tnum mt-0.5" style="color: var(--success);">851 <span class="text-xs font-normal text-[var(--muted-foreground)]">/ 0 fail</span></dd>
+        </div>
+        <div>
+          <dt class="text-[var(--muted-foreground)]">静态门禁</dt>
+          <dd class="text-base font-semibold tnum mt-0.5" style="color: var(--success);">0 <span class="text-xs font-normal text-[var(--muted-foreground)]">clippy warn</span></dd>
+        </div>
+      </dl>
+    </header>
+
+    <!-- Primary Navigation: Minimal Hairline Tabs -->
+    <div class="border-b border-[var(--border)] flex items-center justify-between gap-4">
+      <nav class="flex items-center gap-6 overflow-x-auto whitespace-nowrap text-xs sm:text-sm" role="tablist">
+        <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="true" data-tab="blueprint">01 · 分层蓝图</button>
+        <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="false" data-tab="sequence">02 · 回合时序</button>
+        <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="false" data-tab="matrix">03 · 依赖与体量</button>
+        <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="false" data-tab="ledger">04 · 模块台账 (102)</button>
+      </nav>
+      <div class="hidden md:flex items-center gap-2 pb-2 text-xs text-[var(--muted-foreground)]">
+        <kbd class="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] font-mono text-[var(--code-foreground)]">Esc</kbd>
+        <span>重置选择</span>
+        <kbd class="ml-2 px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] font-mono text-[var(--code-foreground)]">Space</kbd>
+        <span>播放/暂停</span>
+      </div>
+    </div>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 01: LAYERED ORTHOGONAL BLUEPRINT                            -->
+    <!-- ================================================================ -->
+    <section id="view-blueprint" class="space-y-4">
+      <!-- Single Calm Control Strip -->
+      <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-[var(--muted-foreground)] mr-1">信号流：</span>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="true" data-flow="turn">回合主链</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-flow="io">持久化写盘</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-flow="llm">LLM 推理轨</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-flow="all">全部连线</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-flow="none">静态图面</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-[var(--muted-foreground)]">
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-0.5 rounded-full" style="background: var(--primary);"></span>app 编排</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-0.5 rounded-full" style="background: var(--success);"></span>world 推演</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-0.5 rounded-full" style="background: var(--chart-4);"></span>mind 心智</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-0.5 rounded-full" style="background: var(--chart-2);"></span>llm 推理</span>
+          <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-0.5 rounded-full" style="background: var(--foreground);"></span>kernel 底座</span>
+        </div>
+      </div>
+
+      <!-- Main Grid: SVG Canvas + Fixed-Width Inspector -->
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <!-- SVG Blueprint Frame -->
+        <div class="xl:col-span-9 bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+          <div class="w-full overflow-x-auto">
+            <svg id="bp-svg" viewBox="0 0 1120 704" class="w-full min-w-[820px] h-auto block select-none" role="img" aria-label="Worldsim 四层正交系统架构图">
+              <defs>
+                <!-- Subtle architectural dot grid -->
+                <pattern id="bp-dots" width="24" height="24" patternUnits="userSpaceOnUse">
+                  <circle cx="1" cy="1" r="0.9" style="fill: var(--border); opacity: 0.72;" />
+                </pattern>
+                <!-- Crisp directional markers -->
+                <marker id="mk-primary" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" style="fill: var(--primary);" />
+                </marker>
+                <marker id="mk-success" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" style="fill: var(--success);" />
+                </marker>
+                <marker id="mk-mind" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" style="fill: var(--chart-4);" />
+                </marker>
+                <marker id="mk-llm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" style="fill: var(--chart-2);" />
+                </marker>
+                <marker id="mk-base" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                  <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" style="fill: var(--muted-foreground);" />
+                </marker>
+              </defs>
+
+              <!-- Canvas backdrop -->
+              <rect x="0" y="0" width="1120" height="704" style="fill: var(--content);" />
+              <rect x="0" y="0" width="1120" height="704" fill="url(#bp-dots)" />
+
+              <!-- Horizontal Architectural Tier Bands (subtle hairlines) -->
+              <g id="bp-bands">
+                <!-- Left Rail: Layer Indices -->
+                <rect x="0" y="0" width="76" height="704" style="fill: var(--card); opacity: 0.55;" />
+                <line x1="76" y1="0" x2="76" y2="704" style="stroke: var(--border);" stroke-width="1" />
+
+                <!-- Tier dividers -->
+                <line x1="0" y1="84" x2="1120" y2="84" style="stroke: var(--border); stroke-dasharray: 2 4;" stroke-width="1" />
+                <line x1="0" y1="224" x2="1120" y2="224" style="stroke: var(--border); stroke-dasharray: 2 4;" stroke-width="1" />
+                <line x1="0" y1="472" x2="1120" y2="472" style="stroke: var(--border); stroke-dasharray: 2 4;" stroke-width="1" />
+
+                <!-- Left rail labels -->
+                <text x="38" y="38" text-anchor="middle" font-size="12" font-weight="700" font-family="ui-monospace, monospace" style="fill: var(--foreground);">L0</text>
+                <text x="38" y="55" text-anchor="middle" font-size="12" style="fill: var(--muted-foreground);">入口</text>
+
+                <text x="38" y="148" text-anchor="middle" font-size="12" font-weight="700" font-family="ui-monospace, monospace" style="fill: var(--primary);">L1</text>
+                <text x="38" y="165" text-anchor="middle" font-size="12" style="fill: var(--muted-foreground);">编排</text>
+
+                <text x="38" y="340" text-anchor="middle" font-size="12" font-weight="700" font-family="ui-monospace, monospace" style="fill: var(--success);">L2</text>
+                <text x="38" y="357" text-anchor="middle" font-size="12" style="fill: var(--muted-foreground);">领域</text>
+
+                <text x="38" y="576" text-anchor="middle" font-size="12" font-weight="700" font-family="ui-monospace, monospace" style="fill: var(--foreground);">L3</text>
+                <text x="38" y="593" text-anchor="middle" font-size="12" style="fill: var(--muted-foreground);">底座</text>
+
+                <!-- L2 Column Group Enclosures (clean subtle frames, zero heavy borders) -->
+                <rect x="98" y="246" width="380" height="206" rx="10" style="fill: var(--card); fill-opacity: 0.48; stroke: var(--border);" stroke-width="1" />
+                <text x="114" y="268" font-size="12" font-weight="600" font-family="ui-monospace, monospace" style="fill: var(--success);">crates/world</text>
+                <text x="462" y="268" text-anchor="end" font-size="12" font-family="ui-monospace, monospace" style="fill: var(--muted-foreground);">23f · 12.9k LOC</text>
+
+                <rect x="498" y="246" width="340" height="206" rx="10" style="fill: var(--card); fill-opacity: 0.48; stroke: var(--border);" stroke-width="1" />
+                <text x="514" y="268" font-size="12" font-weight="600" font-family="ui-monospace, monospace" style="fill: var(--chart-4);">crates/mind</text>
+                <text x="822" y="268" text-anchor="end" font-size="12" font-family="ui-monospace, monospace" style="fill: var(--muted-foreground);">22f · 6.6k LOC</text>
+
+                <rect x="858" y="246" width="240" height="206" rx="10" style="fill: var(--card); fill-opacity: 0.48; stroke: var(--border);" stroke-width="1" />
+                <text x="874" y="268" font-size="12" font-weight="600" font-family="ui-monospace, monospace" style="fill: var(--chart-2);">crates/llm</text>
+                <text x="1082" y="268" text-anchor="end" font-size="12" font-family="ui-monospace, monospace" style="fill: var(--muted-foreground);">11f · 5.8k LOC</text>
+
+                <!-- L1 Group Enclosure -->
+                <rect x="98" y="102" width="1000" height="104" rx="10" style="fill: var(--card); fill-opacity: 0.48; stroke: var(--border);" stroke-width="1" />
+                <text x="114" y="122" font-size="12" font-weight="600" font-family="ui-monospace, monospace" style="fill: var(--primary);">crates/app</text>
+                <text x="1082" y="122" text-anchor="end" font-size="12" font-family="ui-monospace, monospace" style="fill: var(--muted-foreground);">薄主干编排层 · 14f · 6.6k LOC · 唯一顶层依赖聚合点</text>
+
+                <!-- L3 Bedrock Enclosure -->
+                <rect x="98" y="494" width="1000" height="190" rx="10" style="fill: var(--card); fill-opacity: 0.48; stroke: var(--border);" stroke-width="1" />
+                <text x="114" y="516" font-size="12" font-weight="600" font-family="ui-monospace, monospace" style="fill: var(--foreground);">crates/kernel</text>
+                <text x="1082" y="516" text-anchor="end" font-size="12" font-family="ui-monospace, monospace" style="fill: var(--muted-foreground);">31f · 12.3k LOC · 零上层依赖</text>
+
+                <!-- Tiny footer caption inside bedrock -->
+                <text x="114" y="668" font-size="12" font-family="ui-monospace, monospace" style="fill: var(--muted-foreground);">dev-only: crates/support (1f · 63L)</text>
+                <text x="1082" y="668" text-anchor="end" font-size="12" style="fill: var(--muted-foreground);">点击任意模块高亮上下游依赖 · 右侧查看文件明细</text>
+              </g>
+
+              <!-- Orthogonal Manhattan Edges (placed behind nodes) -->
+              <g id="bp-edges"></g>
+
+              <!-- Animated Signal Particles (injected by JS) -->
+              <g id="bp-particles" pointer-events="none"></g>
+
+              <!-- Architectural Nodes (rendered crisply by JS for zero drift) -->
+              <g id="bp-nodes"></g>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Right-Side Engineering Inspector Panel -->
+        <aside id="inspector" class="xl:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-4 xl:sticky xl:top-4">
+          <div class="flex items-start justify-between gap-2 border-b border-[var(--border)] pb-3">
+            <div class="min-w-0">
+              <div id="ins-tier" class="text-xs font-mono uppercase tracking-wider text-[var(--muted-foreground)]">System Overview</div>
+              <h2 id="ins-title" class="text-base font-semibold text-[var(--foreground)] mt-0.5 truncate">四层正交分层架构</h2>
+            </div>
+            <span id="ins-badge" class="shrink-0 text-xs px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--content)] text-[var(--foreground)] font-mono">DAG</span>
+          </div>
+
+          <p id="ins-desc" class="text-xs leading-relaxed text-[var(--muted-foreground)]">
+            以严格有向无环图组织 6 个 crate：<span class="font-mono text-[var(--code-foreground)]">app</span> 独揽编排与外部 I/O，<span class="font-mono text-[var(--code-foreground)]">world / mind / llm</span> 互不依赖且仅向下引用 <span class="font-mono text-[var(--code-foreground)]">kernel</span>。点击任意节点检视文件体量、契约与调用边。
+          </p>
+
+          <!-- Key Metrics Grid -->
+          <div id="ins-stats" class="grid grid-cols-2 gap-2 text-xs"></div>
+
+          <!-- Proportional File LOC Bars -->
+          <div class="space-y-2">
+            <div class="flex items-center justify-between text-xs">
+              <span class="font-medium text-[var(--foreground)]" id="ins-list-label">Crate 体量分布</span>
+              <span class="text-[var(--muted-foreground)] tnum" id="ins-list-unit">LOC</span>
+            </div>
+            <div id="ins-files" class="space-y-1.5"></div>
+          </div>
+
+          <!-- Upstream / Downstream Chips -->
+          <div id="ins-deps" class="space-y-2.5 pt-2 border-t border-[var(--border)] hidden">
+            <div>
+              <div class="text-xs text-[var(--muted-foreground)] mb-1">上游调用方</div>
+              <div id="ins-up" class="flex flex-wrap gap-1.5"></div>
+            </div>
+            <div>
+              <div class="text-xs text-[var(--muted-foreground)] mb-1">下游依赖</div>
+              <div id="ins-down" class="flex flex-wrap gap-1.5"></div>
+            </div>
+          </div>
+
+          <!-- Reset Button -->
+          <div id="ins-actions" class="pt-2 border-t border-[var(--border)] hidden">
+            <button id="btn-clear-sel" class="w-full py-1.5 text-xs rounded-md border border-[var(--border)] bg-[var(--content)] hover:bg-[var(--accent)] text-[var(--foreground)] transition">返回全局概览 (Esc)</button>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 02: TURN EXECUTION SEQUENCE (UML-STYLE SWIMLANES)           -->
+    <!-- ================================================================ -->
+    <section id="view-sequence" class="hidden space-y-4">
+      <!-- Transport Bar -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2 text-xs">
+          <button id="seq-play" class="px-3 py-1.5 rounded-md border border-[var(--primary)] bg-[var(--primary)] text-[var(--primary-foreground)] font-medium transition">播放时序</button>
+          <button id="seq-prev" class="px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--content)] hover:bg-[var(--accent)] text-[var(--foreground)]">上一步</button>
+          <button id="seq-next" class="px-2.5 py-1.5 rounded-md border border-[var(--border)] bg-[var(--content)] hover:bg-[var(--accent)] text-[var(--foreground)]">下一步</button>
+          <span id="seq-counter" class="ml-2 font-mono tnum text-[var(--muted-foreground)]">Step 1 / 10</span>
+        </div>
+        <div class="text-xs text-[var(--muted-foreground)]">
+          单回合全链路：零冗余全流扫描 · 批提交 <span class="font-mono text-[var(--code-foreground)]">state.json</span> · 失败原子回滚位移与时钟
+        </div>
+      </div>
+
+      <!-- Sequence SVG + Step Detail Strip -->
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+        <div class="w-full overflow-x-auto">
+          <svg id="seq-svg" viewBox="0 0 1120 610" class="w-full min-w-[820px] h-auto block select-none" role="img" aria-label="Worldsim 单回合执行 UML 时序图"></svg>
+        </div>
+        <div class="border-t border-[var(--border)] bg-[var(--content)] px-4 sm:px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div class="space-y-1 min-w-0">
+            <div class="flex items-center gap-2 text-xs">
+              <span id="seq-badge" class="font-mono px-2 py-0.5 rounded-md border border-[var(--primary)] text-[var(--primary)]">T0</span>
+              <span id="seq-title" class="font-semibold text-sm text-[var(--foreground)]">调度选角与租约守卫</span>
+            </div>
+            <p id="seq-desc" class="text-xs text-[var(--muted-foreground)] leading-relaxed"></p>
+          </div>
+          <div id="seq-code" class="shrink-0 font-mono text-xs px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--code-foreground)]"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 03: DEPENDENCY MATRIX & PROPORTIONAL LOC                    -->
+    <!-- ================================================================ -->
+    <section id="view-matrix" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Left: Proportional Stacked LOC Visualization -->
+      <div class="lg:col-span-7 bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-[var(--border)] pb-3">
+          <div>
+            <h2 class="text-sm font-semibold text-[var(--foreground)]">Crate 体量与子模组占比</h2>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">实盘统计自 <span class="font-mono">crates/*/src/**/*.rs</span>（不含 tests/benches）</p>
+          </div>
+          <span class="font-mono text-xs tnum text-[var(--muted-foreground)]">Total: 44,299 LOC</span>
+        </div>
+        <div id="loc-chart" class="space-y-3.5"></div>
+      </div>
+
+      <!-- Right: 6x6 Strict DAG Adjacency Matrix -->
+      <div class="lg:col-span-5 bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-4">
+        <div class="border-b border-[var(--border)] pb-3">
+          <h2 class="text-sm font-semibold text-[var(--foreground)]">6 × 6 Crate 依赖矩阵（严格 DAG）</h2>
+          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">行 → 依赖 → 列；对角线右上全空证明零循环依赖</p>
+        </div>
+        <div id="dag-matrix" class="overflow-x-auto"></div>
+        <div class="pt-2 border-t border-[var(--border)] space-y-2 text-xs text-[var(--muted-foreground)]">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-sm inline-block" style="background: var(--primary);"></span>
+            <span>生产依赖（<span class="font-mono text-[var(--code-foreground)]">dependencies</span>）</span>
+            <span class="w-3 h-3 rounded-sm inline-block ml-3 border border-[var(--border)] bg-[var(--content)]"></span>
+            <span>无依赖</span>
+          </div>
+          <p>严格隔离：<span class="font-mono text-[var(--code-foreground)]">world</span> / <span class="font-mono text-[var(--code-foreground)]">mind</span> / <span class="font-mono text-[var(--code-foreground)]">llm</span> 三模组互相零耦合，全部跨模组数据流由 <span class="font-mono text-[var(--code-foreground)]">app</span> 主干桥接。</p>
+        </div>
+      </div>
+
+      <!-- Bottom: Milestone Evolution Bar -->
+      <div class="lg:col-span-12 bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-[var(--foreground)]">架构演进轨迹</h2>
+          <span class="text-xs font-mono text-[var(--muted-foreground)]">OuroborosAL/theword.git</span>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1">
+            <div class="flex items-center justify-between font-mono"><span class="text-[var(--muted-foreground)]">M1</span><span class="text-[var(--foreground)]">e4dc468</span></div>
+            <div class="font-semibold text-[var(--foreground)]">12 → 4 大模组归并</div>
+            <div class="text-[var(--muted-foreground)]">175 git rename · 794 passed</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1">
+            <div class="flex items-center justify-between font-mono"><span class="text-[var(--muted-foreground)]">M2</span><span class="text-[var(--foreground)]">e515f90</span></div>
+            <div class="font-semibold text-[var(--foreground)]">Round 2 · 11 P0 清零</div>
+            <div class="text-[var(--muted-foreground)]">0 clippy warn · 814 passed</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1">
+            <div class="flex items-center justify-between font-mono"><span class="text-[var(--muted-foreground)]">M3</span><span class="text-[var(--foreground)]">7a8a59c</span></div>
+            <div class="font-semibold text-[var(--foreground)]">Round 3 · 死代码瘦身</div>
+            <div class="text-[var(--muted-foreground)]">净删 2,122L · 783 passed</div>
+          </div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1">
+            <div class="flex items-center justify-between font-mono"><span class="text-[var(--muted-foreground)]">M4</span><span class="text-[var(--foreground)]">655682f</span></div>
+            <div class="font-semibold text-[var(--foreground)]">Phase 1–3 · 全闭环</div>
+            <div class="text-[var(--muted-foreground)]">Rewind/Inject · 840 passed</div>
+          </div>
+          <div class="rounded-lg border border-[var(--primary)] bg-[var(--content)] p-3 space-y-1">
+            <div class="flex items-center justify-between font-mono"><span style="color: var(--primary);">NOW</span><span class="font-semibold text-[var(--foreground)]">02e22db</span></div>
+            <div class="font-semibold text-[var(--foreground)]">Round 4 · 拆巨石+Soak</div>
+            <div class="tnum" style="color: var(--success);">851 passed · 0 fail</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
+    <!-- VIEW 04: SEARCHABLE 92-FILE MODULE LEDGER                        -->
+    <!-- ================================================================ -->
+    <section id="view-ledger" class="hidden space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-1.5 text-xs" id="ledger-filters">
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="true" data-crate="all">全部 (102)</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-crate="app">app (14)</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-crate="world">world (23)</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-crate="mind">mind (22)</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-crate="llm">llm (11)</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-crate="kernel">kernel (31)</button>
+          <button class="pill-btn px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)]" aria-pressed="false" data-crate="support">support (1)</button>
+        </div>
+        <div class="flex items-center gap-2 text-xs">
+          <input id="ledger-search" type="search" placeholder="筛选路径或职责..." class="px-3 py-1.5 rounded-md border border-[var(--border)] bg-[var(--card)] text-[var(--foreground)] placeholder:text-[var(--placeholder)] focus:outline-none focus:border-[var(--primary)] w-52 sm:w-64" />
+          <span id="ledger-count" class="font-mono tnum text-[var(--muted-foreground)] shrink-0">102 项</span>
+        </div>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs text-left border-collapse min-w-[680px]">
+            <thead>
+              <tr class="border-b border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]">
+                <th class="py-2.5 px-4 font-medium">Crate</th>
+                <th class="py-2.5 px-4 font-medium">子模组</th>
+                <th class="py-2.5 px-4 font-medium">源文件路径</th>
+                <th class="py-2.5 px-4 font-medium text-right">行数</th>
+                <th class="py-2.5 px-4 font-medium w-28">体量</th>
+                <th class="py-2.5 px-4 font-medium">核心职责</th>
+              </tr>
+            </thead>
+            <tbody id="ledger-body" class="divide-y divide-[var(--border)]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+  </div>
+
+  <script>
+    // =========================================================================
+    // GROUND-TRUTH DATA (Measured directly from OuroborosAL/theword.git @ 02e22db)
+    // =========================================================================
+    const CRATE_COLOR = {
+      app: "var(--primary)",
+      world: "var(--success)",
+      mind: "var(--chart-4)",
+      llm: "var(--chart-2)",
+      kernel: "var(--foreground)",
+      support: "var(--muted-foreground)"
+    };
+
+    const CRATE_META = [
+      { id: "world", label: "crates/world", files: 23, loc: 12878, tests: "173 passed", color: "var(--success)", subs: [
+        { name: "mech", loc: 7425, files: 13 },
+        { name: "asm (world_*)", loc: 5433, files: 9 },
+        { name: "lib.rs", loc: 20, files: 1 }
+      ]},
+      { id: "kernel", label: "crates/kernel", files: 31, loc: 12304, tests: "347 passed", color: "var(--foreground)", subs: [
+        { name: "schema", loc: 4777, files: 13 },
+        { name: "store (0 fs::read)", loc: 4639, files: 8 },
+        { name: "engine", loc: 2868, files: 9 },
+        { name: "lib.rs", loc: 20, files: 1 }
+      ]},
+      { id: "mind", label: "crates/mind", files: 22, loc: 6637, tests: "110 passed", color: "var(--chart-4)", subs: [
+        { name: "persona", loc: 2745, files: 6 },
+        { name: "sim", loc: 2443, files: 8 },
+        { name: "adapter", loc: 1095, files: 4 },
+        { name: "primitives", loc: 330, files: 3 },
+        { name: "lib.rs", loc: 24, files: 1 }
+      ]},
+      { id: "app", label: "crates/app", files: 14, loc: 6613, tests: "56 passed · 1 ign", color: "var(--primary)", subs: [
+        { name: "runner+cmds+main", loc: 1770, files: 3 },
+        { name: "wiring+lock+cli+cfg", loc: 2036, files: 4 },
+        { name: "ops (metrics/scaf/insp/rw)", loc: 1892, files: 4 },
+        { name: "planner + pipe", loc: 890, files: 2 },
+        { name: "lib.rs", loc: 25, files: 1 }
+      ]},
+      { id: "llm", label: "crates/llm", files: 11, loc: 5804, tests: "165 passed · 1 ign", color: "var(--chart-2)", subs: [
+        { name: "transport/*", loc: 2761, files: 4 },
+        { name: "jsonsafe", loc: 951, files: 1 },
+        { name: "client", loc: 711, files: 1 },
+        { name: "cassette + rest", loc: 1381, files: 5 }
+      ]},
+      { id: "support", label: "crates/support", files: 1, loc: 63, tests: "dev-only", color: "var(--muted-foreground)", subs: [
+        { name: "lib.rs", loc: 63, files: 1 }
+      ]}
+    ];
+
+    // Blueprint SVG Nodes (Strict 4-tier aligned grid, zero clutter)
+    const BP_NODES = [
+      // L0: CLI Entry
+      {
+        id: "cli_entry", x: 98, y: 18, w: 320, h: 48, accent: "var(--primary)", tier: "L0 · 入口",
+        title: "run · 推演主命令", sub: "chain · resume · inject", badge: "LIVE",
+        desc: "驱动自动化多回合世界推演与导演事件注入；共享 .world-lease 租约保护与优雅中断收尾。",
+        stats: [["子命令", "3 个"], ["互斥锁", ".world-lease"], ["节流旋钮", "ckpt/eval/audit"], ["退出码", "0/1/2"]],
+        files: [["cli.rs", 242], ["roundlock.rs", 310]]
+      },
+      {
+        id: "cli_ops", x: 438, y: 18, w: 320, h: 48, accent: "var(--primary)", tier: "L0 · 入口",
+        title: "ops · 脚手架与检视", sub: "init · validate · inspect", badge: "ZERO-LLM",
+        desc: "从部分 YAML 设定补全合法配置、零 LLM 离线校验装配与守恒、纯只读输出时间线与角色表。",
+        stats: [["模式", "零 LLM"], ["输出", "text / json"], ["容错", "截断尾行安全"], ["守恒", "开局校验"]],
+        files: [["scaffold.rs", 542], ["inspect.rs", 468]]
+      },
+      {
+        id: "cli_maint", x: 778, y: 18, w: 320, h: 48, accent: "var(--primary)", tier: "L0 · 入口",
+        title: "maint · 导出与恢复", sub: "export · rewind · check-run-dir", badge: "SAFE",
+        desc: "契约版本与 13 闸只读校验、检查点安全回滚（移至备份目录 + rollback.jsonl 留痕）与流件体检。",
+        stats: [["回滚", "零永久删除"], ["审计", "rollback.jsonl"], ["导出", "带真实 day"], ["故障矩阵", "4/4 PASS"]],
+        files: [["rewind.rs", 269], ["config.rs", 352]]
+      },
+
+      // L1: app (Thin Trunk)
+      {
+        id: "app_main", x: 114, y: 136, w: 230, h: 56, accent: "var(--primary)", tier: "L1 · crates/app",
+        title: "main · runner · cmds", sub: "薄入口 · 编排 · 运维命令", badge: "1,770L",
+        desc: "原 1,601L 单体已拆分为薄入口 main.rs (289L) + commands.rs (318L) + runner.rs (1,163L)；支持 --cassette-record/--cassette-replay。",
+        stats: [["main.rs", "289L"], ["测试", "56 passed"], ["Soak", "50 回合 PASS"], ["回放", "CassetteAsk"]],
+        files: [["runner.rs", 1163], ["commands.rs", 318], ["main.rs", 289], ["cli.rs", 254], ["config.rs", 352]]
+      },
+      {
+        id: "app_planner", x: 364, y: 136, w: 230, h: 56, accent: "var(--primary)", tier: "L1 · crates/app",
+        title: "planner · 行动规划", sub: "ActorBrief · KV 前缀 · 裁剪", badge: "473L",
+        desc: "按 KV 缓存友好顺序编排 Prompt（静态规则→角色身份→动态尾部），6,000 字符确定性预算裁剪，融合加权记忆与摘要压实。",
+        stats: [["版本", "v2"], ["预算", "6,000 chars"], ["回退", "确定性规则"], ["测试", "wiring 17/17"]],
+        files: [["planner.rs", 473]]
+      },
+      {
+        id: "app_pipe", x: 614, y: 136, w: 224, h: 56, accent: "var(--primary)", tier: "L1 · crates/app",
+        title: "pipeline · 评估导出", sub: "baseline · eval · persona", badge: "417L",
+        desc: "桥接 mind 大模组：异步生成 world_baseline.json、导出带 schema_version 的 agent_eval.json 与荣格演化调用面。",
+        stats: [["Schema", "v1"], ["异步", "async/await"], ["演化", "cooldown 10t"], ["契约", "material_pack"]],
+        files: [["pipeline.rs", 417]]
+      },
+      {
+        id: "app_wiring", x: 858, y: 136, w: 224, h: 56, accent: "var(--primary)", tier: "L1 · crates/app",
+        title: "wiring · 端口与观测", sub: "Cassette · VRAM · Metrics", badge: "1,733L",
+        desc: "管理外部推理服务生命周期、CassetteAsk 录制回放、熔断器与 UsageEvent 落盘、VRAM watch 通道与 run_report.json 汇总。",
+        stats: [["熔断", "5次/30s"], ["VRAM", "watch 通道"], ["报告", "run_report.json"], ["指标", "p50/p95/p99"]],
+        files: [["wiring.rs", 1120], ["metrics.rs", 613]]
+      },
+
+      // L2: world
+      {
+        id: "w_asm", x: 114, y: 286, w: 348, h: 68, accent: "var(--success)", tier: "L2 · crates/world",
+        title: "world::asm · 回合引擎与状态聚合", sub: "world.rs + 5 子模组 · calendar_date", badge: "5,433L",
+        desc: "原 3,737L world.rs 已拆为 6 个高内聚子文件（-56.7%）；五步状态机、批提交 settle、判死前检、物品/派系/信念/遗产清算、Inject 与 BDI。",
+        stats: [["文件", "9"], ["行数", "5,433"], ["保证", "4 compile_fail"], ["测试", "173 passed"]],
+        files: [["asm/world.rs", 1620], ["asm/engine.rs", 1043], ["asm/world_economy.rs", 625], ["asm/world_social.rs", 573], ["asm/world_memory.rs", 564], ["asm/turn.rs", 538]]
+      },
+      {
+        id: "w_mech", x: 114, y: 370, w: 348, h: 66, accent: "var(--success)", tier: "L2 · crates/world",
+        title: "world::mech · 世界物理与规则", sub: "judge · economy · weather · sight · audit", badge: "7,425L",
+        desc: "涵盖带 EnvCtx 的判定器、含欠粮/欠费/声誉衰减的复式经济、天气暴露与视距折减、place_cells 事实核查与守恒审计。",
+        stats: [["文件", "13"], ["行数", "7,425"], ["守恒", "0 差额"], ["判定", "EnvCtx 注入"]],
+        files: [["mech/config.rs", 1298], ["mech/economy.rs", 1274], ["mech/judge.rs", 884], ["mech/consistency.rs", 709], ["mech/audit.rs", 637], ["mech/sight.rs", 557]]
+      },
+
+      // L2: mind
+      {
+        id: "m_sim", x: 514, y: 286, w: 148, h: 68, accent: "var(--chart-4)", tier: "L2 · crates/mind",
+        title: "mind::sim", sub: "bdi · memory · drives", badge: "2,443L",
+        desc: "分层加权记忆检索与压实、跨回合持久化 BDI 状态机、创伤衰减与情绪传染、世界常识基线。",
+        stats: [["文件", "8"], ["行数", "2,443"], ["BDI", "跨回合持久化"], ["记忆", "加权+摘要"]],
+        files: [["sim/worldmodel.rs", 539], ["sim/drives.rs", 419], ["sim/bdi.rs", 375], ["sim/memory.rs", 362], ["sim/planning.rs", 335], ["sim/intents.rs", 234]]
+      },
+      {
+        id: "m_persona", x: 674, y: 286, w: 148, h: 68, accent: "var(--chart-4)", tier: "L2 · crates/mind",
+        title: "mind::persona", sub: "画像 · 荣格演化", badge: "2,745L",
+        desc: "全部 5 处出站请求均已绑定严格闭集 JSON Schema；支持 psyche_from_value 安全解析与三轴演化。",
+        stats: [["文件", "6"], ["行数", "2,745"], ["Schema", "5/5 闭集"], ["依赖", "零额外 IO"]],
+        files: [["persona/persona.rs", 727], ["persona/psyche_conf.rs", 719], ["persona/personality_evolution.rs", 409], ["persona/construction.rs", 392], ["persona/persona_templates.rs", 302]]
+      },
+      {
+        id: "m_adapter", x: 514, y: 370, w: 148, h: 66, accent: "var(--chart-4)", tier: "L2 · crates/mind",
+        title: "mind::adapter", sub: "只读 View 适配", badge: "1,095L",
+        desc: "以纯只读方式消费导出的 material_pack.json，向心智评估与下游呈现稳定契约视图。",
+        stats: [["文件", "4"], ["行数", "1,095"], ["方向", "只读消费"], ["降级", "独立账本"]],
+        files: [["adapter/adapter_worldsim.rs", 891], ["adapter/config.rs", 135], ["adapter/degrade.rs", 45]]
+      },
+      {
+        id: "m_prim", x: 674, y: 370, w: 148, h: 66, accent: "var(--chart-4)", tier: "L2 · crates/mind",
+        title: "mind::primitives", sub: "Psyche · 时间原语", badge: "330L",
+        desc: "Round 3 已裁除 4 个零调用孤岛模块与 sha2 依赖，仅保留核心 Psyche 与时间表达原语。",
+        stats: [["文件", "3"], ["行数", "330"], ["瘦身", "-1,482L"], ["状态", "极简稳态"]],
+        files: [["primitives/temporal.rs", 271], ["primitives/models.rs", 52], ["primitives/mod.rs", 7]]
+      },
+
+      // L2: llm
+      {
+        id: "l_client", x: 874, y: 286, w: 208, h: 68, accent: "var(--chart-2)", tier: "L2 · crates/llm",
+        title: "client · transport/*", sub: "熔断 · 优先级 · SSE 流", badge: "3,472L",
+        desc: "原 2,711L transport.rs 已拆为 transport/{mod,throttle,circuit,sse}.rs；支持 Critical>Normal>Background 门控与 3 态断路器。",
+        stats: [["测试", "165 passed"], ["限流", "3级优先级"], ["断路", "3态守卫"], ["上限", "32 MiB"]],
+        files: [["transport/mod.rs", 1429], ["client.rs", 711], ["transport/sse.rs", 538], ["transport/throttle.rs", 513], ["transport/circuit.rs", 281]]
+      },
+      {
+        id: "l_guard", x: 874, y: 370, w: 208, h: 66, accent: "var(--chart-2)", tier: "L2 · crates/llm",
+        title: "guard · cassette", sub: "jsonsafe · rep · 回放", badge: "2,332L",
+        desc: "前置剥离 <think> 与围栏 JSON、增量复读熔断、JSONL 确定性请求哈希录制回放器（支撑无 GPU 回归）。",
+        stats: [["文件", "6"], ["行数", "2,332"], ["回放", "hash 校验"], ["复读", "增量早停"]],
+        files: [["jsonsafe.rs", 951], ["cassette.rs", 380], ["lib.rs", 348], ["parse.rs", 223], ["grammar.rs", 218], ["rep.rs", 212]]
+      },
+
+      // L3: kernel
+      {
+        id: "k_schema", x: 114, y: 534, w: 310, h: 98, accent: "var(--foreground)", tier: "L3 · crates/kernel",
+        title: "kernel::schema", sub: "数据契约 · 闭集 · safe_dir_under · 端口", badge: "4,777L",
+        desc: "单源定义所有核心实体、闭集枚举、material_pack 契约、原子文件写与路径边界护栏；tuning.rs 已精简至 90 个活跃常量。",
+        stats: [["文件", "13"], ["行数", "4,777"], ["编译保证", "3 compile_fail"], ["tuning", "90 const"]],
+        files: [["schema/material_pack.rs", 1174], ["schema/model.rs", 951], ["schema/fsio.rs", 727], ["schema/port.rs", 516], ["schema/tuning.rs", 397], ["schema/chat_json.rs", 329]]
+      },
+      {
+        id: "k_engine", x: 444, y: 534, w: 310, h: 98, accent: "var(--foreground)", tier: "L3 · crates/kernel",
+        title: "kernel::engine", sub: "动态 Space · 跨午夜 Queue · Calendar", badge: "2,868L",
+        desc: "确定性物理与时间底座：运行期可变空间（开关门同步 blocked）、跨多日绝对时刻队列、季节昼长与可复现 PRNG。",
+        stats: [["文件", "9"], ["行数", "2,868"], ["空间", "动态+寻路"], ["队列", "(day, hour)"]],
+        files: [["engine/space.rs", 1227], ["engine/schedule.rs", 450], ["engine/rng_book.rs", 357], ["engine/clock.rs", 273], ["engine/rng.rs", 226], ["engine/calendar.rs", 120]]
+      },
+      {
+        id: "k_store", x: 774, y: 534, w: 308, h: 98, accent: "var(--foreground)", tier: "L3 · crates/kernel",
+        title: "kernel::store", sub: "流式三流件 · 批提交 · 只读与水位", badge: "4,639L",
+        desc: "全 store 目录 fs::read 清零（统一 stream_lines 单缓冲流式扫读，峰值 O(单行)）；批提交、prune 检查点与 500 事件长跑验收通过。",
+        stats: [["文件", "8"], ["行数", "4,639"], ["fs::read", "0 残留"], ["检查点", "prune+水位"]],
+        files: [["store/atomlog.rs", 1711], ["store/checkpoint.rs", 741], ["store/eventlog.rs", 623], ["store/state.rs", 447], ["store/mod.rs", 401], ["store/diagnostics.rs", 245]]
+      }
+    ];
+
+    // Strict Orthogonal Manhattan Edges (zero spaghetti crossings)
+    const BP_EDGES = [
+      // L0 -> L1
+      { from: "cli_entry", to: "app_main", d: "M 229 66 V 136", color: "var(--primary)", mk: "mk-primary", flows: ["turn", "all"] },
+      { from: "cli_ops",   to: "app_main", d: "M 598 66 V 92 H 264 V 136", color: "var(--primary)", mk: "mk-primary", flows: ["all"] },
+      { from: "cli_maint", to: "app_wiring", d: "M 970 66 V 136", color: "var(--primary)", mk: "mk-primary", flows: ["io", "all"] },
+
+      // L1 internal orchestration
+      { from: "app_main",    to: "app_planner", d: "M 344 164 H 364", color: "var(--primary)", mk: "mk-primary", flows: ["turn", "llm", "all"] },
+      { from: "app_planner", to: "app_pipe",    d: "M 594 164 H 614", color: "var(--primary)", mk: "mk-primary", flows: ["all"] },
+      { from: "app_pipe",    to: "app_wiring",  d: "M 838 164 H 858", color: "var(--primary)", mk: "mk-primary", flows: ["llm", "io", "all"] },
+
+      // L1 -> L2
+      { from: "app_main",    to: "w_asm",    d: "M 229 192 V 286", color: "var(--success)", mk: "mk-success", flows: ["turn", "io", "all"] },
+      { from: "app_planner", to: "m_sim",    d: "M 479 192 V 234 H 588 V 286", color: "var(--chart-4)", mk: "mk-mind", flows: ["turn", "all"] },
+      { from: "app_pipe",    to: "m_persona",d: "M 748 192 V 286", color: "var(--chart-4)", mk: "mk-mind", flows: ["all"] },
+      { from: "app_wiring",  to: "l_client", d: "M 978 192 V 286", color: "var(--chart-2)", mk: "mk-llm", flows: ["llm", "turn", "all"] },
+
+      // L2 internal
+      { from: "w_asm",    to: "w_mech",    d: "M 288 354 V 370", color: "var(--success)", mk: "mk-success", flows: ["turn", "io", "all"] },
+      { from: "m_sim",    to: "m_adapter", d: "M 588 354 V 370", color: "var(--chart-4)", mk: "mk-mind", flows: ["all"] },
+      { from: "m_persona",to: "m_prim",    d: "M 748 354 V 370", color: "var(--chart-4)", mk: "mk-mind", flows: ["all"] },
+      { from: "l_client", to: "l_guard",   d: "M 978 354 V 370", color: "var(--chart-2)", mk: "mk-llm", flows: ["llm", "turn", "all"] },
+
+      // L2 -> L3 (clean vertical drop corridors strictly inside y=452..494)
+      { from: "w_mech",    to: "k_schema", d: "M 200 436 V 534", color: "var(--muted-foreground)", mk: "mk-base", flows: ["all"] },
+      { from: "w_mech",    to: "k_engine", d: "M 390 436 V 484 H 520 V 534", color: "var(--muted-foreground)", mk: "mk-base", flows: ["turn", "all"] },
+      { from: "w_mech",    to: "k_store",  d: "M 320 436 V 462 H 848 V 534", color: "var(--success)", mk: "mk-success", flows: ["io", "turn", "all"] },
+      { from: "m_adapter", to: "k_schema", d: "M 588 436 V 474 H 340 V 534", color: "var(--muted-foreground)", mk: "mk-base", flows: ["io", "all"] },
+      { from: "m_prim",    to: "k_engine", d: "M 748 436 V 484 H 660 V 534", color: "var(--muted-foreground)", mk: "mk-base", flows: ["all"] },
+      { from: "l_guard",   to: "k_store",  d: "M 978 436 V 534", color: "var(--chart-2)", mk: "mk-llm", flows: ["io", "all"] },
+
+      // L3 internal bedrock
+      { from: "k_engine", to: "k_schema", d: "M 444 583 H 424", color: "var(--muted-foreground)", mk: "mk-base", flows: ["all"] },
+      { from: "k_store",  to: "k_schema", d: "M 774 612 H 762 V 646 H 269 V 632", color: "var(--muted-foreground)", mk: "mk-base", flows: ["io", "all"] }
+    ];
+
+    const SEQ_LANES = [
+      { id: "main",    label: "app::main",       sub: "编排主循环", x: 110, color: "var(--primary)" },
+      { id: "planner", label: "app::planner",    sub: "记忆+KV裁剪", x: 295, color: "var(--primary)" },
+      { id: "engine",  label: "world::engine",   sub: "五步状态机", x: 480, color: "var(--success)" },
+      { id: "mech",    label: "world::mech",     sub: "物理/经济/判官", x: 665, color: "var(--success)" },
+      { id: "store",   label: "kernel::store",   sub: "原子三流件", x: 850, color: "var(--foreground)" },
+      { id: "llm",     label: "llm::client",     sub: "熔断+SSE流", x: 1030, color: "var(--chart-2)" }
+    ];
+
+    const SEQ_STEPS = [
+      { code: "T0.1", from: 0, to: 2, label: "next_scheduled_turn()", title: "公平调度与租约续期", desc: "按 Reaction(≤3连发) > 跨午夜 Queue(day, hour) > RingOrder 取出行动者，后台按 TTL/3 续约 .world-lease 并检查 health_rx/VRAM。", sym: "world.rs::next_scheduled_turn" },
+      { code: "T0.2", from: 0, to: 1, label: "actor_brief + rank_memories", title: "全状态感知与分层记忆排序", desc: "一次前缀查询读取需求/余额/债务/信任/谣言/暴露度，经 mind::sim::memory 按新近+重大+同场+关键词打分，溢出部分压实为 [摘要]。", sym: "planner.rs::rank_planner_memories" },
+      { code: "T0.3", from: 1, to: 5, label: "propose_action_with_brief()", title: "KV 友好规划推理", desc: "按静态前缀→半静态身份→动态尾部构造 6,000 字符内 JSON，经 PriorityGate 与 CircuitBreaker 发往推理服务；失败安全回退确定性规则。", sym: "planner.rs::PROMPT_VERSION=v2" },
+      { code: "T1.0", from: 0, to: 2, label: "clock_snapshot + move_agent", title: "跨格位移预演与回滚锚点", desc: "移动前保存 (day, hour, turn) 快照；若后续 run_round 异常中止，原子回滚位置与推进的 travel_h 时钟。", sym: "main.rs::step_turn" },
+      { code: "T2.0", from: 2, to: 3, label: "advance(clock) + weather.tick()", title: "推进世界钟与天候前置", desc: "推进世界时钟并校验单调区间；天候 tick 前移至目击计算前，确保本回合风暴立即折减视距。", sym: "engine.rs::T2" },
+      { code: "T3.2", from: 2, to: 5, label: "Judge::resolve(EnvCtx)", title: "带环境上下文的判定票", desc: "将地点/天况/天光/暴露剂量/债务/驱力/规则注入 judge::Ctx，返回结构化裁决与 drive_delta；失败票不冒充默认赞成票。", sym: "mech/judge.rs::user_of" },
+      { code: "T3.3", from: 2, to: 4, label: "append(events + atoms)", title: "事件与因果边原子落盘", desc: "写入 11 键 events.jsonl 与 atoms.jsonl，记录 Bond::Causes 因果边与致命 drive_delta 预检。", sym: "store/eventlog.rs + atomlog.rs" },
+      { code: "T3.4", from: 2, to: 4, label: "begin_batch → commit_batch", title: "单回合 1× 原子批提交", desc: "将目击/谣言衰减/秘密拦截/声誉衰减/判死(先于回钳)/遗产清算/暴露剂量/经济结算与债务逾期合并为单次 state.json 原子落盘与 fsync。", sym: "store/state.rs::commit_batch" },
+      { code: "T4.1", from: 0, to: 4, label: "save_ckpt + prune + BDI", title: "检查点水位与 BDI 持久化", desc: "保存 clock+cfg+event_queue_items 检查点（按 --prune-checkpoints 滚动保留）；更新并落盘角色跨回合 BdiSnapshot。", sym: "store/checkpoint.rs + sim/bdi.rs" },
+      { code: "T4.2", from: 0, to: 5, label: "drain(UsageEvent) + report", title: "指标采集与收尾导出", desc: "回收 TTFT/total/retries/salvaged/rep_tripped 至 audit/llm_metrics.jsonl，写入 run_report.json 并导出携带真实 day 的 material_pack。", sym: "metrics.rs + wiring.rs" }
+    ];
+
+    const DAG_CRATES = ["app", "world", "mind", "llm", "kernel", "support"];
+    const DAG_DEPS = {
+      app:     ["world", "mind", "llm", "kernel"],
+      world:   ["kernel"],
+      mind:    ["kernel"],
+      llm:     ["kernel"],
+      kernel:  [],
+      support: []
+    };
+
+    // Complete 102-file grounded ledger (Round 4 @ 02e22db)
+    const FILE_LEDGER = [
+      ["app","cli","crates/app/src/cli.rs",254,"9 个子命令、节奏旋钮与 cassette 参数"],
+      ["app","core","crates/app/src/commands.rs",318,"init/validate/inspect/export/rewind/inject"],
+      ["app","config","crates/app/src/config.rs",352,"环境与 TOML 唯一读取入口"],
+      ["app","ops","crates/app/src/inspect.rs",468,"纯只读时间线/角色/异常检视器"],
+      ["app","root","crates/app/src/lib.rs",25,"导出薄主干模块"],
+      ["app","core","crates/app/src/main.rs",289,"薄入口、M9 启停序与互斥检查"],
+      ["app","ops","crates/app/src/metrics.rs",613,"RunMetrics、p50/p95/p99、run_report.json"],
+      ["app","core","crates/app/src/pipeline.rs",417,"异步基线、带版本号评估与荣格演化"],
+      ["app","core","crates/app/src/planner.rs",473,"ActorBrief、加权记忆、KV 前缀与 6k 裁剪"],
+      ["app","ops","crates/app/src/rewind.rs",269,"安全检查点回滚与备份留痕"],
+      ["app","infra","crates/app/src/roundlock.rs",310,".world-lease 独占租约与 takeover"],
+      ["app","core","crates/app/src/runner.rs",1163,"chain/resume/step_turn/回放与租约续期"],
+      ["app","ops","crates/app/src/scaffold.rs",542,"部分设定自动补全与零 LLM validate"],
+      ["app","infra","crates/app/src/wiring.rs",1120,"Asker/CassetteAsk/熔断器/VRAM watch"],
+      ["world","asm","crates/world/src/asm/engine.rs",1043,"五步回合引擎、批提交、判死前检"],
+      ["world","asm","crates/world/src/asm/mod.rs",65,"asm 出口与 compile_fail 文档"],
+      ["world","asm","crates/world/src/asm/turn.rs",538,"回合记录与状态机类型"],
+      ["world","asm","crates/world/src/asm/world.rs",1620,"World 核心、装配/恢复/检查点/calendar_date"],
+      ["world","asm","crates/world/src/asm/world_brief.rs",290,"Perception/ActorBrief/TurnMetrics/EnvCtx"],
+      ["world","asm","crates/world/src/asm/world_economy.rs",625,"债务/死亡清算/暴露剂量/结算/守恒"],
+      ["world","asm","crates/world/src/asm/world_items.rs",115,"具名物品创建/转移/移动/上锁"],
+      ["world","asm","crates/world/src/asm/world_memory.rs",564,"Inject/定时队列/反应调度/目击/记忆记录"],
+      ["world","asm","crates/world/src/asm/world_social.rs",573,"画像/BDI/声誉信任/派系/信念/多跳谣言"],
+      ["world","root","crates/world/src/lib.rs",20,"再导出 Summary / Perception / World"],
+      ["world","mech","crates/world/src/mech/agents.rs",503,"角色驱力与泄压回钳"],
+      ["world","mech","crates/world/src/mech/audit.rs",637,"守恒对账、cost 与 rollback 账本"],
+      ["world","mech","crates/world/src/mech/config.rs",1298,"三份 YAML 严格配置校验"],
+      ["world","mech","crates/world/src/mech/consistency.rs",709,"基于 place_cells 的事实核查"],
+      ["world","mech","crates/world/src/mech/degrade.rs",35,"世界域降级辅助"],
+      ["world","mech","crates/world/src/mech/economy.rs",1274,"复式记账、SettleReport 与声誉衰减"],
+      ["world","mech","crates/world/src/mech/judge.rs",884,"带 EnvCtx 上下文的判定票"],
+      ["world","mech","crates/world/src/mech/llmcache.rs",418,"确定性 JSONL 判定缓存"],
+      ["world","mech","crates/world/src/mech/mod.rs",212,"mech 模块装配"],
+      ["world","mech","crates/world/src/mech/obsface.rs",229,"观测面与气候覆盖接口"],
+      ["world","mech","crates/world/src/mech/sight.rs",557,"光线/墙体/天气目击判定"],
+      ["world","mech","crates/world/src/mech/weather.rs",441,"五档天况推进与尘度"],
+      ["world","mech","crates/world/src/mech/worldview.rs",228,"世界观契约装载与四键透传"],
+      ["mind","adapter","crates/mind/src/adapter/adapter_worldsim.rs",891,"只读 material_pack 适配"],
+      ["mind","adapter","crates/mind/src/adapter/config.rs",135,"适配配置"],
+      ["mind","adapter","crates/mind/src/adapter/degrade.rs",45,"适配降级"],
+      ["mind","adapter","crates/mind/src/adapter/mod.rs",24,"adapter 出口"],
+      ["mind","root","crates/mind/src/lib.rs",24,"mind 根导出"],
+      ["mind","persona","crates/mind/src/persona/construction.rs",392,"建卡校验（闭集 Schema）"],
+      ["mind","persona","crates/mind/src/persona/mod.rs",196,"persona 出口"],
+      ["mind","persona","crates/mind/src/persona/persona.rs",727,"一致性/关系/身份（闭集 Schema）"],
+      ["mind","persona","crates/mind/src/persona/persona_templates.rs",302,"轴向提示模板"],
+      ["mind","persona","crates/mind/src/persona/personality_evolution.rs",409,"荣格三轴演化（闭集 Schema）"],
+      ["mind","persona","crates/mind/src/persona/psyche_conf.rs",719,"Psyche 安全解析与心理增信 Schema"],
+      ["mind","primitives","crates/mind/src/primitives/mod.rs",7,"原语精简出口"],
+      ["mind","primitives","crates/mind/src/primitives/models.rs",52,"核心 Freud/Jung/Psyche 类型"],
+      ["mind","primitives","crates/mind/src/primitives/temporal.rs",271,"时间坐标与叙事时辰"],
+      ["mind","sim","crates/mind/src/sim/agent_state.rs",170,"角色心智快照"],
+      ["mind","sim","crates/mind/src/sim/bdi.rs",375,"跨回合可序列化 BdiSnapshot 状态机"],
+      ["mind","sim","crates/mind/src/sim/drives.rs",419,"驱力、创伤衰减与情绪传染"],
+      ["mind","sim","crates/mind/src/sim/intents.rs",234,"意图生命周期"],
+      ["mind","sim","crates/mind/src/sim/memory.rs",362,"分层加权记忆排序与摘要压实"],
+      ["mind","sim","crates/mind/src/sim/mod.rs",9,"sim 出口"],
+      ["mind","sim","crates/mind/src/sim/planning.rs",335,"计划停滞滞后与重规划"],
+      ["mind","sim","crates/mind/src/sim/worldmodel.rs",539,"async 常态基线推导"],
+      ["llm","cassette","crates/llm/src/cassette.rs",380,"确定性 JSONL 录制回放器"],
+      ["llm","client","crates/llm/src/client.rs",711,"高层客户端、seed 与断路器入口"],
+      ["llm","grammar","crates/llm/src/grammar.rs",218,"JSON Schema 校验辅助"],
+      ["llm","jsonsafe","crates/llm/src/jsonsafe.rs",951,"strip_think、剥围栏与安全解析"],
+      ["llm","root","crates/llm/src/lib.rs",348,"llm 公共门面与导出"],
+      ["llm","parse","crates/llm/src/parse.rs",223,"响应结构解析"],
+      ["llm","rep","crates/llm/src/rep.rs",212,"增量复读检测早停"],
+      ["llm","transport","crates/llm/src/transport/circuit.rs",281,"3 态断路器与 HalfOpen 守卫"],
+      ["llm","transport","crates/llm/src/transport/mod.rs",1429,"Transport 主体、HTTP 调度与校验"],
+      ["llm","transport","crates/llm/src/transport/sse.rs",538,"流式 SSE/TTFT/增量复读早停"],
+      ["llm","transport","crates/llm/src/transport/throttle.rs",513,"PriorityGate 优先级门控与令牌桶"],
+      ["kernel","engine","crates/kernel/src/engine/calendar.rs",120,"纯函数历法、季节与节日"],
+      ["kernel","engine","crates/kernel/src/engine/clock.rs",273,"单调世界时钟"],
+      ["kernel","engine","crates/kernel/src/engine/daylight.rs",143,"昼夜天光函数"],
+      ["kernel","engine","crates/kernel/src/engine/mod.rs",31,"engine 出口"],
+      ["kernel","engine","crates/kernel/src/engine/rng.rs",226,"确定性 PRNG"],
+      ["kernel","engine","crates/kernel/src/engine/rng_book.rs",357,"分命名空间种子簿"],
+      ["kernel","engine","crates/kernel/src/engine/schedule.rs",450,"跨多日 (day, hour) 队列与快照"],
+      ["kernel","engine","crates/kernel/src/engine/space.rs",1227,"动态可变 Space、门锁与寻路"],
+      ["kernel","engine","crates/kernel/src/engine/timeenv.rs",41,"时间环境约束"],
+      ["kernel","root","crates/kernel/src/lib.rs",20,"kernel 根导出"],
+      ["kernel","schema","crates/kernel/src/schema/cache.rs",56,"缓存键契约"],
+      ["kernel","schema","crates/kernel/src/schema/chat_json.rs",329,"结构化聊天消息契约"],
+      ["kernel","schema","crates/kernel/src/schema/consts.rs",268,"闭集枚举与全局常量"],
+      ["kernel","schema","crates/kernel/src/schema/error.rs",11,"错误根类型"],
+      ["kernel","schema","crates/kernel/src/schema/frame.rs",122,"响应帧契约"],
+      ["kernel","schema","crates/kernel/src/schema/fsio.rs",727,"原子写、safe_dir_under 护栏"],
+      ["kernel","schema","crates/kernel/src/schema/material_pack.rs",1174,"只读导出包完整 Schema"],
+      ["kernel","schema","crates/kernel/src/schema/mod.rs",44,"schema 出口"],
+      ["kernel","schema","crates/kernel/src/schema/model.rs",951,"Atom/Event/Edge/Snapshot 核心模型"],
+      ["kernel","schema","crates/kernel/src/schema/port.rs",516,"Ask/Sink/Port 抽象接口"],
+      ["kernel","schema","crates/kernel/src/schema/schema_actor.rs",45,"角色 Schema 辅助"],
+      ["kernel","schema","crates/kernel/src/schema/tuning.rs",397,"90 个活跃调优常量"],
+      ["kernel","schema","crates/kernel/src/schema/value.rs",137,"受控值类型"],
+      ["kernel","store","crates/kernel/src/store/atomlog.rs",1711,"流式原子日志、邻接索引与只读打开"],
+      ["kernel","store","crates/kernel/src/store/checkpoint.rs",741,"双分区检查点、prune 与水位绑定"],
+      ["kernel","store","crates/kernel/src/store/diagnostics.rs",245,"run_dir 权威损坏扫描"],
+      ["kernel","store","crates/kernel/src/store/eventlog.rs",623,"流式事件流、内存索引与只读打开"],
+      ["kernel","store","crates/kernel/src/store/fsio.rs",235,"存储层文件护栏"],
+      ["kernel","store","crates/kernel/src/store/mod.rs",401,"Store 聚合门面与 stream_lines 流式扫读"],
+      ["kernel","store","crates/kernel/src/store/pack_export.rs",236,"export_pack_with_day 导出器"],
+      ["kernel","store","crates/kernel/src/store/state.rs",447,"单回合批提交 state.json 与前缀查询"],
+      ["support","dev","crates/support/src/lib.rs",63,"测试专用断言宏（dev-only）"]
+    ];
+
+    // =========================================================================
+    // SVG HELPER
+    // =========================================================================
+    const SVG_NS = "http://www.w3.org/2000/svg";
+    function svgEl(tag, attrs = {}, text = null) {
+      const el = document.createElementNS(SVG_NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      if (text !== null) el.textContent = text;
+      return el;
+    }
+
+    // =========================================================================
+    // VIEW 01: BLUEPRINT RENDERING & INTERACTION
+    // =========================================================================
+    let selectedNodeId = null;
+    let activeFlow = "turn";
+
+    const nodeMap = Object.fromEntries(BP_NODES.map(n => [n.id, n]));
+    const bpEdgesG = document.getElementById("bp-edges");
+    const bpNodesG = document.getElementById("bp-nodes");
+
+    function renderBlueprint() {
+      // Edges
+      bpEdgesG.innerHTML = "";
+      BP_EDGES.forEach((e, idx) => {
+        const path = svgEl("path", {
+          d: e.d,
+          "data-idx": idx,
+          "data-from": e.from,
+          "data-to": e.to,
+          stroke: e.color,
+          "stroke-width": 1.45,
+          "stroke-linecap": "round",
+          "stroke-linejoin": "round",
+          "marker-end": `url(#${e.mk})`,
+          class: "arch-edge"
+        });
+        bpEdgesG.appendChild(path);
+      });
+
+      // Nodes
+      bpNodesG.innerHTML = "";
+      BP_NODES.forEach(n => {
+        const g = svgEl("g", { class: "arch-node", "data-id": n.id });
+        // Crisp card surface
+        g.appendChild(svgEl("rect", {
+          class: "node-surface",
+          x: n.x, y: n.y, width: n.w, height: n.h, rx: 7,
+          style: "fill: var(--card); stroke: var(--border);",
+          "stroke-width": 1.15
+        }));
+        // Razor-thin left accent rail (high-taste restrained color coding)
+        g.appendChild(svgEl("rect", {
+          x: n.x, y: n.y + 8, width: 3.2, height: n.h - 16, rx: 1.6,
+          style: `fill: ${n.accent};`
+        }));
+        // Title
+        const titleY = n.h <= 52 ? n.y + 21 : (n.h <= 70 ? n.y + 26 : n.y + 32);
+        g.appendChild(svgEl("text", {
+          x: n.x + 13, y: titleY,
+          "font-size": 12.5, "font-weight": 600,
+          style: "fill: var(--foreground);"
+        }, n.title));
+        // Subtle mono badge on right (only when wide enough)
+        if (n.w >= 200) {
+          const badgeTxt = n.badge;
+          const bw = Math.max(46, badgeTxt.length * 7.2 + 12);
+          g.appendChild(svgEl("rect", {
+            x: n.x + n.w - bw - 8, y: titleY - 12, width: bw, height: 17, rx: 4,
+            style: "fill: var(--content); stroke: var(--border);",
+            "stroke-width": 0.8
+          }));
+          g.appendChild(svgEl("text", {
+            x: n.x + n.w - bw / 2 - 8, y: titleY,
+            "text-anchor": "middle", "font-size": 12,
+            "font-family": "ui-monospace, monospace",
+            style: "fill: var(--muted-foreground);"
+          }, badgeTxt));
+        }
+        // Subtitle (concise 1-line summary)
+        const subY = n.h <= 52 ? n.y + 38 : (n.h <= 70 ? n.y + 47 : n.y + 56);
+        g.appendChild(svgEl("text", {
+          x: n.x + 13, y: subY,
+          "font-size": 12,
+          style: "fill: var(--muted-foreground);"
+        }, n.sub));
+
+        // Optional clean single metric footer on tall L3 bedrock boxes
+        if (n.h >= 90) {
+          g.appendChild(svgEl("line", {
+            x1: n.x + 13, y1: n.y + 68, x2: n.x + n.w - 13, y2: n.y + 68,
+            style: "stroke: var(--border);", "stroke-width": 0.7
+          }));
+          const s0 = n.stats[2];
+          const s1 = n.stats[3];
+          g.appendChild(svgEl("text", {
+            x: n.x + 13, y: n.y + 86,
+            "font-size": 12, "font-family": "ui-monospace, monospace",
+            style: "fill: var(--code-foreground);"
+          }, `${s0[0]}: ${s0[1]}  ·  ${s1[0]}: ${s1[1]}`));
+        }
+
+        g.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          selectNode(selectedNodeId === n.id ? null : n.id);
+        });
+        bpNodesG.appendChild(g);
+      });
+
+      applyBlueprintState();
+    }
+
+    function applyBlueprintState() {
+      const edgeEls = bpEdgesG.querySelectorAll(".arch-edge");
+      const nodeEls = bpNodesG.querySelectorAll(".arch-node");
+
+      if (selectedNodeId) {
+        const up = new Set();
+        const down = new Set();
+        edgeEls.forEach(el => {
+          const f = el.getAttribute("data-from");
+          const t = el.getAttribute("data-to");
+          const hit = f === selectedNodeId || t === selectedNodeId;
+          if (f === selectedNodeId) down.add(t);
+          if (t === selectedNodeId) up.add(f);
+          el.classList.toggle("is-dimmed", !hit);
+          el.classList.toggle("is-active", hit);
+          el.classList.toggle("edge-flow", hit);
+        });
+        nodeEls.forEach(el => {
+          const id = el.getAttribute("data-id");
+          el.classList.toggle("is-selected", id === selectedNodeId);
+          el.classList.toggle("is-related", id !== selectedNodeId && (up.has(id) || down.has(id)));
+          el.classList.toggle("is-dimmed", id !== selectedNodeId && !up.has(id) && !down.has(id));
+        });
+        renderInspectorNode(nodeMap[selectedNodeId], [...up], [...down]);
+      } else {
+        edgeEls.forEach((el, idx) => {
+          const e = BP_EDGES[idx];
+          const inFlow = activeFlow === "all" || (activeFlow !== "none" && e.flows.includes(activeFlow));
+          el.classList.remove("is-active");
+          el.classList.toggle("is-dimmed", activeFlow !== "none" && !inFlow);
+          el.classList.toggle("edge-flow", inFlow && activeFlow !== "all" && activeFlow !== "none");
+          el.classList.toggle("edge-flow-slow", inFlow && activeFlow === "all");
+        });
+        nodeEls.forEach(el => {
+          el.classList.remove("is-selected", "is-related", "is-dimmed");
+        });
+        renderInspectorOverview();
+      }
+    }
+
+    function selectNode(id) {
+      selectedNodeId = id;
+      applyBlueprintState();
+    }
+
+    document.getElementById("bp-svg").addEventListener("click", () => {
+      if (selectedNodeId) selectNode(null);
+    });
+
+    document.querySelectorAll("[data-flow]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        activeFlow = btn.getAttribute("data-flow");
+        document.querySelectorAll("[data-flow]").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+        if (selectedNodeId) selectedNodeId = null;
+        applyBlueprintState();
+      });
+    });
+
+    function renderInspectorOverview() {
+      document.getElementById("ins-tier").textContent = "System Overview";
+      document.getElementById("ins-title").textContent = "四层正交分层架构";
+      document.getElementById("ins-badge").textContent = "DAG";
+      document.getElementById("ins-desc").innerHTML = '以严格有向无环图组织 6 个 crate：<span class="font-mono text-[var(--code-foreground)]">app</span> 独揽编排与外部 I/O，<span class="font-mono text-[var(--code-foreground)]">world / mind / llm</span> 互不依赖且仅向下引用 <span class="font-mono text-[var(--code-foreground)]">kernel</span>。点击任意节点检视文件体量、契约与调用边。';
+      document.getElementById("ins-stats").innerHTML = [
+        ["总文件", "102 src"],
+        ["总行数", "44,299"],
+        ["测试", "851 / 0"],
+        ["警告", "0 clippy"]
+      ].map(([k, v]) => `
+        <div class="rounded-md border border-[var(--border)] bg-[var(--content)] px-2.5 py-2">
+          <div class="text-[var(--muted-foreground)]">${k}</div>
+          <div class="font-semibold tnum text-[var(--foreground)] mt-0.5">${v}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("ins-list-label").textContent = "Crate 体量分布";
+      document.getElementById("ins-list-unit").textContent = "LOC";
+      const maxLoc = Math.max(...CRATE_META.map(c => c.loc));
+      document.getElementById("ins-files").innerHTML = CRATE_META.map(c => `
+        <div class="space-y-1 text-xs">
+          <div class="flex items-center justify-between">
+            <span class="font-mono text-[var(--foreground)]">${c.id}</span>
+            <span class="font-mono tnum text-[var(--muted-foreground)]">${c.loc.toLocaleString()}</span>
+          </div>
+          <div class="h-1.5 w-full rounded-full bg-[var(--content)] overflow-hidden">
+            <div class="h-full rounded-full" style="width:${Math.max(2, (c.loc / maxLoc) * 100)}%; background:${c.color};"></div>
+          </div>
+        </div>
+      `).join("");
+
+      document.getElementById("ins-deps").classList.add("hidden");
+      document.getElementById("ins-actions").classList.add("hidden");
+    }
+
+    function renderInspectorNode(n, up, down) {
+      document.getElementById("ins-tier").textContent = n.tier;
+      document.getElementById("ins-title").textContent = n.title;
+      document.getElementById("ins-badge").textContent = n.badge;
+      document.getElementById("ins-desc").textContent = n.desc;
+
+      document.getElementById("ins-stats").innerHTML = n.stats.map(([k, v]) => `
+        <div class="rounded-md border border-[var(--border)] bg-[var(--content)] px-2.5 py-2">
+          <div class="text-[var(--muted-foreground)]">${k}</div>
+          <div class="font-semibold tnum text-[var(--foreground)] mt-0.5 truncate">${v}</div>
+        </div>
+      `).join("");
+
+      document.getElementById("ins-list-label").textContent = "主要源文件";
+      document.getElementById("ins-list-unit").textContent = "lines";
+      const maxF = Math.max(...n.files.map(f => f[1]));
+      document.getElementById("ins-files").innerHTML = n.files.map(([name, loc]) => `
+        <div class="space-y-1 text-xs">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-mono text-[var(--code-foreground)] truncate">${name}</span>
+            <span class="font-mono tnum text-[var(--muted-foreground)] shrink-0">${loc}</span>
+          </div>
+          <div class="h-1.5 w-full rounded-full bg-[var(--content)] overflow-hidden">
+            <div class="h-full rounded-full" style="width:${Math.max(4, (loc / maxF) * 100)}%; background:${n.accent};"></div>
+          </div>
+        </div>
+      `).join("");
+
+      const chip = (id) => `<button data-jump="${id}" class="px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--content)] hover:border-[var(--primary)] font-mono text-xs text-[var(--foreground)] transition">${id}</button>`;
+      document.getElementById("ins-up").innerHTML = up.length ? up.map(chip).join("") : `<span class="text-xs text-[var(--muted-foreground)]">无（顶层入口）</span>`;
+      document.getElementById("ins-down").innerHTML = down.length ? down.map(chip).join("") : `<span class="text-xs text-[var(--muted-foreground)]">无（最底层契约）</span>`;
+      document.querySelectorAll("[data-jump]").forEach(b => b.addEventListener("click", () => selectNode(b.getAttribute("data-jump"))));
+
+      document.getElementById("ins-deps").classList.remove("hidden");
+      document.getElementById("ins-actions").classList.remove("hidden");
+    }
+
+    document.getElementById("btn-clear-sel").addEventListener("click", () => selectNode(null));
+
+    // =========================================================================
+    // VIEW 02: UML TURN EXECUTION SEQUENCE
+    // =========================================================================
+    let seqIdx = 0;
+    let seqTimer = null;
+    const seqSvg = document.getElementById("seq-svg");
+
+    function renderSequence() {
+      seqSvg.innerHTML = "";
+      const defs = svgEl("defs");
+      ["primary", "success", "llm", "base"].forEach(k => {
+        const col = k === "llm" ? "var(--chart-2)" : (k === "base" ? "var(--foreground)" : `var(--${k})`);
+        const mk = svgEl("marker", { id: `sq-${k}`, viewBox: "0 0 10 10", refX: 8, refY: 5, markerWidth: 6, markerHeight: 6, orient: "auto" });
+        mk.appendChild(svgEl("path", { d: "M 1 1.5 L 8.5 5 L 1 8.5 z", style: `fill:${col};` }));
+        defs.appendChild(mk);
+      });
+      seqSvg.appendChild(defs);
+
+      // Subtle background
+      seqSvg.appendChild(svgEl("rect", { x: 0, y: 0, width: 1120, height: 610, style: "fill: var(--content);" }));
+
+      // Lifelines & headers
+      SEQ_LANES.forEach(l => {
+        seqSvg.appendChild(svgEl("line", {
+          x1: l.x, y1: 72, x2: l.x, y2: 584,
+          style: "stroke: var(--border); stroke-dasharray: 4 5;", "stroke-width": 1.1
+        }));
+        seqSvg.appendChild(svgEl("rect", {
+          x: l.x - 74, y: 20, width: 148, height: 48, rx: 7,
+          style: "fill: var(--card); stroke: var(--border);", "stroke-width": 1.15
+        }));
+        seqSvg.appendChild(svgEl("rect", {
+          x: l.x - 74, y: 20, width: 148, height: 3, rx: 1.5,
+          style: `fill: ${l.color};`
+        }));
+        seqSvg.appendChild(svgEl("text", {
+          x: l.x, y: 42, "text-anchor": "middle", "font-size": 12, "font-weight": 600,
+          "font-family": "ui-monospace, monospace", style: "fill: var(--foreground);"
+        }, l.label));
+        seqSvg.appendChild(svgEl("text", {
+          x: l.x, y: 58, "text-anchor": "middle", "font-size": 12,
+          style: "fill: var(--muted-foreground);"
+        }, l.sub));
+      });
+
+      // Step message arrows
+      SEQ_STEPS.forEach((s, i) => {
+        const y = 104 + i * 47;
+        const x1 = SEQ_LANES[s.from].x;
+        const x2 = SEQ_LANES[s.to].x;
+        const g = svgEl("g", { class: "seq-step", "data-seq": i });
+
+        // Row highlight band
+        g.appendChild(svgEl("rect", {
+          class: "seq-hl", x: 18, y: y - 22, width: 1084, height: 38, rx: 6,
+          style: "fill: var(--accent); stroke: var(--primary);", "stroke-width": 1
+        }));
+
+        // Step index badge on left
+        g.appendChild(svgEl("rect", {
+          x: 24, y: y - 12, width: 46, height: 20, rx: 4,
+          style: "fill: var(--card); stroke: var(--border);", "stroke-width": 0.9
+        }));
+        g.appendChild(svgEl("text", {
+          x: 47, y: y + 2, "text-anchor": "middle", "font-size": 12,
+          "font-family": "ui-monospace, monospace", "font-weight": 600,
+          style: "fill: var(--foreground);"
+        }, s.code));
+
+        // Arrow line
+        const mk = s.to === 5 ? "sq-llm" : (s.to === 4 ? "sq-base" : (s.to >= 2 ? "sq-success" : "sq-primary"));
+        const stroke = s.to === 5 ? "var(--chart-2)" : (s.to === 4 ? "var(--foreground)" : (s.to >= 2 ? "var(--success)" : "var(--primary)"));
+        g.appendChild(svgEl("line", {
+          x1, y1: y, x2: x2 + (x2 > x1 ? -4 : 4), y2: y,
+          style: `stroke: ${stroke};`, "stroke-width": 1.8, "marker-end": `url(#${mk})`
+        }));
+        // Activation nodes
+        g.appendChild(svgEl("circle", { cx: x1, cy: y, r: 3.5, style: `fill: ${stroke};` }));
+
+        // Message label pill centered over arrow
+        const midX = (x1 + x2) / 2;
+        const lw = Math.max(120, s.label.length * 7.6 + 18);
+        g.appendChild(svgEl("rect", {
+          x: midX - lw / 2, y: y - 19, width: lw, height: 17, rx: 4,
+          style: "fill: var(--card); stroke: var(--border);", "stroke-width": 0.65
+        }));
+        g.appendChild(svgEl("text", {
+          x: midX, y: y - 7, "text-anchor": "middle", "font-size": 12,
+          "font-family": "ui-monospace, monospace",
+          style: "fill: var(--foreground);"
+        }, s.label));
+
+        g.addEventListener("click", () => {
+          seqIdx = i;
+          stopSeq();
+          updateSeqState();
+        });
+        seqSvg.appendChild(g);
+      });
+
+      updateSeqState();
+    }
+
+    function updateSeqState() {
+      const s = SEQ_STEPS[seqIdx];
+      document.getElementById("seq-counter").textContent = `Step ${seqIdx + 1} / ${SEQ_STEPS.length}`;
+      document.getElementById("seq-badge").textContent = s.code;
+      document.getElementById("seq-title").textContent = s.title;
+      document.getElementById("seq-desc").textContent = s.desc;
+      document.getElementById("seq-code").textContent = s.sym;
+      seqSvg.querySelectorAll(".seq-step").forEach((el, i) => {
+        el.classList.toggle("is-current", i === seqIdx);
+        el.classList.toggle("is-dimmed", i !== seqIdx);
+      });
+    }
+
+    function stopSeq() {
+      if (seqTimer) { clearInterval(seqTimer); seqTimer = null; }
+      document.getElementById("seq-play").textContent = "播放时序";
+    }
+    function toggleSeqPlay() {
+      if (seqTimer) { stopSeq(); return; }
+      document.getElementById("seq-play").textContent = "暂停";
+      seqTimer = setInterval(() => {
+        seqIdx = (seqIdx + 1) % SEQ_STEPS.length;
+        updateSeqState();
+      }, 2200);
+    }
+
+    document.getElementById("seq-play").addEventListener("click", toggleSeqPlay);
+    document.getElementById("seq-prev").addEventListener("click", () => { stopSeq(); seqIdx = (seqIdx - 1 + SEQ_STEPS.length) % SEQ_STEPS.length; updateSeqState(); });
+    document.getElementById("seq-next").addEventListener("click", () => { stopSeq(); seqIdx = (seqIdx + 1) % SEQ_STEPS.length; updateSeqState(); });
+
+    // =========================================================================
+    // VIEW 03: LOC STACKED BARS & 6x6 DAG MATRIX
+    // =========================================================================
+    function renderMatrixView() {
+      const maxLoc = Math.max(...CRATE_META.map(c => c.loc));
+      document.getElementById("loc-chart").innerHTML = CRATE_META.map(c => {
+        const barW = Math.max(2, (c.loc / maxLoc) * 100);
+        const segs = c.subs.map((sub, i) => {
+          const pct = (sub.loc / c.loc) * 100;
+          const opacity = Math.max(0.28, 1 - i * 0.16);
+          return `<div title="${sub.name}: ${sub.loc} LOC (${sub.files} files)" style="width:${pct}%; background:${c.color}; opacity:${opacity};" class="h-full border-r border-[var(--card)] last:border-r-0"></div>`;
+        }).join("");
+        const legend = c.subs.map(sub => `<span class="font-mono text-[var(--muted-foreground)]">${sub.name} <span class="text-[var(--foreground)] tnum">${sub.loc}</span></span>`).join(`<span class="text-[var(--border)]">·</span>`);
+        return `
+          <div class="space-y-1.5">
+            <div class="flex items-baseline justify-between gap-2 text-xs">
+              <div class="flex items-center gap-2">
+                <span class="font-mono font-semibold text-[var(--foreground)]">${c.label}</span>
+                <span class="text-[var(--muted-foreground)]">${c.files} files · ${c.tests}</span>
+              </div>
+              <span class="font-mono font-semibold tnum text-[var(--foreground)]">${c.loc.toLocaleString()} LOC</span>
+            </div>
+            <div class="h-3.5 w-full rounded bg-[var(--content)] overflow-hidden">
+              <div class="h-full flex rounded overflow-hidden" style="width:${barW}%;">${segs}</div>
+            </div>
+            <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">${legend}</div>
+          </div>
+        `;
+      }).join("");
+
+      const hdr = `<tr><th class="p-2 text-left text-[var(--muted-foreground)] font-mono">from \\ to</th>${DAG_CRATES.map(c => `<th class="p-2 text-center font-mono text-[var(--muted-foreground)]">${c}</th>`).join("")}</tr>`;
+      const rows = DAG_CRATES.map((r, ri) => {
+        const cells = DAG_CRATES.map((c, ci) => {
+          if (ri === ci) return `<td class="p-1.5 text-center"><div class="w-8 h-8 mx-auto rounded bg-[var(--content)] border border-dashed border-[var(--border)] flex items-center justify-center text-[var(--muted-foreground)]">—</div></td>`;
+          const dep = DAG_DEPS[r].includes(c);
+          return `<td class="p-1.5 text-center"><div class="w-8 h-8 mx-auto rounded border ${dep ? "border-[var(--primary)]" : "border-[var(--border)] bg-[var(--content)]"} flex items-center justify-center font-mono font-semibold" style="${dep ? "background: var(--primary); color: var(--primary-foreground);" : "color: var(--placeholder);"}">${dep ? "✓" : "·"}</div></td>`;
+        }).join("");
+        return `<tr class="border-t border-[var(--border)]"><th class="p-2 text-left font-mono font-medium text-[var(--foreground)]">${r}</th>${cells}</tr>`;
+      }).join("");
+      document.getElementById("dag-matrix").innerHTML = `<table class="w-full text-xs border-collapse">${hdr}${rows}</table>`;
+    }
+
+    // =========================================================================
+    // VIEW 04: SEARCHABLE 92-FILE LEDGER
+    // =========================================================================
+    let ledgerCrate = "all";
+    let ledgerQuery = "";
+    const maxFileLoc = Math.max(...FILE_LEDGER.map(r => r[3]));
+
+    function renderLedger() {
+      const q = ledgerQuery.trim().toLowerCase();
+      const filtered = FILE_LEDGER.filter(([crate, sub, path, loc, desc]) => {
+        if (ledgerCrate !== "all" && crate !== ledgerCrate) return false;
+        if (!q) return true;
+        return `${crate} ${sub} ${path} ${desc}`.toLowerCase().includes(q);
+      }).sort((a, b) => b[3] - a[3]);
+
+      document.getElementById("ledger-count").textContent = `${filtered.length} 项`;
+      document.getElementById("ledger-body").innerHTML = filtered.map(([crate, sub, path, loc, desc]) => `
+        <tr class="hover:bg-[var(--content)] transition-colors">
+          <td class="py-2 px-4"><span class="inline-flex items-center gap-1.5 font-mono text-[var(--foreground)]"><span class="w-2 h-2 rounded-full" style="background:${CRATE_COLOR[crate]};"></span>${crate}</span></td>
+          <td class="py-2 px-4 font-mono text-[var(--muted-foreground)]">${sub}</td>
+          <td class="py-2 px-4 font-mono text-[var(--code-foreground)]">${path}</td>
+          <td class="py-2 px-4 text-right font-mono tnum text-[var(--foreground)]">${loc.toLocaleString()}</td>
+          <td class="py-2 px-4"><div class="h-1.5 w-full rounded-full bg-[var(--content)] overflow-hidden"><div class="h-full rounded-full" style="width:${Math.max(3, (loc / maxFileLoc) * 100)}%; background:${CRATE_COLOR[crate]};"></div></div></td>
+          <td class="py-2 px-4 text-[var(--muted-foreground)]">${desc}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.querySelectorAll("#ledger-filters [data-crate]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        ledgerCrate = btn.getAttribute("data-crate");
+        document.querySelectorAll("#ledger-filters [data-crate]").forEach(b => b.setAttribute("aria-pressed", b === btn ? "true" : "false"));
+        renderLedger();
+      });
+    });
+    document.getElementById("ledger-search").addEventListener("input", (e) => {
+      ledgerQuery = e.target.value;
+      renderLedger();
+    });
+
+    // =========================================================================
+    // TABS & KEYBOARD NAVIGATION
+    // =========================================================================
+    let activeTab = "blueprint";
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll(".nav-tab").forEach(b => b.setAttribute("aria-selected", b.getAttribute("data-tab") === tab ? "true" : "false"));
+      ["blueprint", "sequence", "matrix", "ledger"].forEach(id => {
+        document.getElementById(`view-${id}`).classList.toggle("hidden", id !== tab);
+      });
+      if (tab !== "sequence") stopSeq();
+    }
+    document.querySelectorAll(".nav-tab").forEach(btn => btn.addEventListener("click", () => switchTab(btn.getAttribute("data-tab"))));
+
+    window.addEventListener("keydown", (e) => {
+      if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+      if (e.key === "Escape") {
+        if (activeTab === "blueprint" && selectedNodeId) selectNode(null);
+      } else if (e.key === " " && activeTab === "sequence") {
+        e.preventDefault();
+        toggleSeqPlay();
+      } else if (e.key === "ArrowRight" && activeTab === "sequence") {
+        stopSeq(); seqIdx = (seqIdx + 1) % SEQ_STEPS.length; updateSeqState();
+      } else if (e.key === "ArrowLeft" && activeTab === "sequence") {
+        stopSeq(); seqIdx = (seqIdx - 1 + SEQ_STEPS.length) % SEQ_STEPS.length; updateSeqState();
+      }
+    });
+
+    // Boot
+    renderBlueprint();
+    renderSequence();
+    renderMatrixView();
+    renderLedger();
+  </script>
+</body>
+</html>
