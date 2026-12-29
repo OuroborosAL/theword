@@ -44,7 +44,7 @@ cargo clippy --workspace --all-targets -- -W clippy::all
 cargo test --workspace --no-fail-fast
 ```
 
-Baseline (`e69afaa`): **`983 passed; 0 failed; 2 ignored`**.
+Baseline (`feba824`): **`983 passed; 0 failed; 2 ignored`**.
 
 ## Scope
 
