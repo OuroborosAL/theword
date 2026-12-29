@@ -309,7 +309,7 @@ pub fn init_project(
     let cards_text = if spec.cards.is_empty() {
         let second_place = places.get(1).unwrap_or(&first_place);
         format!(
-            "- name: 沈砚\n  location: {first_place}\n  assets:\n    money: 100\n    food: 10\n    material: 5\n  persona:\n    freud.id: 谨慎求存\n    freud.core_conflict: 信任与自保\n    freud.defenses:\n      - rationalization\n    jung.archetype: 守望者\n    jung.individuation_stage: 初期\n    consistency_rules:\n      - 说话克制\n- name: 周衡\n  location: {second_place}\n  assets:\n    money: 80\n    food: 8\n    material: 4\n  persona:\n    freud.id: 探寻真相\n    freud.core_conflict: 秩序与自由\n    freud.defenses:\n      - intellectualization\n    jung.archetype: 探索者\n    jung.individuation_stage: 初期\n    consistency_rules:\n      - 重视凭据\n"
+            "- name: 沈砚\n  location: {first_place}\n  faction: 茶帮\n  assets:\n    money: 100\n    food: 10\n    material: 5\n  items:\n    - id: 沈砚-钥\n      name: 铜钥匙\n  persona:\n    freud.id: 谨慎求存\n    freud.core_conflict: 信任与自保\n    freud.defenses:\n      - rationalization\n    jung.archetype: 守望者\n    jung.individuation_stage: 初期\n    consistency_rules:\n      - 说话克制\n- name: 周衡\n  location: {second_place}\n  faction: 码头帮\n  assets:\n    money: 80\n    food: 8\n    material: 4\n  items:\n    - id: 周衡-册\n      name: 账册\n  persona:\n    freud.id: 探寻真相\n    freud.core_conflict: 秩序与自由\n    freud.defenses:\n      - intellectualization\n    jung.archetype: 探索者\n    jung.individuation_stage: 初期\n    consistency_rules:\n      - 重视凭据\n"
         )
     } else {
         yaml_serde::to_string(&spec.cards)

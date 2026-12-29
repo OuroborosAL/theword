@@ -465,9 +465,49 @@ impl World {
         out
     }
 
+    /// 目击成立后写入一条非秘密主观信念；失败只降级，不中止本回合。
+    fn record_witnessed_belief(&mut self, holder: &str, eid: i64, actor: &str, location: &str) {
+        if holder.trim().is_empty() {
+            return;
+        }
+        let wanted = std::collections::BTreeSet::from([eid]);
+        let claim = self
+            .store
+            .events_mut()
+            .events_by_eids(&wanted)
+            .into_iter()
+            .next()
+            .map(|ev| ev.text)
+            .filter(|text| !text.trim().is_empty())
+            .unwrap_or_else(|| {
+                if actor.trim().is_empty() {
+                    format!("eid={eid}")
+                } else {
+                    format!("{actor}#{eid}")
+                }
+            });
+        let subject = if !location.trim().is_empty() {
+            location
+        } else if !actor.trim().is_empty() {
+            actor
+        } else {
+            holder
+        };
+        if self
+            .record_belief(holder, subject, &claim, 0.9, "见证", false)
+            .is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                &format!("belief write failed ({holder})"),
+            );
+        }
+    }
+
     /// 计算并持久化本事件的在场目击者（`sight::light_field` + `sight::witnesses_of`），
     /// 并同步追加进各目击者的 `agent/<名>/seen_eids`（最多保留最近 64 条，作为私有记忆底座）。
     /// 行动者本人始终记入自己的 `seen_eids`，但不进入返回的目击者名单（避免自我反应）。
+    /// 目击者（含已记录自身 eid 的行动者）在目击成立后写入主观信念。
     pub(crate) fn record_witnesses(
         &mut self,
         eid: i64,
@@ -477,6 +517,7 @@ impl World {
     ) -> Vec<String> {
         if !actor.is_empty() && self.agent_alive(actor) {
             self.append_seen_eid(actor, eid);
+            self.record_witnessed_belief(actor, eid, actor, location);
         }
         if location.is_empty() {
             return Vec::new();
@@ -556,6 +597,7 @@ impl World {
         }
         for name in &witnesses {
             self.append_seen_eid(name, eid);
+            self.record_witnessed_belief(name, eid, actor, location);
         }
         witnesses
     }

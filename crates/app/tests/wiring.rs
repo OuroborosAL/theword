@@ -1027,6 +1027,8 @@ fn round2_regression_guards() {
         weather_text: String::new(),
         turn: 1,
         hour: Some(8.0),
+        items: Vec::new(),
+        beliefs: Vec::new(),
     };
     let fenced = "```json\n{\"kind\":\"act\",\"action\":\"交谈\",\"others\":[\"乙\",\"乙\",\"甲\",\"路人\"],\"target_location\":\"门口\",\"trade\":{\"mode\":\"bogus\",\"dst\":\"乙\",\"good\":\"钱\",\"qty\":10}}\n```";
     let parsed = app::planner::parse_proposal(fenced, &perception).expect("fenced JSON must parse");
@@ -1333,6 +1335,8 @@ async fn planner_brief_prompt_kv_prefix_and_truncation() {
         weather_text: "晴".to_string(),
         turn: 3,
         hour: Some(10.0),
+        items: Vec::new(),
+        beliefs: Vec::new(),
     };
     let mut needs = std::collections::BTreeMap::new();
     needs.insert("safety".to_string(), 0.75);
@@ -1351,6 +1355,9 @@ async fn planner_brief_prompt_kv_prefix_and_truncation() {
         debts: vec![serde_json::json!({"creditor":"乙","good":"钱","qty":10})],
         whispers: vec!["耳闻A".to_string(), "耳闻尾项".repeat(1000)],
         trust_map,
+        items: Vec::new(),
+        beliefs: Vec::new(),
+        faction_stances: std::collections::BTreeMap::new(),
         exposure_dose: 0.15,
         reputation: 0.2,
         day: 1,
@@ -1663,6 +1670,8 @@ async fn rc08_planner_kind_closed_schema_and_cassette_identity() {
         weather_text: String::new(),
         turn: 1,
         hour: Some(8.0),
+        items: Vec::new(),
+        beliefs: Vec::new(),
     };
     let cap = CaptureAsk {
         kind: Mutex::new(None),
@@ -2083,6 +2092,8 @@ fn rc11_planner_rejects_mint_remote_dst_and_untrimmed_fields() {
         weather_text: String::new(),
         turn: 1,
         hour: Some(8.0),
+        items: Vec::new(),
+        beliefs: Vec::new(),
     };
 
     let mint =
@@ -2469,7 +2480,8 @@ fn rc20_failed_opening_credit_allows_retry() {
     )
     .expect("write duplicate opening cards");
     let fake = Fake::new();
-    let err = build_world(&args(dir.clone(), 7), &fake).expect_err("duplicate card names must fail");
+    let err =
+        build_world(&args(dir.clone(), 7), &fake).expect_err("duplicate card names must fail");
     let _ = err;
     for name in ["atoms.jsonl", "events.jsonl", "state.jsonl", "state.json"] {
         assert!(

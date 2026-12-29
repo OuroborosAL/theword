@@ -174,6 +174,12 @@ pub enum Command {
         /// 其他涉及角色名（可重复传入）。
         #[arg(long)]
         others: Vec<String>,
+        /// 若给出，把该事件排进未来时刻（日内小时 `[0, 24)`）。
+        #[arg(long)]
+        at_hour: Option<f64>,
+        /// 定时事件的日序；缺省为当前世界日。
+        #[arg(long)]
+        at_day: Option<u32>,
     },
     /// 只读观测既有 `run_dir` 的时间线、角色表与异常摘要。
     Inspect {

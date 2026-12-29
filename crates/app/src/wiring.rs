@@ -606,7 +606,8 @@ pub fn build_world_with_registry(
     registry.register(args.seed, SITE)?;
 
     let places = load_places(&args.run_dir)?;
-    let (cards, opening_assets, opening_factions) = load_cards_with_extras(&args.run_dir)?;
+    let (cards, opening_assets, opening_factions, opening_items) =
+        load_cards_with_extras(&args.run_dir)?;
     let light = load_light(&args.run_dir)?;
     let af_world_path = args.run_dir.join(AF_WORLD_FILE);
 
@@ -628,6 +629,19 @@ pub fn build_world_with_registry(
     let mut world = World::new_with_opening_assets(&spec, &opening).map_err(Error::Assemble)?;
     for (name, faction) in opening_factions {
         world.set_agent_faction(&name, &faction);
+    }
+    world.seed_faction_stances();
+    for item in opening_items {
+        world
+            .create_item(
+                &item.id,
+                &item.name,
+                Some(item.owner.as_str()),
+                item.location.as_deref(),
+                false,
+                &item.tags,
+            )
+            .map_err(Error::Assemble)?;
     }
     Ok(world)
 }
@@ -659,18 +673,20 @@ type LoadedCards = (
     Vec<Card>,
     Vec<(String, OpeningAssets)>,
     Vec<(String, String)>,
+    Vec<OpeningItem>,
 );
 
 /// 读取角色卡表及可选开局资产与阵营（`cards.yaml` 的 `assets` / `faction`）。
 fn load_cards_with_extras(dir: &Path) -> Result<LoadedCards, Error> {
     let Some(raw) = read_optional(dir, CARDS_FILE)? else {
-        return Ok((Vec::new(), Vec::new(), Vec::new()));
+        return Ok((Vec::new(), Vec::new(), Vec::new(), Vec::new()));
     };
     let actors: Vec<Actor> = yaml_serde::from_str(&raw)
         .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))?;
     let mut cards = Vec::with_capacity(actors.len());
     let mut opening = Vec::new();
     let mut factions = Vec::new();
+    let mut items = Vec::new();
     for actor in actors {
         if let Some(assets) = actor.assets {
             if assets.money < 0 || assets.food < 0 || assets.material < 0 {
@@ -690,13 +706,33 @@ fn load_cards_with_extras(dir: &Path) -> Result<LoadedCards, Error> {
         {
             factions.push((actor.name.clone(), faction));
         }
+        for (idx, raw_item) in actor.items.into_iter().enumerate() {
+            let name = raw_item.name.trim().to_string();
+            if name.is_empty() {
+                continue;
+            }
+            let id = raw_item
+                .id
+                .as_deref()
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("{}-{idx}", actor.name));
+            items.push(OpeningItem {
+                id,
+                name,
+                owner: actor.name.clone(),
+                location: raw_item.location.or_else(|| actor.location.clone()),
+                tags: raw_item.tags,
+            });
+        }
         cards.push(Card {
             name: actor.name,
             persona: actor.persona,
             location: actor.location,
         });
     }
-    Ok((cards, opening, factions))
+    Ok((cards, opening, factions, items))
 }
 
 /// 书载光线观察行表：缺档 ⇒ `None`（= 零行）；在档则整表交出，逐行校验由装配入口做。
@@ -743,6 +779,35 @@ struct Actor {
     /// 所属阵营（可选）：用于社交信任度同阵营加成/异阵营摩擦。
     #[serde(default)]
     faction: Option<String>,
+    /// 开局具名物品（可选）。
+    #[serde(default)]
+    items: Vec<CardItem>,
+}
+
+/// 角色卡上的一件开局物品。
+#[derive(Debug, Default, serde::Deserialize)]
+struct CardItem {
+    /// 物品 id；缺席时由角色名与序号生成。
+    #[serde(default)]
+    id: Option<String>,
+    /// 物品名。
+    #[serde(default)]
+    name: String,
+    /// 初始地点；缺席时跟随角色落位。
+    #[serde(default)]
+    location: Option<String>,
+    /// 标签。
+    #[serde(default)]
+    tags: Vec<String>,
+}
+
+/// 装配期要写入世界的开局物品。
+struct OpeningItem {
+    id: String,
+    name: String,
+    owner: String,
+    location: Option<String>,
+    tags: Vec<String>,
 }
 
 /// 角色卡可选开局资产配置。

@@ -554,6 +554,36 @@ fn observe_vram(ctx: &RunContext<'_>, metrics: &mut RunMetrics) {
     }
 }
 
+/// 直播 `chain` / `resume` 开跑前对每个角色做一次心理增信；回放路径不得调用。
+async fn maybe_augment_personas_once(
+    world: &mut world::World,
+    run_dir: &Path,
+    actor_names: &[String],
+    port: &dyn Ask,
+    ledger: &mut Ledger,
+    ctx: &RunContext<'_>,
+) -> Result<(), ExitCode> {
+    let cancel = world.cancel_handle();
+    sync_world_cancel(ctx, &cancel);
+    if run_cancelled(ctx, &cancel) {
+        eprintln!("app: wiring: 心理增信前收到取消信号，中止运行");
+        return Err(finish(Exit::Failure));
+    }
+    for actor in actor_names {
+        if run_cancelled(ctx, &cancel) {
+            eprintln!("app: wiring: 心理增信期间收到取消信号，中止运行");
+            return Err(finish(Exit::Failure));
+        }
+        app::pipeline::maybe_augment_persona_once(world, run_dir, actor, port, ledger, &cancel)
+            .await;
+    }
+    if run_cancelled(ctx, &cancel) {
+        eprintln!("app: wiring: 心理增信期间收到取消信号，中止运行");
+        return Err(finish(Exit::Failure));
+    }
+    Ok(())
+}
+
 /// 可选触发角色荣格人格演化闭环（仅在角色仍存活、重大事件且冷却期满足时调用 LLM）。
 #[expect(
     clippy::too_many_arguments,
@@ -707,10 +737,12 @@ async fn step_turn(
     };
     let active_goal = app::pipeline::active_bdi_goal(&bdi.plan.text, &goals, &bdi.plan.tried);
     let planner_goals = app::pipeline::planner_goals_for_bdi(&active_goal, &goals, bdi.plan.stall);
+    app::pipeline::note_plan_stall_sources(&actor, &bdi.plan.to_plan(), false);
+    let persona_templates = app::pipeline::planner_persona_templates(world, &actor);
 
     let propose_started = Instant::now();
     let (mut proposal, mut source) = tokio::select! {
-        res = app::planner::propose_action_with_brief(&perception, &brief, &planner_goals, port, model_name) => res,
+        res = app::planner::propose_action_with_brief_templates(&perception, &brief, &planner_goals, &persona_templates, port, model_name) => res,
         _ = wait_cancelled(cancel.clone()) => {
             eprintln!("app: wiring: 规划阶段收到取消信号，中止本回合");
             return Err(finish(Exit::Failure));
@@ -757,7 +789,7 @@ async fn step_turn(
             PLANNER_MEM_LIMIT,
         );
         let (dest_proposal, dest_source) = tokio::select! {
-            res = app::planner::propose_action_with_brief(&perception, &brief, &planner_goals, port, model_name) => res,
+            res = app::planner::propose_action_with_brief_templates(&perception, &brief, &planner_goals, &persona_templates, port, model_name) => res,
             _ = wait_cancelled(cancel.clone()) => {
                 eprintln!("app: wiring: 移动后规划收到取消信号，中止本回合");
                 rollback_pre_round_move(world, &actor, moved_from.as_deref(), saved_clock);
@@ -773,6 +805,34 @@ async fn step_turn(
         }
     }
     app::pipeline::retain_colocated_others(&mut proposal.others, &brief.co_located_agents);
+    if !proposal.others.is_empty() {
+        let mut identified = Vec::new();
+        for name in &proposal.others {
+            if let Some(raw) = world.agent_persona(name)
+                && let Ok(persona) =
+                    serde_json::from_value::<kernel::schema::material_pack::Persona>(raw)
+            {
+                identified.push((name.clone(), persona));
+            } else {
+                identified.push((
+                    name.clone(),
+                    kernel::schema::material_pack::Persona {
+                        freud_id: name.clone(),
+                        freud_core_conflict: String::new(),
+                        freud_defenses: Vec::new(),
+                        jung_archetype: String::new(),
+                        jung_individuation_stage: String::new(),
+                        consistency_rules: Vec::new(),
+                        freud_superego: None,
+                        jung_shadow: None,
+                    },
+                ));
+            }
+        }
+        proposal.others =
+            app::pipeline::filter_others_by_identity(port, ledger, &identified, &proposal.action)
+                .await;
+    }
     let propose_ms = propose_started.elapsed().as_secs_f64() * 1000.0;
     let llm_ok = source == app::planner::ProposalSource::Llm;
     let plan = app::planner::to_plan(&actor, &proposal, cause_eid);
@@ -809,7 +869,9 @@ async fn step_turn(
                 tm.major_event,
             );
             let transition = bdi.step(&active_goal, progressed, blocked);
+            app::pipeline::note_plan_stall_sources(&actor, &bdi.plan.to_plan(), proposal.in_loop);
             if transition == BdiTransition::ReplanRequired {
+                let _ = bdi.mark_abandoned(&active_goal);
                 tracing::info!(actor, turn = summary.turn, "bdi requested replan");
             } else if app::pipeline::bdi_goal_completed(
                 &active_goal,
@@ -822,6 +884,16 @@ async fn step_turn(
             if world.set_agent_bdi_json(&actor, &bdi.to_json()).is_err() {
                 tracing::warn!(actor, turn = summary.turn, "failed to persist BdiSnapshot");
             }
+            let anxiety = world
+                .actor_brief(&actor)
+                .needs
+                .get("safety")
+                .copied()
+                .map(|safety| (1.0 - safety).clamp(0.0, 1.0))
+                .unwrap_or(0.2);
+            let decayed = mind::sim::drives::apply_trauma_decay(world.agent_trauma(&actor), 0.08);
+            let next_trauma = decayed.max(anxiety);
+            world.set_agent_trauma(&actor, next_trauma);
             if evolve_persona && tm.major_event {
                 maybe_evolve_persona(
                     world,
@@ -989,7 +1061,10 @@ fn rollback_pre_round_move(
 }
 
 /// 绑定世界令牌，并把已置位的进程取消同步过去。
-fn attach_world_cancel(ctx: &RunContext<'_>, world: &mut world::World) -> tokio::task::JoinHandle<()> {
+fn attach_world_cancel(
+    ctx: &RunContext<'_>,
+    world: &mut world::World,
+) -> tokio::task::JoinHandle<()> {
     world.adopt_cancel(ctx.shutdown_cancel.clone());
     let world_cancel = world.cancel_handle();
     bind_cancel_slot(ctx.cancel_slot, world_cancel.clone());
@@ -1077,6 +1152,15 @@ async fn run_chain(
     }
     let mut last_evolved: BTreeMap<String, i64> = BTreeMap::new();
     let mut conservation_err = false;
+    if opts.cassette_replay.is_none()
+        && let Err(code) =
+            maybe_augment_personas_once(&mut world, run_dir, &actor_names, port, ledger, ctx).await
+    {
+        stop.abort();
+        drop(world);
+        flush_metrics(run_dir, opts, metrics, ledger);
+        return code;
+    }
     for turn in 0..opts.turns {
         let idx = usize::try_from(turn).unwrap_or(0);
         let save_ckpt = should_run_cadence(turn, opts.turns, opts.checkpoint_every);
@@ -1233,6 +1317,15 @@ async fn run_resume(
     }
     let mut last_evolved: BTreeMap<String, i64> = BTreeMap::new();
     let mut conservation_err = false;
+    if opts.cassette_replay.is_none()
+        && let Err(code) =
+            maybe_augment_personas_once(&mut world, run_dir, &actor_names, port, ledger, ctx).await
+    {
+        stop.abort();
+        drop(world);
+        flush_metrics(run_dir, opts, metrics, ledger);
+        return code;
+    }
     for offset in 0..opts.turns {
         let turn_idx = start_turn.saturating_add(usize::try_from(offset).unwrap_or(0));
         let save_ckpt = should_run_cadence(offset, opts.turns, opts.checkpoint_every);

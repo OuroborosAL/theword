@@ -50,6 +50,9 @@ pub struct ActionProposal {
     /// 若判定通过后需执行交易，填写交易提案。
     #[serde(default)]
     pub trade: Option<TradeProposal>,
+    /// 模型自报本回合是否在重复同一计划（停滞双源的自报通道）。
+    #[serde(default)]
+    pub in_loop: bool,
 }
 
 /// 规划器提示词版本号（KV 缓存前缀稳定标识）。
@@ -65,7 +68,8 @@ pub const PLANNER_TEMPERATURE: f64 = 0.4;
 const PLANNER_SYSTEM_PREFIX: &str = "prompt_version=worldsim-planner-v2\n\
 你是世界推演的角色行动规划器。仅输出合法 JSON ActionProposal，禁止额外说明与围栏。\n\
 输出要求：kind 取 \"act\" 或 \"speech\"；action 简明可执行；others 仅选在场存活角色；\
-如需跨格移动才填 target_location（须位于 places）；如需交易才填 trade（mode 仅 transfer/trade/gift/steal，dst 须同格存活，steal 可指向邻格）。";
+如需跨格移动才填 target_location（须位于 places）；如需交易才填 trade（mode 仅 transfer/trade/gift/steal，dst 须同格存活，steal 可指向邻格）；\
+若本回合只是重复同一计划，把 in_loop 设为 true。";
 
 /// 日志预览最大字符数（避免长文本刷屏）。
 const LOG_PREVIEW_CHARS: usize = 160;
@@ -73,7 +77,7 @@ const LOG_PREVIEW_CHARS: usize = 160;
 /// 经济系统合法货品闭集（与 `world::mech::economy` 同口径）。
 const VALID_GOODS: [&str; 3] = ["钱", "粮食", "物料"];
 
-const PROPOSAL_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["kind","action"],"properties":{"kind":{"type":"string","enum":["act","speech"]},"action":{"type":"string"},"others":{"type":"array","items":{"type":"string"}},"target_location":{"type":["string","null"]},"trade":{"type":["object","null"],"additionalProperties":false,"required":["mode","dst","good","qty"],"properties":{"mode":{"type":"string","enum":["transfer","trade","gift","steal"]},"dst":{"type":"string"},"good":{"type":"string"},"qty":{"type":"integer"}}}}}"#;
+const PROPOSAL_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["kind","action"],"properties":{"kind":{"type":"string","enum":["act","speech"]},"action":{"type":"string"},"others":{"type":"array","items":{"type":"string"}},"target_location":{"type":["string","null"]},"trade":{"type":["object","null"],"additionalProperties":false,"required":["mode","dst","good","qty"],"properties":{"mode":{"type":"string","enum":["transfer","trade","gift","steal"]},"dst":{"type":"string"},"good":{"type":"string"},"qty":{"type":"integer"}}},"in_loop":{"type":"boolean"}}}"#;
 
 /// 规划器可授权的角色交易模式（转移口子集；Produce/Destroy 铸币销毁一律拒绝）。
 const PLANNER_TRADE_MODES: [&str; 4] = ["transfer", "trade", "gift", "steal"];
@@ -123,7 +127,10 @@ pub async fn propose_action(
 }
 
 /// 按 **KV 缓存友好顺序**构造包含完整 `ActorBrief` 的结构化 `user` 文本，并在超出字符预算时
-/// 依次裁剪 `memories` 尾项、`whispers` 尾项与 `world_rules` 尾项（保留核心身份/位置/目标/在场/驱力/余额）。
+/// 依次裁剪 `memories` 尾项、`whispers` 尾项与 `world_rules` 尾项；尾项清空后仍超预算时再裁
+/// `persona_templates`、再裁 `beliefs`、再裁 `items`（保留核心身份/位置/目标/在场/驱力/余额与派系立场）。
+///
+/// 无人格模板时写入空数组，保持提示词 JSON 形状稳定。
 #[must_use]
 pub fn build_brief_prompt_json(
     perception: &Perception,
@@ -131,11 +138,32 @@ pub fn build_brief_prompt_json(
     goals: &[String],
     char_budget: usize,
 ) -> String {
+    build_brief_prompt_json_with_templates(perception, brief, goals, &[], char_budget)
+}
+
+/// 与 [`build_brief_prompt_json`] 同口径，并把人格轴模板短句写入 `persona_templates`。
+#[must_use]
+pub fn build_brief_prompt_json_with_templates(
+    perception: &Perception,
+    brief: &ActorBrief,
+    goals: &[String],
+    persona_templates: &[String],
+    char_budget: usize,
+) -> String {
     let mut world_rules = perception.world_rules.clone();
     let mut memories = perception.memories.clone();
     let mut whispers = brief.whispers.clone();
+    let mut templates = persona_templates.to_vec();
+    let mut beliefs = brief.beliefs.clone();
+    let mut items = brief.items.clone();
 
-    let render = |rules: &[String], mems: &[String], whis: &[String]| -> String {
+    let render = |rules: &[String],
+                  mems: &[String],
+                  whis: &[String],
+                  template_rows: &[String],
+                  belief_rows: &[serde_json::Value],
+                  item_rows: &[serde_json::Value]|
+     -> String {
         let mut out = String::with_capacity(512);
         // 1) 静态前缀段：版本与合法地点/世界规则
         out.push_str("{\"prompt_version\":");
@@ -151,7 +179,7 @@ pub fn build_brief_prompt_json(
         push_json_val(&mut out, &brief.faction);
         out.push_str(",\"location\":");
         push_json_val(&mut out, &brief.location);
-        // 3) 动态尾部段：同格角色、驱力、余额、债务、信任、耳闻、记忆、环境、时钟、目标
+        // 3) 动态尾部段：同格角色、驱力、余额、债务、信任、物品/信念/派系立场、耳闻、记忆、环境、时钟、目标、人格模板
         out.push_str(",\"co_located_agents\":");
         push_json_val(&mut out, &brief.co_located_agents);
         out.push_str(",\"other_agents\":");
@@ -166,6 +194,12 @@ pub fn build_brief_prompt_json(
         push_json_val(&mut out, &brief.trust_map);
         out.push_str(",\"reputation\":");
         push_json_val(&mut out, &brief.reputation);
+        out.push_str(",\"items\":");
+        push_json_val(&mut out, item_rows);
+        out.push_str(",\"beliefs\":");
+        push_json_val(&mut out, belief_rows);
+        out.push_str(",\"faction_stances\":");
+        push_json_val(&mut out, &brief.faction_stances);
         out.push_str(",\"whispers\":");
         push_json_val(&mut out, whis);
         out.push_str(",\"memories\":");
@@ -186,14 +220,52 @@ pub fn build_brief_prompt_json(
         push_json_val(&mut out, &brief.turn);
         out.push_str(",\"goals\":");
         push_json_val(&mut out, goals);
+        out.push_str(",\"persona_templates\":");
+        push_json_val(&mut out, template_rows);
         out.push('}');
         out
     };
 
-    let mut rendered = render(&world_rules, &memories, &whispers);
+    let mut rendered = render(
+        &world_rules,
+        &memories,
+        &whispers,
+        &templates,
+        &beliefs,
+        &items,
+    );
     while rendered.chars().count() > char_budget {
         if memories.pop().is_some() || whispers.pop().is_some() || world_rules.pop().is_some() {
-            rendered = render(&world_rules, &memories, &whispers);
+            rendered = render(
+                &world_rules,
+                &memories,
+                &whispers,
+                &templates,
+                &beliefs,
+                &items,
+            );
+            continue;
+        }
+        if templates.pop().is_some() {
+            rendered = render(
+                &world_rules,
+                &memories,
+                &whispers,
+                &templates,
+                &beliefs,
+                &items,
+            );
+            continue;
+        }
+        if beliefs.pop().is_some() || items.pop().is_some() {
+            rendered = render(
+                &world_rules,
+                &memories,
+                &whispers,
+                &templates,
+                &beliefs,
+                &items,
+            );
             continue;
         }
         break;
@@ -202,6 +274,8 @@ pub fn build_brief_prompt_json(
 }
 
 /// 生成本回合行动提案（完整 `ActorBrief` + KV 友好前缀排序 + 动态预算裁剪）。
+///
+/// 无人格模板时写入空 `persona_templates` 数组，既有调用点无需改签名。
 pub async fn propose_action_with_brief(
     perception: &Perception,
     brief: &ActorBrief,
@@ -209,7 +283,25 @@ pub async fn propose_action_with_brief(
     port: &dyn Ask,
     model: &str,
 ) -> (ActionProposal, ProposalSource) {
-    let user = build_brief_prompt_json(perception, brief, goals, PLANNER_PROMPT_CHAR_BUDGET);
+    propose_action_with_brief_templates(perception, brief, goals, &[], port, model).await
+}
+
+/// 与 [`propose_action_with_brief`] 同口径，并把人格轴模板短句写入规划提示词。
+pub async fn propose_action_with_brief_templates(
+    perception: &Perception,
+    brief: &ActorBrief,
+    goals: &[String],
+    persona_templates: &[String],
+    port: &dyn Ask,
+    model: &str,
+) -> (ActionProposal, ProposalSource) {
+    let user = build_brief_prompt_json_with_templates(
+        perception,
+        brief,
+        goals,
+        persona_templates,
+        PLANNER_PROMPT_CHAR_BUDGET,
+    );
     let req = Request {
         model: model.to_string(),
         kind: Model::PlannerPropose,
@@ -338,7 +430,12 @@ pub fn parse_proposal(raw: &str, perception: &Perception) -> Option<ActionPropos
         trade.good = trade.good.trim().to_string();
         let mode_ok = PLANNER_TRADE_MODES.contains(&trade.mode.as_str())
             && world::mech::economy::Mode::try_from(trade.mode.as_str()).is_ok();
-        let good_ok = VALID_GOODS.contains(&trade.good.as_str());
+        let good_ok = VALID_GOODS.contains(&trade.good.as_str())
+            || perception.items.iter().any(|item| {
+                item.get("id").and_then(serde_json::Value::as_str) == Some(trade.good.as_str())
+                    || item.get("name").and_then(serde_json::Value::as_str)
+                        == Some(trade.good.as_str())
+            });
         let steal = trade.mode == "steal";
         let dst_ok = trade.dst != perception.actor
             && if steal {
@@ -377,6 +474,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
             others: Vec::new(),
             target_location: target_location.cloned(),
             trade: None,
+            in_loop: false,
         };
     }
     if let Some(mem) = perception.memories.first()
@@ -388,6 +486,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
             others: vec![other.clone()],
             target_location: None,
             trade: None,
+            in_loop: false,
         };
     }
     ActionProposal {
@@ -396,6 +495,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
         others: Vec::new(),
         target_location: None,
         trade: None,
+        in_loop: false,
     }
 }
 

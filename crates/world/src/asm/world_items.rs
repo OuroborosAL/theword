@@ -98,6 +98,41 @@ impl World {
             .map_err(|_| Error::Config)
     }
 
+    /// 角色移动后，把其持有且未上锁的物品一并改到新地点。
+    pub fn carry_owned_items(&mut self, owner: &str, location: &str) {
+        let ids: Vec<String> = self
+            .items_of(owner)
+            .into_iter()
+            .filter_map(|item| {
+                item.get("id")
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        for id in ids {
+            let _ = self.move_item(&id, location);
+        }
+    }
+
+    /// 按物品 id 或名称，把 `src` 持有的一件未上锁物品转给 `dst`。
+    pub fn transfer_named_item(&mut self, src: &str, dst: &str, good: &str) -> Result<(), Error> {
+        let good = good.trim();
+        if good.is_empty() {
+            return Err(Error::Config);
+        }
+        let found = self.items_of(src).into_iter().find(|item| {
+            item.get("id").and_then(serde_json::Value::as_str) == Some(good)
+                || item.get("name").and_then(serde_json::Value::as_str) == Some(good)
+        });
+        let Some(item) = found else {
+            return Err(Error::Config);
+        };
+        let Some(id) = item.get("id").and_then(serde_json::Value::as_str) else {
+            return Err(Error::Config);
+        };
+        self.transfer_item(id, dst)
+    }
+
     /// 设置具名物品的上锁状态。
     pub fn set_item_locked(&mut self, id: &str, locked: bool) -> Result<(), Error> {
         let Some(mut item) = self.item_info(id) else {

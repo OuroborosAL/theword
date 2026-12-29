@@ -4,7 +4,9 @@
 //! - **严禁永久删除用户数据**：所有被回退的后续检查点（以及原 `meta.json` 与既有
 //!   `audit/rollback.jsonl` 副本）一律**移动/备份**到 `<snapshot_dir>/rewound_backup_<ts>/`；
 //! - **先留痕再切头**：在切换 `meta.json` 指针前先向 `audit/rollback.jsonl` 写入
-//!   `ckpt_restore` 审计条目（记录 `from_round`、`to_round`、`checkpoint_file`、`timestamp`）。
+//!   `ckpt_restore` 审计条目（记录 `from_round`、`to_round`、`checkpoint_file`、`timestamp`），
+//!   并立刻用 `Audit::check_rollback` 核对同 `(round, kind, target)` 行；核对失败则
+//!   fail-closed，不切换 `meta.json`。
 
 use std::path::{Path, PathBuf};
 
@@ -144,7 +146,7 @@ pub fn rewind_to_turn(run_dir: &Path, to_turn: i64, force: bool) -> Result<Rewin
             .map_err(|err| format!("backup audit/rollback.jsonl: {err}"))?;
     }
 
-    // 2. 先落回滚审计记录，再移动文件与切换 meta.json。
+    // 2. 先落回滚审计记录并核对留痕，再移动文件与切换 meta.json。
     let round_u64 = u64::try_from(target.round_no.max(0)).unwrap_or(0);
     let reason = format!(
         "from_round={from_round} to_round={} checkpoint_file={} timestamp={timestamp} backup_dir={}",
@@ -152,7 +154,8 @@ pub fn rewind_to_turn(run_dir: &Path, to_turn: i64, force: bool) -> Result<Rewin
         target.file_name,
         backup_dir.display()
     );
-    world::mech::audit::Audit::new(run_dir)
+    let mut audit = world::mech::audit::Audit::new(run_dir);
+    audit
         .rollback_entry(
             round_u64,
             &target.file_name,
@@ -160,6 +163,15 @@ pub fn rewind_to_turn(run_dir: &Path, to_turn: i64, force: bool) -> Result<Rewin
             &reason,
         )
         .map_err(|err| format!("record rollback audit entry: {err}"))?;
+    audit
+        .check_rollback(
+            round_u64,
+            &[world::mech::audit::Action {
+                kind: ROLLBACK_KIND_CKPT_RESTORE.to_string(),
+                target: target.file_name.clone(),
+            }],
+        )
+        .map_err(|err| format!("verify rollback audit entry: {err}"))?;
 
     // 3. 先恢复目标检查点状态并截断其后流件；失败则 fail-closed，检查点档仍留在原处。
     restore_checkpoint_cut(run_dir, &snapshot_dir, &target.file_name, &backup_dir)?;

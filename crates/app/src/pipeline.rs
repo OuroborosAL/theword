@@ -6,6 +6,7 @@
 //! 注意：`mind::sim::agent_state::States` 在本管线中仅作**只读瞬态快照**，
 //! 唯一角色状态写源仍为 `world::asm::world::World` + `kernel::store::state`。
 
+use std::collections::BTreeMap;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -45,6 +46,12 @@ pub struct AgentEvalFile {
 /// 驱力越阈生成新目标的缺省阈值（供给匮乏度 `1 - supply >= threshold`）。
 const DRIVE_SPAWN_THRESHOLD: f32 = 0.6;
 
+/// 同场情绪传染权重（与 `soak_mind` 一致）。
+const EVAL_CONTAGION_WEIGHT: f64 = 0.25;
+
+/// 瞬态评估拍上的创伤衰减（与 `soak_mind` 一致）。
+const EVAL_TRAUMA_DECAY: f64 = 0.08;
+
 /// 新涌现意图写入意图簿的缺省优先级。
 const DEFAULT_INTENT_PRIORITY: f32 = 0.6;
 
@@ -64,38 +71,214 @@ pub struct AgentEval {
     pub intent_count: usize,
 }
 
+/// 焦虑枚举 → 评估标量（既有四档口径：Calm 0.1 / Uneasy 0.4 / Anxious 0.7 / Panic 0.95 / 缺省 0.2）。
+fn anxiety_scalar(anxiety: Option<kernel::schema::material_pack::Anxiety>) -> f32 {
+    match anxiety {
+        Some(kernel::schema::material_pack::Anxiety::Calm) => 0.1,
+        Some(kernel::schema::material_pack::Anxiety::Uneasy) => 0.4,
+        Some(kernel::schema::material_pack::Anxiety::Anxious) => 0.7,
+        Some(kernel::schema::material_pack::Anxiety::Panic) => 0.95,
+        None => 0.2,
+    }
+}
+
+/// 启发式投影（只读瞬态评估，不回写状态仓）：
+/// `libido_supply → food`, `1 - superego_pressure → rest`,
+/// `narcissistic_supply → social`, `safety → safety`；四维统一钳制到 `0..=1`。
+fn needs_from_row(row: &kernel::schema::material_pack::Row) -> (f32, f32, f32, f32) {
+    match row.needs.as_ref() {
+        Some(n) => (
+            (n.libido_supply as f32).clamp(0.0, 1.0),
+            ((1.0 - n.superego_pressure) as f32).clamp(0.0, 1.0),
+            (n.narcissistic_supply as f32).clamp(0.0, 1.0),
+            (n.safety as f32).clamp(0.0, 1.0),
+        ),
+        None => (0.5, 0.5, 0.5, 0.5),
+    }
+}
+
+/// 第一条非空社交文本：低语优先，否则反思。
+fn first_social_note(row: &kernel::schema::material_pack::Row) -> Option<&str> {
+    row.whispers
+        .iter()
+        .map(String::as_str)
+        .find(|text| !text.trim().is_empty())
+        .or_else(|| {
+            row.reflections
+                .iter()
+                .map(String::as_str)
+                .find(|text| !text.trim().is_empty())
+        })
+}
+
+/// 视图状态条目若带该角色 BDI 快照则解析；缺席或损坏则 `None`。
+fn bdi_snapshot_from_view(
+    view: &mind::adapter::adapter_worldsim::View,
+    agent: &str,
+) -> Option<BdiSnapshot> {
+    let key = format!("agent/{agent}/bdi");
+    let entry = view.state_entries().get(&key)?;
+    let parsed = if let Some(text) = entry.value.as_str() {
+        serde_json::from_str::<Value>(text).ok()
+    } else {
+        Some(entry.value.clone())
+    };
+    parsed
+        .as_ref()
+        .and_then(mind::sim::bdi::BdiSnapshot::from_json)
+}
+
+/// 评估拍使用的计划：有 BDI 快照则取全文（含 `stall` / `text` / `tried`），否则空计划。
+#[must_use]
+pub fn eval_drive_plan(
+    view: &mind::adapter::adapter_worldsim::View,
+    agent: &str,
+) -> mind::sim::drives::Plan {
+    bdi_snapshot_from_view(view, agent).map_or_else(
+        || mind::sim::drives::Plan {
+            text: String::new(),
+            prog: 0.0,
+            stall: false,
+            steps: Vec::new(),
+            since_replan: 0,
+            tried: Vec::new(),
+        },
+        |snap| snap.plan.to_plan(),
+    )
+}
+
+/// 停滞双源：`reported` 取规划器 `in_loop` 自报。不一致只记账，不丢目标。
+pub fn note_plan_stall_sources(agent: &str, plan: &mind::sim::drives::Plan, reported: bool) {
+    let _said = mind::sim::drives::self_report_stall(plan, reported);
+    if mind::sim::drives::stall_sources_disagree(plan, reported) {
+        tracing::info!(
+            agent,
+            stall = plan.stall,
+            text = %plan.text,
+            reported,
+            "stall sources disagree"
+        );
+    }
+}
+
+/// 该角色最近一条相关事件折成洞识判定；无事件则 `None`（调用方仍走 `apply_insight`）。
+fn latest_verdict_for(
+    view: &mind::adapter::adapter_worldsim::View,
+    agent: &str,
+) -> Option<mind::sim::drives::Verdict> {
+    let event = view
+        .events()
+        .iter()
+        .rev()
+        .find(|event| event.who.iter().any(|who| who == agent))?;
+    // 事件面不单列超我违约；`is_major` 在判定侧由败或超我违约派生。
+    let defeat = event.death == Some(true) || event.kind == "death";
+    Some(mind::sim::drives::Verdict {
+        kind: if defeat {
+            mind::sim::drives::Kind::Defeat
+        } else {
+            mind::sim::drives::Kind::Hold
+        },
+        superego_violation: !defeat && event.is_major == Some(true),
+    })
+}
+
+/// 有判定时微调排序分 / 目标序；无判定（「无判定」）不改排序。
+fn fold_insight_into_eval(
+    verdict: Option<&mind::sim::drives::Verdict>,
+    spawned_goals: &mut Vec<String>,
+    ranked_actions: &mut Vec<(String, f32)>,
+) {
+    let Some(verdict) = verdict else {
+        return;
+    };
+    match verdict.kind {
+        mind::sim::drives::Kind::Defeat => {
+            bump_ranked_score(ranked_actions, "defend", 0.15);
+            if let Some(idx) = spawned_goals
+                .iter()
+                .position(|goal| goal.starts_with("寻求安全"))
+            {
+                let safety = spawned_goals.remove(idx);
+                spawned_goals.insert(0, safety);
+            }
+        }
+        mind::sim::drives::Kind::Hold => {
+            bump_ranked_score(ranked_actions, "observe", 0.05);
+        }
+    }
+    if verdict.superego_violation {
+        bump_ranked_score(ranked_actions, "talk", 0.05);
+    }
+    *ranked_actions = mind::sim::planning::rank_goals(ranked_actions);
+}
+
+fn bump_ranked_score(ranked: &mut [(String, f32)], action: &str, delta: f32) {
+    if let Some((_, score)) = ranked.iter_mut().find(|(kind, _)| kind == action) {
+        *score = (*score + delta).clamp(0.0, 1.0);
+    }
+}
+
 /// 从只读 `View::agents()` 构建瞬态 `agent_state::States` 快照，
 /// 驱动 `drives` / `planning` / `intents` 算出各角色的候选行动与涌现目标（零双写）。
+///
+/// 本拍在瞬态快照上接入既有驱力助手：同场情绪传染、创伤衰减偏置、态度注记、洞识与停滞双源。
+/// 不落盘第二份状态仓，也不新增 LLM 调用。
 #[must_use]
 pub fn project_agent_eval(
     view: &mind::adapter::adapter_worldsim::View,
     pending_book: &mut mind::sim::intents::Book,
 ) -> Vec<AgentEval> {
+    let rows = view.agents();
+    // 第一遍：各角色焦虑标量（传染前）。
+    let own_anx: Vec<f32> = rows.iter().map(|row| anxiety_scalar(row.anxiety)).collect();
+    // 第二遍：同场传染。同伴取其他存活、地点非空且与自身相同的角色。
+    let mut post_anx = own_anx.clone();
+    for (idx, row) in rows.iter().enumerate() {
+        let location = row.location.trim();
+        if location.is_empty() {
+            continue;
+        }
+        let mut peers = Vec::new();
+        for (peer_idx, peer) in rows.iter().enumerate() {
+            if peer_idx == idx || !peer.alive {
+                continue;
+            }
+            if peer.location.trim() != location {
+                continue;
+            }
+            if let Some(&peer_anx) = own_anx.get(peer_idx) {
+                peers.push(f64::from(peer_anx));
+            }
+        }
+        let mixed = mind::sim::drives::emotion_contagion(
+            f64::from(own_anx.get(idx).copied().unwrap_or(0.2)),
+            &peers,
+            EVAL_CONTAGION_WEIGHT,
+        );
+        if let Some(slot) = post_anx.get_mut(idx) {
+            *slot = (mixed as f32).clamp(0.0, 1.0);
+        }
+    }
+
+    let turn = i64::from(view.turn());
     let mut states = mind::sim::agent_state::States::default();
-    let mut out = Vec::with_capacity(view.agents().len());
-    for row in view.agents() {
-        // 启发式投影（只读瞬态评估，不回写状态仓）：
-        // `libido_supply → food`, `1 - superego_pressure → rest`,
-        // `narcissistic_supply → social`, `safety → safety`；四维统一钳制到 `0..=1`。
-        let (food, rest, social, safety) = match row.needs.as_ref() {
-            Some(n) => (
-                (n.libido_supply as f32).clamp(0.0, 1.0),
-                ((1.0 - n.superego_pressure) as f32).clamp(0.0, 1.0),
-                (n.narcissistic_supply as f32).clamp(0.0, 1.0),
-                (n.safety as f32).clamp(0.0, 1.0),
-            ),
-            None => (0.5, 0.5, 0.5, 0.5),
-        };
+    let mut out = Vec::with_capacity(rows.len());
+    for (idx, row) in rows.iter().enumerate() {
+        let (food, rest, social, safety) = needs_from_row(row);
         let aggr = (row.aggression.unwrap_or(0.0) as f32).clamp(0.0, 1.0);
-        let anx_val = match row.anxiety {
-            Some(kernel::schema::material_pack::Anxiety::Calm) => 0.1,
-            Some(kernel::schema::material_pack::Anxiety::Uneasy) => 0.4,
-            Some(kernel::schema::material_pack::Anxiety::Anxious) => 0.7,
-            Some(kernel::schema::material_pack::Anxiety::Panic) => 0.95,
-            None => 0.2,
-        };
+        let anx_val = post_anx
+            .get(idx)
+            .copied()
+            .unwrap_or_else(|| anxiety_scalar(row.anxiety));
+        // 高焦虑视为应激：瞬态拍上先衰减再取偏置，从安全供给扣除并抬高 Drive，
+        // 使重创伤更容易越阈生成安全目标并改变排序分。不落盘 trauma 键。
+        let decayed = mind::sim::drives::apply_trauma_decay(f64::from(anx_val), EVAL_TRAUMA_DECAY);
+        let trauma_bias = mind::sim::drives::trauma_drive_bias(decayed) as f32;
+        let safety = (safety - trauma_bias).clamp(0.0, 1.0);
+        let drive_score = (aggr + trauma_bias).clamp(0.0, 1.0);
         let need_avg = ((food + rest + social + safety) * 0.25).clamp(0.0, 1.0);
-        states.write(&row.name, mind::sim::agent_state::Key::Drive, aggr);
+        states.write(&row.name, mind::sim::agent_state::Key::Drive, drive_score);
         states.write(&row.name, mind::sim::agent_state::Key::Anxiety, anx_val);
         states.write(&row.name, mind::sim::agent_state::Key::Need, need_avg);
         states.write(
@@ -103,7 +286,12 @@ pub fn project_agent_eval(
             mind::sim::agent_state::Key::Emotion,
             anx_val * 0.5,
         );
-        states.write(&row.name, mind::sim::agent_state::Key::Attitude, 1.0 - aggr);
+        // 有可用社交文本时走 attitude_note；否则仍写 `1.0 - aggression`。
+        if let Some(note) = first_social_note(row) {
+            mind::sim::drives::attitude_note(&mut states, &row.name, note);
+        } else {
+            states.write(&row.name, mind::sim::agent_state::Key::Attitude, 1.0 - aggr);
+        }
 
         let mut drive = mind::sim::drives::Drive {
             agent: row.name.clone(),
@@ -118,17 +306,19 @@ pub fn project_agent_eval(
                 a: anx_val,
                 d: 0.5 + aggr * 0.3,
             },
-            plan: mind::sim::drives::Plan {
-                text: String::new(),
-                prog: 0.0,
-                stall: false,
-                steps: Vec::new(),
-                since_replan: 0,
-                tried: Vec::new(),
-            },
+            plan: eval_drive_plan(view, &row.name),
         };
-        let spawned_goals =
+        // 停滞双源：eval 无模型自报，仍走两条助手；BDI 在场时用快照 stall/text。
+        note_plan_stall_sources(&row.name, &drive.plan, false);
+        let mut spawned_goals =
             mind::sim::drives::spawn_goals_if_threshold(&mut drive, DRIVE_SPAWN_THRESHOLD);
+        spawned_goals.retain(|goal| {
+            !drive
+                .plan
+                .tried
+                .iter()
+                .any(|item| item.trim() == goal.trim())
+        });
         for goal in &spawned_goals {
             pending_book.add(mind::sim::intents::Item {
                 text: goal.clone(),
@@ -142,7 +332,10 @@ pub fn project_agent_eval(
             .iter()
             .map(|cand| (cand.kind.as_str().to_string(), cand.score))
             .collect();
-        let ranked_actions = mind::sim::planning::rank_goals(&raw_goals);
+        let mut ranked_actions = mind::sim::planning::rank_goals(&raw_goals);
+        let verdict = latest_verdict_for(view, &row.name);
+        let _insight = mind::sim::drives::apply_insight(&row.name, &drive, verdict.as_ref(), turn);
+        fold_insight_into_eval(verdict.as_ref(), &mut spawned_goals, &mut ranked_actions);
         let active_intents =
             mind::sim::intents::decide(pending_book, mind::sim::intents::Strategy::Full, &row.name);
         out.push(AgentEval {
@@ -231,10 +424,291 @@ pub async fn augment_persona_from_psyche(
     mind::persona::psyche_conf::augment(port, sink, base, psyche).await
 }
 
+/// 用身份位点核对提案互动对象是否指向对方画像。
+/// 一名对象走 `identity_single`，多名走 `identity_batch`（按对方画像逐人判定）。
+/// 判定失败或回包不合形时保留该对象，不把身份位点故障升级成回合失败。
+pub async fn filter_others_by_identity(
+    port: &dyn Ask,
+    sink: &mut dyn Sink,
+    others: &[(String, Persona)],
+    action: &str,
+) -> Vec<String> {
+    struct DynAsk<'a>(&'a dyn Ask);
+    impl Ask for DynAsk<'_> {
+        fn ask<'a>(
+            &'a self,
+            req: &'a kernel::schema::port::Request,
+        ) -> kernel::schema::port::Pending<'a> {
+            self.0.ask(req)
+        }
+    }
+    let ask = DynAsk(port);
+    let mut kept = Vec::new();
+    if others.len() == 1 {
+        let (name, persona) = &others[0];
+        let input = format!("行动：{action}\n指称：{name}");
+        match mind::persona::persona::identity_single(&ask, sink, persona, &input).await {
+            Ok(reply) => {
+                let same = reply
+                    .get("same")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true);
+                if same {
+                    kept.push(name.clone());
+                }
+            }
+            Err(_) => kept.push(name.clone()),
+        }
+        return kept;
+    }
+    for (name, persona) in others {
+        let input = format!("行动：{action}\n指称：{name}");
+        match mind::persona::persona::identity_batch(&ask, sink, persona, &input).await {
+            Ok(reply) => {
+                let same = reply
+                    .as_array()
+                    .and_then(|rows| rows.first())
+                    .and_then(|row| row.get("same"))
+                    .and_then(serde_json::Value::as_bool)
+                    .or_else(|| reply.get("same").and_then(serde_json::Value::as_bool))
+                    .unwrap_or(true);
+                if same {
+                    kept.push(name.clone());
+                }
+            }
+            Err(_) => kept.push(name.clone()),
+        }
+    }
+    kept
+}
+
 /// 读取只读模板库中指定人格轴的行为提示（`mind::persona::persona_templates`）。
 #[must_use]
 pub fn persona_axis_templates(persona: &Persona) -> Vec<mind::persona::Template> {
     mind::persona::persona_templates::for_persona(persona)
+}
+
+/// 把人格轴模板压成规划提示词短句（`axis: guidance`）。
+#[must_use]
+pub fn persona_template_lines(persona: &Persona) -> Vec<String> {
+    persona_axis_templates(persona)
+        .into_iter()
+        .map(|template| format!("{}: {}", template.axis.key(), template.guidance))
+        .collect()
+}
+
+/// 从落盘画像 JSON 生成规划提示词模板短句；缺席或无法反序列化时为空数组。
+#[must_use]
+pub fn planner_persona_templates_from_json(raw: Option<Value>) -> Vec<String> {
+    let Some(raw) = raw else {
+        return Vec::new();
+    };
+    let Ok(persona) = serde_json::from_value::<Persona>(raw) else {
+        return Vec::new();
+    };
+    persona_template_lines(&persona)
+}
+
+/// 读取角色当前画像并生成规划提示词模板短句；画像缺席时为空数组。
+#[must_use]
+pub fn planner_persona_templates(world: &mut world::World, actor: &str) -> Vec<String> {
+    planner_persona_templates_from_json(world.agent_persona(actor))
+}
+
+/// 从画像字段合成最小 [`mind::primitives::models::Psyche`]（未知可选面填空默认）。
+#[must_use]
+pub fn psyche_from_persona(persona: &Persona) -> mind::primitives::models::Psyche {
+    mind::primitives::models::Psyche {
+        freud: mind::primitives::models::Freud {
+            id: persona.freud_id.clone(),
+            ego: String::new(),
+            superego: persona.freud_superego.clone().unwrap_or_default(),
+            core_conflict: persona.freud_core_conflict.clone(),
+            defenses: persona
+                .freud_defenses
+                .iter()
+                .map(|mechanism| (mechanism.clone(), String::new()))
+                .collect(),
+        },
+        jung: mind::primitives::models::Jung {
+            archetype: persona.jung_archetype.clone(),
+            persona: String::new(),
+            shadow: persona.jung_shadow.clone().unwrap_or_default(),
+            functions: BTreeMap::new(),
+            individuation_stage: persona.jung_individuation_stage.clone(),
+        },
+        consistency_rules: persona.consistency_rules.clone(),
+        ooc_risks: Vec::new(),
+        evidence: Vec::new(),
+        state: BTreeMap::new(),
+        ooc_canon_suspend: Vec::new(),
+    }
+}
+
+/// 优先解析已存心理 JSON；失败或空对象时回落到画像合成。
+#[must_use]
+pub fn psyche_for_persona_augment(
+    stored: Option<&Value>,
+    persona: &Persona,
+) -> mind::primitives::models::Psyche {
+    if let Some(value) = stored
+        && let Some(psyche) = mind::persona::psyche_conf::psyche_from_value(value)
+    {
+        return psyche;
+    }
+    psyche_from_persona(persona)
+}
+
+fn json_entry_value(entry: &Value) -> Option<Value> {
+    if let Some(text) = entry.as_str() {
+        return serde_json::from_str(text)
+            .ok()
+            .or_else(|| Some(entry.clone()));
+    }
+    if entry.is_object() || entry.is_array() {
+        if let Some(inner) = entry.get("value") {
+            return json_entry_value(inner);
+        }
+        return Some(entry.clone());
+    }
+    None
+}
+
+/// 读取角色已存心理 JSON：`state.json` → `cards.yaml` → `material_pack.json`。
+#[must_use]
+pub fn stored_psyche_json(run_dir: &Path, actor: &str) -> Option<Value> {
+    if let Ok(raw) = std::fs::read_to_string(run_dir.join("state.json"))
+        && let Ok(snapshot) = serde_json::from_str::<Value>(&raw)
+        && let Some(entry) = snapshot
+            .get("entries")
+            .and_then(|entries| entries.get(format!("agent/{actor}/psyche")))
+        && let Some(value) = json_entry_value(entry)
+        && !value.is_null()
+    {
+        return Some(value);
+    }
+    if let Ok(raw) = std::fs::read_to_string(run_dir.join(crate::wiring::CARDS_FILE))
+        && let Ok(rows) = yaml_serde::from_str::<Vec<yaml_serde::Value>>(&raw)
+    {
+        for row in rows {
+            let Some(name) = row.get("name").and_then(yaml_serde::Value::as_str) else {
+                continue;
+            };
+            if name != actor {
+                continue;
+            }
+            if let Some(psyche) = row.get("psyche")
+                && let Ok(value) = serde_json::to_value(psyche)
+                && !value.is_null()
+            {
+                return Some(value);
+            }
+        }
+    }
+    if let Ok(raw) = std::fs::read_to_string(run_dir.join("material_pack.json"))
+        && let Ok(pack) = serde_json::from_str::<Value>(&raw)
+        && let Some(agents) = pack.get("agents").and_then(Value::as_array)
+    {
+        for row in agents {
+            if row.get("name").and_then(Value::as_str) != Some(actor) {
+                continue;
+            }
+            if let Some(psyche) = row.get("psyche")
+                && !psyche.is_null()
+            {
+                return Some(psyche.clone());
+            }
+        }
+    }
+    None
+}
+
+/// 仅在角色仍存活时做心理增信；死者或取消直接跳过，不派发 LLM。
+pub async fn augment_persona_from_psyche_if_alive_until(
+    run_dir: &Path,
+    actor: &str,
+    port: &impl Ask,
+    sink: &mut dyn Sink,
+    persona: &Persona,
+    psyche: &mind::primitives::models::Psyche,
+    cancel: &Cancel,
+) -> Option<Persona> {
+    if cancel.is_cancelled() || !agent_alive(run_dir, actor) {
+        return None;
+    }
+    race_cancel(
+        cancel,
+        augment_persona_from_psyche(port, sink, persona, psyche),
+    )
+    .await
+}
+
+fn persona_json_eq(left: &Persona, right: &Persona) -> bool {
+    match (serde_json::to_value(left), serde_json::to_value(right)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// 把 `&dyn Ask` 包成 `Ask`，供增信 / 演化共用。
+struct DynAsk<'a>(&'a dyn Ask);
+
+impl Ask for DynAsk<'_> {
+    fn ask<'a>(
+        &'a self,
+        req: &'a kernel::schema::port::Request,
+    ) -> kernel::schema::port::Pending<'a> {
+        self.0.ask(req)
+    }
+}
+
+/// 单角色一次性心理增信：解析/合成 Psyche，调用 [`augment_persona_from_psyche`]，有差异才落盘。
+///
+/// 取消或死者跳过。判定失败时增信内部降级并保持原画像。
+pub async fn maybe_augment_persona_once(
+    world: &mut world::World,
+    run_dir: &Path,
+    actor: &str,
+    port: &dyn Ask,
+    ledger: &mut kernel::schema::port::Ledger,
+    cancel: &Cancel,
+) {
+    if cancel.is_cancelled() || !agent_alive(run_dir, actor) {
+        return;
+    }
+    let Some(raw_persona) = world.agent_persona(actor) else {
+        return;
+    };
+    let Ok(persona) = serde_json::from_value::<Persona>(raw_persona) else {
+        tracing::warn!(
+            actor,
+            "persona json failed to deserialize for psyche augment"
+        );
+        return;
+    };
+    let stored = stored_psyche_json(run_dir, actor);
+    let psyche = psyche_for_persona_augment(stored.as_ref(), &persona);
+    let Some(updated) = augment_persona_from_psyche_if_alive_until(
+        run_dir,
+        actor,
+        &DynAsk(port),
+        ledger,
+        &persona,
+        &psyche,
+        cancel,
+    )
+    .await
+    else {
+        return;
+    };
+    if persona_json_eq(&persona, &updated) {
+        return;
+    }
+    if let Ok(value) = serde_json::to_value(&updated)
+        && world.set_agent_persona(actor, &value).is_err()
+    {
+        tracing::warn!(actor, "failed to persist psyche-augmented persona");
+    }
 }
 
 /// 原子持久化建卡期世界观常态基线至 `<run_dir>/world_baseline.json`。

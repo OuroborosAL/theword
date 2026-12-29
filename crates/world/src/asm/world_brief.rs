@@ -32,6 +32,10 @@ pub struct Perception {
     pub turn: i64,
     /// 当前日内小时（未知时 `None`）。
     pub hour: Option<f64>,
+    /// 当前持有的具名物品。
+    pub items: Vec<serde_json::Value>,
+    /// 当前主观信念。
+    pub beliefs: Vec<serde_json::Value>,
 }
 
 /// 单角色全状态只读认知/身体/社交投影（Batch 1 增量出口；不影响现有 `Perception` 字段面）。
@@ -57,6 +61,12 @@ pub struct ActorBrief {
     pub whispers: Vec<String>,
     /// 有向信任映射：他人对行动者的信任 `rel/{other}/{actor}/trust`（与 settle 写入同向）。
     pub trust_map: std::collections::BTreeMap<String, f64>,
+    /// 当前持有的具名物品（`World::items_of`；无物品时为空表）。
+    pub items: Vec<serde_json::Value>,
+    /// 当前主观信念（`World::beliefs_of`；无信念时为空表）。
+    pub beliefs: Vec<serde_json::Value>,
+    /// 本角色阵营对其他阵营的有向立场（无阵营时为空表）。
+    pub faction_stances: std::collections::BTreeMap<String, f64>,
     /// 当前天气/沙尘暴露剂量。
     pub exposure_dose: f64,
     /// 当前声誉值。
@@ -238,6 +248,23 @@ impl World {
         }
         let balances = self.economy.balances_of(actor);
         let ambient_light = self.ambient_light();
+        let items = self.items_of(actor);
+        let beliefs = self.beliefs_of(actor);
+        let mut faction_stances = std::collections::BTreeMap::new();
+        if let Some(own) = faction.as_deref() {
+            let mut other_factions = std::collections::BTreeSet::new();
+            for name in &other_agents {
+                if let Some(other_faction) = self.agent_faction(name)
+                    && other_faction != own
+                {
+                    other_factions.insert(other_faction);
+                }
+            }
+            for other_faction in other_factions {
+                let stance = self.faction_stance(own, &other_faction);
+                faction_stances.insert(other_faction, stance);
+            }
+        }
         ActorBrief {
             actor: actor.to_string(),
             location,
@@ -249,6 +276,9 @@ impl World {
             debts,
             whispers,
             trust_map,
+            items,
+            beliefs,
+            faction_stances,
             exposure_dose,
             reputation,
             day: self.clock.day(),
@@ -295,6 +325,8 @@ impl World {
             weather_text: self.weather.text(),
             turn: self.clock.turn(),
             hour: self.clock.hour(),
+            items: self.items_of(actor),
+            beliefs: self.beliefs_of(actor),
         }
     }
 }

@@ -698,7 +698,26 @@ impl World {
                 _ => Error::Config,
             })?;
         write_checkpoint_sidecars(&path, &self.run_dir, next_aid, next_eid)?;
+        let keep_last = STREAM_CAP
+            .saturating_mul(kernel::schema::tuning::KERNEL_STORE_ATOM_ARCHIVE_NUM)
+            / kernel::schema::tuning::KERNEL_STORE_ATOM_ARCHIVE_DEN;
+        if self.store.atoms_mut().archive_old_atoms(keep_last).is_err() {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                "checkpoint atom archive failed",
+            );
+        }
         Ok(())
+    }
+
+    /// 原子流跨文件回退：截到 `aid` 并追加回退标记原子。检查点回滚与回合中止仍走
+    /// [`kernel::store::atomlog::Log::truncate_through_aid`]，以免水位偏离旁路档。
+    pub fn rollback_atoms_to_aid(&mut self, aid: i64) -> Result<(), Error> {
+        self.store
+            .atoms_mut()
+            .rollback_to_aid(aid)
+            .map(|_| ())
+            .map_err(|_| Error::Io)
     }
 
     /// 裁剪旧断点档，仅保留最新 `keep` 份（委托 `Checkpointer::prune_keep`）。
@@ -985,6 +1004,7 @@ impl World {
         };
         crate::mech::agents::place_agent(&mut self.store, name, dest).map_err(|_| Error::Config)?;
         write_agent_cell(&mut self.store, name, to)?;
+        self.carry_owned_items(name, dest);
         self.last_metrics.moved = true;
         Ok(steps)
     }

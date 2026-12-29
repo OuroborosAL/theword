@@ -225,6 +225,14 @@ fn named_items_transfer_move_and_lock() {
         .unwrap();
     assert_eq!(world.items_of("甲").len(), 1);
     assert!(world.items_of("乙").is_empty());
+    let brief_a = world.actor_brief("甲");
+    assert_eq!(brief_a.items.len(), 1, "actor_brief 应带上已创建物品");
+    assert_eq!(
+        brief_a.items[0]
+            .get("id")
+            .and_then(serde_json::Value::as_str),
+        Some("seal_01")
+    );
 
     world.move_item("seal_01", "书房").unwrap();
     world.transfer_item("seal_01", "乙").unwrap();
@@ -380,7 +388,27 @@ fn beliefs_secrets_rumor_hops_decay_and_bdi_roundtrip() {
     world
         .record_belief("甲", "暗道", "暗道钥匙", 0.95, "自知", true)
         .unwrap();
-    assert_eq!(world.beliefs_of("甲").len(), 1);
+    let beliefs_a = world.beliefs_of("甲");
+    assert!(
+        beliefs_a.iter().any(|b| {
+            b.get("claim").and_then(serde_json::Value::as_str) == Some("暗道钥匙")
+                && b.get("secret").and_then(serde_json::Value::as_bool) == Some(true)
+        }),
+        "秘密信念应仍在册：{beliefs_a:?}"
+    );
+    let brief_a = world.actor_brief("甲");
+    assert!(
+        brief_a.items.is_empty(),
+        "未创建物品时 brief.items 应为空：{:?}",
+        brief_a.items
+    );
+    assert!(
+        brief_a.beliefs.iter().any(|b| {
+            b.get("claim").and_then(serde_json::Value::as_str) == Some("暗道钥匙")
+        }),
+        "actor_brief 应带上已记录信念：{:?}",
+        brief_a.beliefs
+    );
 
     // 第一跳：甲 -> 乙（应只传播公开事件，拦截秘密事件）。
     let n1 = world.propagate_rumor("甲", &["乙".to_string()], 5);

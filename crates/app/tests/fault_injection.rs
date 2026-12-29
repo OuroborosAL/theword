@@ -259,13 +259,22 @@ async fn scenario3_rewind_three_round_checkpoints_and_resume() {
     assert_eq!(meta.get("head_fingerprint"), cp1.get("head_fingerprint"));
     assert_eq!(meta.get("created_wall"), cp1.get("created_wall"));
 
-    // audit/rollback.jsonl 必须含 ckpt_restore 与起止回合信息。
+    // audit/rollback.jsonl 必须含 ckpt_restore 与起止回合信息，且 check_rollback 能对上该行。
     let rollback_text =
         fs::read_to_string(run_dir.join("audit").join("rollback.jsonl")).expect("read rollback");
     assert!(rollback_text.contains("\"ckpt_restore\""));
     assert!(rollback_text.contains("from_round=3"));
     assert!(rollback_text.contains("to_round=1"));
     assert!(rollback_text.contains("checkpoint-1-1.json"));
+    world::mech::audit::Audit::new(&run_dir)
+        .check_rollback(
+            1,
+            &[world::mech::audit::Action {
+                kind: "ckpt_restore".to_string(),
+                target: "checkpoint-1-1.json".to_string(),
+            }],
+        )
+        .expect("check_rollback must pass after successful rewind");
 
     let events_after = fs::read_to_string(run_dir.join("events.jsonl")).unwrap_or_default();
     let event_turns: Vec<i64> = events_after

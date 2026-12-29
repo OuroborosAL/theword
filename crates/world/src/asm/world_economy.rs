@@ -692,15 +692,27 @@ impl World {
             tick: 0,
             day: Some(self.clock.day()),
         };
-        let mut deps = EconomyDeps {
-            sink: &mut self.sink,
-            store: &mut self.store,
-            economy: &mut self.economy,
-            space: Some(&self.space),
-            worldview: self.worldview.as_ref(),
-        };
-        deps.transact(mode, src, dst, good, qty, &when)
-            .map_err(|_| Error::Config)?;
+        let commodity = matches!(
+            good,
+            crate::mech::economy::MONEY
+                | crate::mech::economy::FOOD
+                | crate::mech::economy::MATERIAL
+        );
+        if commodity {
+            let mut deps = EconomyDeps {
+                sink: &mut self.sink,
+                store: &mut self.store,
+                economy: &mut self.economy,
+                space: Some(&self.space),
+                worldview: self.worldview.as_ref(),
+            };
+            deps.transact(mode, src, dst, good, qty, &when)
+                .map_err(|_| Error::Config)?;
+        } else if matches!(mode, "transfer" | "gift" | "steal" | "trade") {
+            self.transfer_named_item(src, dst, good)?;
+        } else {
+            return Err(Error::Config);
+        }
         self.last_metrics.traded = true;
         Ok(())
     }

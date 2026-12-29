@@ -398,6 +398,8 @@ pub(crate) async fn run_inject(
     actor: &str,
     text: &str,
     others: &[String],
+    at_hour: Option<f64>,
+    at_day: Option<u32>,
 ) -> ExitCode {
     if !run_dir.is_dir() {
         eprintln!("app: inject: run_dir 不存在（{}）", run_dir.display());
@@ -456,6 +458,14 @@ pub(crate) async fn run_inject(
             return finish(Exit::Failure);
         }
     };
+    if let Some(hour) = at_hour {
+        let day = at_day.unwrap_or_else(|| world.clock_snapshot().0);
+        if world.schedule_event_at(day, hour, eid).is_err() {
+            eprintln!("app: inject: 定时调度失败（day={day} hour={hour}）");
+            drop(world);
+            return finish(Exit::Failure);
+        }
+    }
     let turn = world.clock_snapshot().2;
     if let Err(err) = world.save_checkpoint(turn) {
         eprintln!("app: inject: 保存检查点失败：{err}");

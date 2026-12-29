@@ -147,11 +147,13 @@ async fn main() -> ExitCode {
             actor,
             text,
             others,
+            at_hour,
+            at_day,
         } => {
             let cfg_dir = config_dir
                 .clone()
                 .unwrap_or_else(|| PathBuf::from(DEFAULT_CONFIG_DIR));
-            return run_inject(run_dir, &cfg_dir, actor, text, others).await;
+            return run_inject(run_dir, &cfg_dir, actor, text, others, *at_hour, *at_day).await;
         }
         Command::Chain { .. } | Command::Resume { .. } => {}
     }

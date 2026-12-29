@@ -125,6 +125,29 @@ impl World {
             .map_err(|_| Error::Config)
     }
 
+    /// 按当前在册阵营补齐缺省外交立场：异阵营 `-0.25`。已有非零立场不覆盖。
+    /// 同阵营加成仍走社交更新里的二元相等回退，因为 `set_faction_stance` 拒绝同名对。
+    pub fn seed_faction_stances(&mut self) {
+        let mut factions = Vec::new();
+        for name in self.agent_registry() {
+            if let Some(faction) = self.agent_faction(&name)
+                && !factions.iter().any(|seen| seen == &faction)
+            {
+                factions.push(faction);
+            }
+        }
+        for (i, a) in factions.iter().enumerate() {
+            for b in factions.iter().skip(i + 1) {
+                if self.faction_stance(a, b) == 0.0 {
+                    let _ = self.set_faction_stance(a, b, -0.25);
+                }
+                if self.faction_stance(b, a) == 0.0 {
+                    let _ = self.set_faction_stance(b, a, -0.25);
+                }
+            }
+        }
+    }
+
     /// 查询两派系之间的有向外交立场（缺键或非有限数返回 `0.0`）。
     pub fn faction_stance(&mut self, a: &str, b: &str) -> f64 {
         self.store
@@ -275,6 +298,40 @@ impl World {
             .unwrap_or(0.0)
     }
 
+    /// 写入角色创伤应激（`agent/<名>/trauma`，钳制到 `[0, 1]`）。
+    pub fn set_agent_trauma(&mut self, name: &str, trauma: f64) {
+        if !trauma.is_finite() {
+            return;
+        }
+        let clamped = trauma.clamp(0.0, 1.0);
+        if self
+            .store
+            .write_entry(
+                &format!("agent/{name}/trauma"),
+                &serde_json::Value::from(clamped),
+                "engine",
+            )
+            .is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                &format!("trauma write failed ({name})"),
+            );
+        }
+    }
+
+    /// 角色创伤应激；缺键或非有限数按 `0.0`。
+    #[must_use]
+    pub fn agent_trauma(&mut self, name: &str) -> f64 {
+        self.store
+            .state_mut()
+            .read(&format!("agent/{name}/trauma"))
+            .and_then(|entry| entry.value.as_f64())
+            .filter(|value| value.is_finite())
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0)
+    }
+
     /// 角色阵营（状态仓 `agent/<名>/faction`；缺键或空串即 `None`）。
     pub fn agent_faction(&mut self, name: &str) -> Option<String> {
         self.store
@@ -308,6 +365,7 @@ impl World {
 
     /// 谣言 / 耳闻多跳信息传播：发言者把亲眼目击过的最近 `seen_eids` 或已耳闻 `heard_eids`（最多 `limit` 条）
     /// 转述给同场听众（写入 `heard_eids` ≤64、`whispers` ≤32 与结构化 `rumor_meta` ≤32）。
+    /// 听众实际收下新耳闻后，同步写入一条非秘密主观信念（来源 `"耳闻"`，置信度为该跳 `conf`）。
     /// 每跳置信度乘以 `0.7`；匹配发言者 `secret=true` 主观信念的内容将被拦截不外传。
     pub fn propagate_rumor(&mut self, speaker: &str, listeners: &[String], limit: usize) -> usize {
         if limit == 0 || listeners.is_empty() {
@@ -428,6 +486,22 @@ impl World {
                     let drop_n = rumor_meta.len().saturating_sub(MAX_RUMOR_META_PER_AGENT);
                     rumor_meta.drain(0..drop_n);
                 }
+                if self
+                    .record_belief(
+                        listener,
+                        speaker,
+                        ev_text,
+                        conf.clamp(0.0, 1.0),
+                        "耳闻",
+                        false,
+                    )
+                    .is_err()
+                {
+                    self.record_degrade(
+                        kernel::schema::port::Kind::StoreCorruptRow,
+                        &format!("heard belief write failed ({listener})"),
+                    );
+                }
                 changed = true;
                 propagated = propagated.saturating_add(1);
             }
@@ -476,7 +550,7 @@ impl World {
     }
 
     /// 根据本回合判定结果更新行动者声誉及在场/目击者**对行动者的信任度**
-    /// （`rel/{other}/{actor}/trust`，含同/异阵营修正，钳制至 `[-1.0, 1.0]`）。
+    /// （`rel/{other}/{actor}/trust`，含派系立场/同异阵营修正，钳制至 `[-1.0, 1.0]`）。
     pub(crate) fn update_reputation_and_social(
         &mut self,
         actor: &str,
@@ -520,8 +594,16 @@ impl World {
             }
             let other_faction = self.agent_faction(other);
             let faction_bonus = match (actor_faction.as_deref(), other_faction.as_deref()) {
-                (Some(a), Some(b)) if a == b => 0.03,
-                (Some(_), Some(_)) => -0.02,
+                (Some(a), Some(b)) => {
+                    let stance = self.faction_stance(a, b);
+                    if stance != 0.0 {
+                        stance * 0.03
+                    } else if a == b {
+                        0.03
+                    } else {
+                        -0.02
+                    }
+                }
                 _ => 0.0,
             };
             let mut delta = base_trust_delta + faction_bonus;

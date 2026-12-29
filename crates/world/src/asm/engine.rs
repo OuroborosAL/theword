@@ -186,7 +186,7 @@ impl<'a> Counter<'a> {
     }
 
     /// 记一笔「被预算闸拒掉」。
-    pub fn note_budget_denied(&mut self) {
+    pub fn note_budget_denied(&self) {
         saturating_incr(&self.denied);
     }
 }
@@ -407,6 +407,7 @@ impl<'a> Engine<'a> {
         let verdict = match Judge.resolve(&ctx, &judge_plan, port).await {
             Ok(verdict) => Some(verdict),
             Err(Error::BudgetExhausted { turn_class }) => {
+                usage.note_budget_denied();
                 return Err(Aborted::rejected(Refuse::Budget { turn_class }));
             }
             // 配置面失败不是判定缺席：回合中止，不得带着坏配置提交。
