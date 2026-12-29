@@ -14,6 +14,8 @@ pub struct Perception {
     pub places: Vec<String>,
     /// 其他在册存活角色名表。
     pub other_agents: Vec<String>,
+    /// 与行动者同格的其他存活角色（规划器 `others` / 非 steal 交易对象的授权名册）。
+    pub co_located_agents: Vec<String>,
     /// 当前环境天光（未知时 `None`）。
     pub ambient_light: Option<f64>,
     /// 当前声誉值。
@@ -53,7 +55,7 @@ pub struct ActorBrief {
     pub debts: Vec<serde_json::Value>,
     /// 耳闻/谣言摘要。
     pub whispers: Vec<String>,
-    /// 有向信任映射：`rel/{actor}/{other}/trust`。
+    /// 有向信任映射：他人对行动者的信任 `rel/{other}/{actor}/trust`（与 settle 写入同向）。
     pub trust_map: std::collections::BTreeMap<String, f64>,
     /// 当前天气/沙尘暴露剂量。
     pub exposure_dose: f64,
@@ -208,11 +210,14 @@ impl World {
             .and_then(|v| v.as_f64())
             .filter(|v| v.is_finite())
             .unwrap_or(0.0);
-        let rel_prefix = format!("rel/{actor}/");
+        let inbound_suffix = format!("/{actor}/trust");
         let mut trust_map = std::collections::BTreeMap::new();
-        for (k, entry) in self.store.state_mut().entries_with_prefix(&rel_prefix) {
-            if let Some(rest) = k.strip_prefix(&rel_prefix)
-                && let Some(other) = rest.strip_suffix("/trust")
+        for (k, entry) in self.store.state_mut().entries_with_prefix("rel/") {
+            if let Some(other) = k
+                .strip_prefix("rel/")
+                .and_then(|rest| rest.strip_suffix(&inbound_suffix))
+                && !other.is_empty()
+                && !other.contains('/')
                 && let Some(v) = entry.value.as_f64()
                 && v.is_finite()
             {
@@ -262,8 +267,12 @@ impl World {
         let reputation = self.agent_reputation(actor);
         let memories = self.recall_agent_memory(actor, mem_limit);
         let mut other_agents = Vec::new();
+        let mut co_located_agents = Vec::new();
         for name in self.agent_registry() {
             if name != actor && self.agent_alive(&name) {
+                if location.is_some() && self.agent_location(&name) == location {
+                    co_located_agents.push(name.clone());
+                }
                 other_agents.push(name);
             }
         }
@@ -277,6 +286,7 @@ impl World {
             location,
             places: self.places.clone(),
             other_agents,
+            co_located_agents,
             ambient_light,
             reputation,
             memories,

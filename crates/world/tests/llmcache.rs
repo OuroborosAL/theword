@@ -50,6 +50,8 @@ fn parts(kind: &str) -> Parts {
         user: "user".to_string(),
         schema_json: "{}".to_string(),
         temperature: 0.0,
+        reasoning_effort: "none".to_string(),
+        seed: None,
     }
 }
 
@@ -178,6 +180,48 @@ fn 坏行跳过并记账() {
     // 坏行恰一条降级。
     assert_eq!(sink.degrades.len(), 1);
     assert_matches!(sink.degrades[0].0, Kind::LlmCacheCorruptLine);
+}
+
+/// `reasoning_effort` / `seed` 变化必须分键，不得误命中旧回包。
+#[test]
+fn effort_and_seed_are_part_of_the_cache_key() {
+    let tmp = common::Tmp::new("llmcache-effort-seed").unwrap();
+    let path = tmp.path().join("llmcache.jsonl");
+    let mut cache = Cache::open(&path).unwrap();
+    let mut sink = Dummy::default();
+    let calls = Cell::new(0u32);
+    let base = parts("judge.classify");
+
+    cache
+        .get_or_call(&mut sink, "judge.classify", &base, || {
+            calls.set(calls.get() + 1);
+            Ok(String::from("base"))
+        })
+        .unwrap();
+    assert_eq!(calls.get(), 1);
+
+    let mut other_effort = parts("judge.classify");
+    other_effort.reasoning_effort = "low".to_string();
+    let effort_miss = cache
+        .get_or_call(&mut sink, "judge.classify", &other_effort, || {
+            calls.set(calls.get() + 1);
+            Ok(String::from("effort"))
+        })
+        .unwrap();
+    assert!(!effort_miss.hit);
+    assert_eq!(effort_miss.value, "effort");
+
+    let mut other_seed = parts("judge.classify");
+    other_seed.seed = Some(3);
+    let seed_miss = cache
+        .get_or_call(&mut sink, "judge.classify", &other_seed, || {
+            calls.set(calls.get() + 1);
+            Ok(String::from("seed"))
+        })
+        .unwrap();
+    assert!(!seed_miss.hit);
+    assert_eq!(seed_miss.value, "seed");
+    assert_eq!(calls.get(), 3);
 }
 
 /// 首行非 JSON ⇒ 构造期 `Err`（`Error::Config` + `Config::Syntax`）。

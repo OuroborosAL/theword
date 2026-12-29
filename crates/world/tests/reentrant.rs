@@ -13,8 +13,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use kernel::schema::material_pack::Persona;
+use kernel::schema::model::Class;
 use kernel::schema::port::{Ask, Pending, Reply, Request};
 use support::assert_matches;
+use world::asm::engine::run_round;
+use world::asm::turn::{Kind, Plan};
 use world::asm::world::{Card, Error, Spec, World};
 use world::mech::config::Snapshot;
 
@@ -46,7 +49,11 @@ fn temp_dir(tag: &str) -> PathBuf {
 /// 最小世界背景文件（`af_world`）。
 fn background(dir: &Path) -> PathBuf {
     let path = dir.join("af_world.json");
-    fs::write(&path, "{\"version\":1,\"producer\":\"world_asm.test\"}").expect("背景文件可写");
+    fs::write(
+        &path,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .expect("背景文件可写");
     path
 }
 
@@ -73,6 +80,19 @@ fn snapshot() -> Snapshot {
     }
     values.insert("schedule.next_acting.mode".to_string(), Arc::from("fifo"));
     numbers.insert("schedule.next_acting.llm_select_threshold".to_string(), 0.5);
+    for tier in ["regular", "reaction", "boost", "director", "attendee"] {
+        numbers.insert(format!("budget.tiers.{tier}.max_calls"), 4.0);
+    }
+    values.insert("budget.default_class".to_string(), Arc::from("regular"));
+    for (index, name) in ["classify", "cause", "consequences", "agency"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(format!("judge.steps.{index}"), Arc::from(*name));
+    }
+    flags.insert("judge.votes_high_enabled".to_string(), false);
+    numbers.insert("judge.votes_high".to_string(), 1.0);
+    numbers.insert("judge.drive_delta_limit".to_string(), 1.0);
 
     flags.insert("weather.enabled".to_string(), true);
     for (key, value) in [
@@ -130,6 +150,27 @@ fn snapshot() -> Snapshot {
         ("agents.aggression_max", 1.0),
         ("agents.upkeep_safety_drop", 0.1),
         ("agents.upkeep_aggression_bump", 0.1),
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         numbers.insert(key.to_string(), value);
     }
@@ -263,4 +304,129 @@ fn two_worlds_in_distinct_run_dirs_are_both_built() {
     assert_eq!(world_b.assembly_log().len(), 8);
     assert!(run_a.join("atoms.jsonl").exists());
     assert!(run_b.join("atoms.jsonl").exists());
+}
+
+fn runtime() -> tokio::runtime::Runtime {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime")
+}
+
+fn assemble_world(dir: &Path, run: &Path, fake: &Fake) -> World {
+    let bg = background(dir);
+    let places = places();
+    let cards = vec![card("阿澜")];
+    World::new(&Spec {
+        af_world_path: &bg,
+        run_dir: run,
+        seed: 7,
+        llm: fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    })
+    .expect("装配成功")
+}
+
+/// 提交后事件行回合号必须等于 `summary.turn`（提交后的回合号）。
+#[test]
+fn committed_event_turn_matches_summary_turn() {
+    let dir = temp_dir("event-turn");
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let mut world = assemble_world(&dir, &run, &fake);
+    let plan = Plan::new("阿澜", Kind::Act, "推门", Vec::new(), None);
+    let summary = runtime()
+        .block_on(run_round(&mut world, &plan, Some(Class::Regular), &fake))
+        .expect("回合成功");
+    let events = fs::read_to_string(run.join("events.jsonl")).expect("events");
+    let turns: Vec<i64> = events
+        .lines()
+        .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+        .filter_map(|row| row.get("when")?.get("turn")?.as_i64())
+        .collect();
+    assert!(
+        turns.iter().any(|turn| *turn == summary.turn),
+        "event turn must match committed turn {}, got {turns:?}",
+        summary.turn
+    );
+    drop(world);
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&run));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 取消导致的中止必须恢复钟面、截断本回合事件，并把已出队的反应还回队列。
+#[test]
+fn abort_restores_clock_events_and_reaction_queue() {
+    let dir = temp_dir("abort-restore");
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let mut world = assemble_world(&dir, &run, &fake);
+    let before = world.clock_snapshot();
+    world.enqueue_reaction("阿澜", 7);
+    let picked = world.next_scheduled_turn().expect("reaction queued");
+    assert_eq!(picked.1, Class::Reaction);
+
+    world.cancel_handle().cancel();
+    let plan = Plan::new("阿澜", Kind::Act, "应被中止", Vec::new(), Some(7));
+    let err = runtime().block_on(run_round(&mut world, &plan, Some(Class::Reaction), &fake));
+    assert!(err.is_err(), "cancelled turn must abort");
+    assert_eq!(world.clock_snapshot(), before);
+
+    let events = fs::read_to_string(run.join("events.jsonl")).unwrap_or_default();
+    assert!(
+        !events.contains("应被中止"),
+        "aborted turn events must be truncated"
+    );
+
+    let again = world.next_scheduled_turn().expect("reaction restored");
+    assert_eq!(again.0, "阿澜");
+    assert_eq!(again.1, Class::Reaction);
+    assert_eq!(again.2, Some(7));
+
+    drop(world);
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&run));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 开局入账失败必须清掉本次流件，重试不得命中重入守卫。
+#[test]
+fn failed_opening_credit_does_not_leave_reentrant_run_dir() {
+    let dir = temp_dir("opening-reentrant");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    let opening = vec![
+        ("阿澜".to_string(), 10, 0, 0),
+        ("阿澜".to_string(), 5, 0, 0),
+    ];
+    let err = World::new_with_opening_assets(&spec, &opening).expect_err("重复开局入账必须失败");
+    assert_matches!(err, Error::Config);
+    assert!(
+        !run.join("atoms.jsonl").exists()
+            && !run.join("events.jsonl").exists()
+            && !run.join("state.jsonl").exists(),
+        "失败后不得留下会触发重入守卫的流件"
+    );
+    World::new(&spec).expect("入账失败后的重试装配必须成功");
 }

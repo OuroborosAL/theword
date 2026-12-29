@@ -257,8 +257,12 @@ impl<'a> Engine<'a> {
     pub async fn run(&mut self, plan: &Plan, class: Class) -> Result<Summary, Refuse> {
         match self.run_inner(plan, class).await {
             Ok(summary) => Ok(summary),
+            Err(aborted) if aborted.committed => {
+                // 回合已提交：不得再按中止滚回，原错误 fail-closed 上抛。
+                Err(aborted.error)
+            }
             Err(aborted) => {
-                // 异常路径：写中止原子（`Type::TurnAbort`），原错误继续上抛。
+                // 异常路径：滚回半截写入、恢复钟面，再 durable 写中止原子，原错误继续上抛。
                 let world = &mut *self.world;
                 let machine = &mut self.machine;
                 let _ = world.abort(machine, aborted.reason, &aborted.eids); // 已申报 §11.16.9 #15
@@ -313,6 +317,17 @@ impl<'a> Engine<'a> {
             Ok(rec) => rec,
             Err(err) => return Err(Aborted::rejected(turn_to_refuse(err))),
         };
+        if world.capture_turn_guard().is_err() {
+            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+        }
+        let begin_turn_no = rec.turn.saturating_add(1);
+        let begin_hour = world.clock_mut().hour();
+        if world
+            .write_begin_boundary(begin_turn_no, begin_hour)
+            .is_err()
+        {
+            return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+        }
 
         // —— T1.2 预算取档（档位未登记 ⇒ 预算面拒收）——
         if schedule::budget_for(&schedule_cfg, class).is_err() {
@@ -394,6 +409,11 @@ impl<'a> Engine<'a> {
             Err(Error::BudgetExhausted { turn_class }) => {
                 return Err(Aborted::rejected(Refuse::Budget { turn_class }));
             }
+            // 配置面失败不是判定缺席：回合中止，不得带着坏配置提交。
+            // `llm-reply` 是全败解析的既有落点，仍折成判定缺席。
+            Err(Error::Config { ref origin, .. }) if origin.as_os_str() != "llm-reply" => {
+                return Err(Aborted::rejected(Refuse::State(Fault::NotOpen)));
+            }
             // 失败票不折常态票：其余判定失败 ⇒ 判定缺席（不冒充默认判定）。
             Err(_) => None,
         };
@@ -434,7 +454,7 @@ impl<'a> Engine<'a> {
             world.last_metrics.major_event = true;
         }
         let when = When {
-            turn: rec.turn,
+            turn: rec.turn.saturating_add(1),
             hour: world.clock_mut().hour(),
             tick: 0,
             day: Some(world.clock_mut().day()),
@@ -597,10 +617,11 @@ impl<'a> Engine<'a> {
         if due_n > 0 {
             let _ = write!(settle_notes, " due_events={due_n}");
         }
+        let verdict_ok = verdict.as_ref().is_some_and(|v| v.r#type == Kind::Win);
         world.update_reputation_and_social(
             plan.who(),
             &social_targets,
-            verdict.is_some(),
+            verdict_ok,
             superego_violation,
         );
         // 仅在极端风暴（强沙尘暴，tier >= 5）放大生理衰减并记入 settle_notes，常规天况保持 1.0× 基线。
@@ -636,6 +657,7 @@ impl<'a> Engine<'a> {
                         Ok(true) => {
                             world.last_metrics.deaths = world.last_metrics.deaths.saturating_add(1);
                             let _ = write!(settle_notes, " {name}:dead");
+                            world.record_latest_death_witnesses(name, &where_, ambient_light);
                             continue;
                         }
                         Ok(false) => {}
@@ -669,6 +691,7 @@ impl<'a> Engine<'a> {
                         Ok(true) => {
                             world.last_metrics.deaths = world.last_metrics.deaths.saturating_add(1);
                             let _ = write!(settle_notes, " {name}:dead");
+                            world.record_latest_death_witnesses(name, &where_, ambient_light);
                         }
                         Ok(false) => {}
                         Err(_) => {
@@ -720,7 +743,15 @@ impl<'a> Engine<'a> {
                 rec.eids.clone(),
             ));
         }
-        let findings = reflect(world, &snapshot, &text);
+        let findings = match reflect(world, &snapshot, &text) {
+            Ok(findings) => findings,
+            Err(_) => {
+                return Err(Aborted::rejected_with_eids(
+                    Refuse::State(Fault::NotOpen),
+                    rec.eids.clone(),
+                ));
+            }
+        };
         for finding in &findings {
             let event = Event {
                 eid: 0,
@@ -736,7 +767,10 @@ impl<'a> Engine<'a> {
                 death: Some(false),
             };
             match world.store.events_mut().append(&event) {
-                Ok(eid) => rec.eids.push(eid),
+                Ok(eid) => {
+                    rec.eids.push(eid);
+                    let _ = world.record_witnesses(eid, plan.who(), &where_, ambient_light);
+                }
                 Err(_) => {
                     return Err(Aborted::rejected_with_eids(
                         Refuse::State(Fault::NotOpen),
@@ -764,8 +798,9 @@ impl<'a> Engine<'a> {
             }
         };
         let turn_record = committed.record;
+        world.clear_turn_guards();
 
-        // —— T4.3 状态同步（已提交，失败记降级而不对 Idle 态机误调 abort）——
+        // —— T4.3 状态同步（已提交：写失败 fail-closed，不再只记降级）——
         let mut clock_state = serde_json::Map::new();
         clock_state.insert(
             "turn".to_string(),
@@ -785,10 +820,7 @@ impl<'a> Engine<'a> {
             .write_entry("clock", &serde_json::Value::Object(clock_state), "engine")
             .is_err()
         {
-            world.record_degrade(
-                kernel::schema::port::Kind::StoreCorruptRow,
-                "post-commit: clock state sync failed",
-            );
+            return Err(Aborted::after_commit(Refuse::State(Fault::NotOpen)));
         }
 
         // —— T4.4 成本落账（七键；只落增量；已提交，失败记降级）——
@@ -881,6 +913,8 @@ struct Aborted {
     reason: kernel::schema::model::Abort,
     /// 本回合已产出的 eid。
     eids: Vec<i64>,
+    /// 提交边界已落下：失败不得再走 abort 滚回。
+    committed: bool,
 }
 
 impl Aborted {
@@ -895,6 +929,17 @@ impl Aborted {
             error,
             reason: kernel::schema::model::Abort::Rejected,
             eids,
+            committed: false,
+        }
+    }
+
+    /// 回合已提交后的失败：只上抛，不滚回。
+    fn after_commit(error: Refuse) -> Self {
+        Aborted {
+            error,
+            reason: kernel::schema::model::Abort::Rejected,
+            eids: Vec::new(),
+            committed: true,
         }
     }
 
@@ -909,6 +954,7 @@ impl Aborted {
             error,
             reason: kernel::schema::model::Abort::Interrupted,
             eids,
+            committed: false,
         }
     }
 }
@@ -930,12 +976,10 @@ fn event_kind(plan: &Plan) -> Axis {
 
 /// reflect 步：一致性哨兵（纯函数、零 LLM、零副作用）。
 ///
-/// `consistency` 段读不出来 ⇒ 空发现（不冒充判据，`04-世界推演.md:15` 的「失败不折常态」
-/// 同口径）；判据本体在 `crate::mech::consistency`，本 crate 只传四个只读输入。
-fn reflect(world: &mut World, snapshot: &Snapshot, turn_text: &str) -> Vec<Finding> {
-    let Ok(cfg) = snapshot.consistency() else {
-        return Vec::new();
-    };
+/// `consistency` 段读不出来即失败，不把错误收成空发现；判据本体在
+/// `crate::mech::consistency`，本 crate 只传四个只读输入。
+fn reflect(world: &mut World, snapshot: &Snapshot, turn_text: &str) -> Result<Vec<Finding>, ()> {
+    let cfg = snapshot.consistency().map_err(|_| ())?;
     let ctx = consistency::Ctx {
         cfg: &cfg,
         state: world.store.state_mut(),
@@ -943,7 +987,7 @@ fn reflect(world: &mut World, snapshot: &Snapshot, turn_text: &str) -> Vec<Findi
         worldview: world.worldview.as_ref(),
         clock: Some(&world.clock),
     };
-    consistency::check_turn(&world.agents, turn_text, &ctx)
+    Ok(consistency::check_turn(&world.agents, turn_text, &ctx))
 }
 
 /// 成本落账：七键成本行追加到 `run_dir/audit/cost.jsonl`（内存累计基线 O(1)，只落增量）。
@@ -991,16 +1035,77 @@ fn degrade_count(world: &World) -> u64 {
     total
 }
 
-/// 读断点档：取快照器目录（`<run_dir 名>_snapshot`）内最新的
-/// `checkpoint-<generation>-<round>.json`。
+/// 读断点档：优先按 `meta.json` 指纹选档；缺 `meta.json` 时才退回目录内最新档
+/// （兼容尚未写链头的旧测试夹具）。
 ///
 /// 目录与档名前缀都取**写侧口径**（`kernel::store::checkpoint` 的落盘面：
 /// `meta.json` + `checkpoint-<gen>-<round>.json`，落在 `Checkpointer::new` 给的目录里）。
 /// 读写两侧必须同一口径——写侧落 `<run_dir>_snapshot/checkpoint-*.json`、读侧却去
 /// `run_dir` 找 `snapshot-*.json`，则写出的档永远读不回来（E24 写读不闭合）。
+/// `meta.json` 在而没有任何档与它对账 ⇒ fail-closed，不改选更新的孤立档。
 fn read_checkpoint(run_dir: &Path) -> Result<serde_json::Value, Rewind> {
     let dir = crate::asm::world::snapshot_dir(run_dir);
-    let entries = fs::read_dir(&dir).map_err(|_| Rewind::MissingCheckpoint)?;
+    let meta_path = dir.join("meta.json");
+    if meta_path.is_file() {
+        return read_checkpoint_honoring_meta(&dir, &meta_path);
+    }
+    read_newest_checkpoint(&dir)
+}
+
+/// 按 `meta.json` 五键对账选出活跃档。
+fn read_checkpoint_honoring_meta(
+    dir: &Path,
+    meta_path: &Path,
+) -> Result<serde_json::Value, Rewind> {
+    let meta_text = fs::read_to_string(meta_path).map_err(|_| Rewind::MissingCheckpoint)?;
+    let meta: kernel::store::checkpoint::Meta =
+        serde_json::from_str(&meta_text).map_err(|_| Rewind::MissingCheckpoint)?;
+    let entries = fs::read_dir(dir).map_err(|_| Rewind::MissingCheckpoint)?;
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if !name.starts_with("checkpoint-") || !name.ends_with(".json") || name.contains(".json.") {
+            continue;
+        }
+        let Ok(text) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(document) = serde_json::from_str::<serde_json::Value>(&text) else {
+            continue;
+        };
+        let generation = document
+            .get("generation")
+            .and_then(serde_json::Value::as_i64);
+        let created = document
+            .get("created_wall")
+            .and_then(serde_json::Value::as_str);
+        let head = document.get("head_fingerprint");
+        let prev = document.get("prev_fingerprint");
+        let head_ok = head
+            .and_then(|v| serde_json::from_value::<kernel::schema::model::Digest>(v.clone()).ok())
+            .is_some_and(|fp| fp == meta.head_fingerprint);
+        let prev_ok = prev
+            .and_then(|v| serde_json::from_value::<kernel::schema::model::Digest>(v.clone()).ok())
+            .is_some_and(|fp| fp == meta.prev_fingerprint);
+        if generation == Some(meta.generation)
+            && created == Some(meta.created_wall.as_str())
+            && head_ok
+            && prev_ok
+        {
+            return Ok(document);
+        }
+    }
+    Err(Rewind::MissingCheckpoint)
+}
+
+/// 缺 `meta.json` 时的旧口径：取 `(generation, round)` 最大的档。
+fn read_newest_checkpoint(dir: &Path) -> Result<serde_json::Value, Rewind> {
+    let entries = fs::read_dir(dir).map_err(|_| Rewind::MissingCheckpoint)?;
     let mut best: Option<(i64, i64, PathBuf)> = None;
     for entry in entries.flatten() {
         let raw = entry.file_name();
@@ -1013,6 +1118,9 @@ fn read_checkpoint(run_dir: &Path) -> Result<serde_json::Value, Rewind> {
         else {
             continue;
         };
+        if rest.contains('.') {
+            continue;
+        }
         let Some((generation, round)) = rest.split_once('-') else {
             continue;
         };

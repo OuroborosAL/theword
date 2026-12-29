@@ -39,9 +39,14 @@ pub fn conf_of(raw: &str, default: f64) -> f64 {
 /// - 只有开围栏没有闭围栏（围栏不成对）⇒ 原样返回整段文本，一个字符都不吞；
 /// - 整段没有围栏 ⇒ 正文就是整段（只剥首尾空白）。
 pub fn strip_fence(text: &str) -> &str {
+    let trimmed = text.trim();
+    // 已是合法 JSON ⇒ 不改写。pretty JSON 字符串里的 ``` 不是围栏。
+    if serde_json::from_str::<Value>(trimmed).is_ok() {
+        return trimmed;
+    }
     // 无围栏 ⇒ 正文即整段（剥首尾空白）。
     let Some(open) = text.find("```") else {
-        return text.trim();
+        return trimmed;
     };
     // 开围栏行结束（信息串行）之后的下一行才是正文起处。
     let after = open + 3;
@@ -107,8 +112,7 @@ pub fn strip_prompt_echo(reply: &str) -> Option<&str> {
 ///
 /// - 根值闭合（正文后面还挂着垃圾或半截）⇒ 交出根值那一段，后缀截掉（同参照实现的
 ///   「根闭合(后缀垃圾截掉)」口径）；
-/// - 根值没闭合（真截断）⇒ 从后往前取最后一个已经闭合的**嵌套完整值**交出
-///   （同参照实现「从后往前试切」的取向）；
+/// - 根值没闭合（真截断）⇒ `None`。不得把已闭合的嵌套内层值提升为根答复；
 /// - 括号错配 / 没有 JSON 段 ⇒ `None`（同参照实现的 `salvage_failed` 口径）。
 ///
 /// 交出的片段一定是可解析的 JSON（每次交出前都过一次 `serde_json` 复核），消费方
@@ -131,13 +135,7 @@ pub fn salvage_truncated_json(text: &str) -> Option<&str> {
             .map(|_| candidate);
     }
 
-    // 根值没闭合（真截断）⇒ 从后往前取最后一个已经闭合的嵌套完整值。
-    for (from, to) in cuts.nested.iter().rev() {
-        let candidate = &region[*from..*to];
-        if serde_json::from_str::<Value>(candidate).is_ok() {
-            return Some(candidate);
-        }
-    }
+    // 根值没闭合（真截断）⇒ 不提升嵌套内层值，交给调用方重试或失败。
     None
 }
 
@@ -146,12 +144,10 @@ pub fn salvage_truncated_json(text: &str) -> Option<&str> {
 struct Cuts {
     /// 根值闭合处的字节偏移（相对 JSON 段起点，左闭右开）。
     root_end: Option<usize>,
-    /// 已经闭合的嵌套完整值的字节跨度（相对 JSON 段起点，左闭右开）。
-    nested: Vec<(usize, usize)>,
 }
 
-/// 括号栈的一层：值的起点字节偏移 + 期望的闭合字节。
-type Frame = (usize, u8);
+/// 括号栈的一层：期望的闭合字节。
+type Frame = u8;
 
 /// 取开括号对应的闭括号字节。
 fn closer_of(open: u8) -> u8 {
@@ -176,7 +172,7 @@ fn scan(bytes: &[u8]) -> Cuts {
     }
 
     let mut stack: Vec<Frame> = Vec::new();
-    stack.push((0, closer_of(bytes[0])));
+    stack.push(closer_of(bytes[0]));
     let mut in_string = false;
     // 以「前一字节」结尾的连续反斜杠计数（奇数 ⇒ 前一字节转义了当前字节）。
     let mut backslash_run: usize = 0;
@@ -196,10 +192,10 @@ fn scan(bytes: &[u8]) -> Cuts {
         } else {
             match cur {
                 b'"' => in_string = true,
-                b'{' | b'[' => stack.push((idx, closer_of(cur))),
+                b'{' | b'[' => stack.push(closer_of(cur)),
                 b'}' | b']' => {
                     // 括号错配（栈空或对不上）⇒ 不可解析，整段放弃。
-                    let Some((from, expect)) = stack.pop() else {
+                    let Some(expect) = stack.pop() else {
                         return Cuts::default();
                     };
                     if expect != cur {
@@ -210,7 +206,6 @@ fn scan(bytes: &[u8]) -> Cuts {
                         cuts.root_end = Some(idx + 1);
                         return cuts;
                     }
-                    cuts.nested.push((from, idx + 1));
                 }
                 _ => {}
             }

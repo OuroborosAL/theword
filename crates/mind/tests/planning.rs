@@ -29,6 +29,7 @@ fn block_on<F: Future>(future: F) -> F::Output {
 
 use kernel::schema::consts::{Domain, Model};
 use kernel::schema::port::{Ask, Ctx, Kind, Ledger, Loud, Pending, Reply, Request, Sink};
+use kernel::schema::tuning::STALL_LIMIT;
 use mind::sim::agent_state::{Key, States};
 use mind::sim::drives::Plan;
 use mind::sim::planning::{
@@ -282,6 +283,30 @@ fn should_replan_needs_both_hysteresis_and_debounce() {
 }
 
 #[test]
+fn stall_update_caps_prog_at_stall_limit() {
+    let mut plan = plan();
+    let ceiling = f32::from(STALL_LIMIT);
+    for _ in 0..8 {
+        stall_update(&mut plan, false);
+    }
+    assert!(
+        (plan.prog - ceiling).abs() < f32::EPSILON,
+        "连续进展不得把 prog 抬过 STALL_LIMIT，实际 {}",
+        plan.prog
+    );
+    assert!(!plan.stall);
+
+    // 落盘若带着超上限净值，下一拍先钳回合同再推进，避免要用上百次停滞才能触底。
+    plan.prog = 100.0;
+    stall_update(&mut plan, true);
+    assert!(
+        (plan.prog - (ceiling - 1.0)).abs() < f32::EPSILON,
+        "超上限 prog 应先钳到 STALL_LIMIT 再减步长，实际 {}",
+        plan.prog
+    );
+}
+
+#[test]
 fn normal_baseline_is_derived_and_reproducible() {
     // 两档数值由回包给出（`temperature` / `crowd`，取值域 0..1 由 schema 承载），
     // 代码只知端点、零词典：不再从域事实串折算。
@@ -299,6 +324,11 @@ fn normal_baseline_is_derived_and_reproducible() {
     // 时钟取常态正午（时代描述里没有日内时辰）。
     assert!((first.hour - 12.0).abs() < f64::EPSILON);
     assert!(first.daylight > 0.0);
+
+    // 相对式与时辰同时出现时，时辰必须写入 clock，不能被相对式短路成正午。
+    let mixed = block_on(derive_normal_baseline(&fake, "子时三日后的港口", &mut book));
+    assert!((mixed.hour - 0.0).abs() < f64::EPSILON);
+    assert_eq!(mixed.daylight, 0.0);
     // 未走降级 ⇒ 账本空。
     assert!(book.counts().is_empty());
 }
@@ -423,6 +453,27 @@ fn baseline_faults_map_to_five_distinct_kinds() {
     );
     // 回落路径两档取中性值。
     assert!((over_cap_baseline.temperature - 0.5).abs() < f32::EPSILON);
+
+    // 某行超过 schema maxLength ⇒ 同样按不可解析回落，不截断。
+    let too_long = "字".repeat(121);
+    let over_len_text =
+        format!(r#"{{"domains":{{"气候":["{too_long}"]}},"temperature":0.2,"crowd":0.8}}"#);
+    let mut over_len_book = ledger();
+    let over_len = Fake::replying(&over_len_text);
+    let over_len_baseline = block_on(derive_normal_baseline(
+        &over_len,
+        "临海的城",
+        &mut over_len_book,
+    ));
+    assert_eq!(
+        over_len_book
+            .counts()
+            .get(&("degrade", Kind::AdapterBadJson))
+            .copied(),
+        Some(1)
+    );
+    assert!((over_len_baseline.temperature - 0.5).abs() < f32::EPSILON);
+    assert!((over_len_baseline.crowd - 0.5).abs() < f32::EPSILON);
 }
 
 #[test]

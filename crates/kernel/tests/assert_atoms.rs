@@ -1,4 +1,4 @@
-//! 出境闸：缺字段一律在返回前被拒；41 个 `Model` 各喂一次缺字段载荷。
+//! 出境闸：缺字段一律在返回前被拒；每个 `Model` 各喂一次缺字段载荷。
 
 use kernel::schema::chat_json::{Error, Fields, assert_atoms};
 use kernel::schema::consts::{Domain, Model};
@@ -30,8 +30,8 @@ fn complete_fields_pass_the_gate() {
 }
 
 #[test]
-fn all_forty_one_llm_kinds_are_rejected_when_a_field_is_missing() {
-    assert_eq!(Model::ALL.len(), 41);
+fn all_llm_kinds_are_rejected_when_a_field_is_missing() {
+    assert_eq!(Model::ALL.len(), 42);
 
     let present = ["s"];
     let missing = ["p"];
@@ -53,9 +53,9 @@ fn all_forty_one_llm_kinds_are_rejected_when_a_field_is_missing() {
 }
 
 #[test]
-fn all_forty_one_llm_kinds_pass_when_no_field_is_missing() {
-    // 41 个位点各走一次完整载荷：闸只拒「缺字段」，不按位点误伤完整载荷。
-    assert_eq!(Model::ALL.len(), 41);
+fn all_llm_kinds_pass_when_no_field_is_missing() {
+    // 各位点各走一次完整载荷：闸只拒「缺字段」，不按位点误伤完整载荷。
+    assert_eq!(Model::ALL.len(), 42);
 
     let present = ["s", "p", "o"];
     let missing: [&str; 0] = [];

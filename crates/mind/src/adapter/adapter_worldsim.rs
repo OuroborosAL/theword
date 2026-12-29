@@ -431,6 +431,7 @@ pub fn load_material_pack<R: std::io::Read>(r: R) -> Result<View, Error> {
 pub fn build_story_world_view(pack: &Pack) -> Result<View, Error> {
     pack.validate().map_err(map_pack_error)?;
     check_pack_shape(pack)?;
+    check_clock_consistency(pack, pack.events())?;
     let index = pack.index().clone();
     let cap = index.per_turn;
     build_view(pack, pack.events().to_vec(), cap, index, Vec::new())
@@ -451,6 +452,7 @@ pub fn load_world(input: Input<'_>) -> Result<View, Error> {
     };
     pack.validate().map_err(map_pack_error)?;
     check_pack_shape(&pack)?;
+    check_clock_consistency(&pack, pack.events())?;
 
     let mut reports: Vec<Report> = Vec::new();
     let events = match input.events_path {
@@ -472,6 +474,7 @@ pub fn load_world(input: Input<'_>) -> Result<View, Error> {
         }
         None => pack.events().to_vec(),
     };
+    check_clock_consistency(&pack, &events)?;
 
     let cap = input.per_turn.or(pack.index().per_turn);
     let index = pack.index().clone();
@@ -645,6 +648,104 @@ fn read_events_jsonl<R: std::io::Read>(r: R, strict: bool) -> Result<(Vec<Event>
     Ok((events, degraded))
 }
 
+/// 活钟条目：与 `pack.clock()` 对照的唯一持久钟，不另立第三套钟。
+#[derive(Debug)]
+struct LiveClock {
+    /// 回合号。
+    turn: i64,
+    /// 日内小时；未知即缺席。
+    hour: Option<f64>,
+    /// 时钟刻。
+    tick: i64,
+    /// 世界日序；未知即缺席。
+    day: Option<u32>,
+}
+
+/// 从 `world_state.entries["clock"]` 读活钟；条目缺席即 `None`，形状坏即失败。
+fn live_clock_from_entries(pack: &Pack) -> Result<Option<LiveClock>, Error> {
+    let Some(entry) = pack.world_state().entries.get("clock") else {
+        return Ok(None);
+    };
+    let Some(map) = entry.value.as_object() else {
+        return Err(Error::Schema(material_pack::Error::ClockStateMismatch {
+            field: "clock",
+        }));
+    };
+    let Some(turn) = map.get("turn").and_then(Value::as_i64) else {
+        return Err(Error::MissingKey { key: "clock.turn" });
+    };
+    let hour = match map.get("hour") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            value
+                .as_f64()
+                .ok_or(Error::MissingKey { key: "clock.hour" })?,
+        ),
+    };
+    let tick = match map.get("tick") {
+        None => 0,
+        Some(value) => value
+            .as_i64()
+            .ok_or(Error::MissingKey { key: "clock.tick" })?,
+    };
+    let day = match map.get("day") {
+        None | Some(Value::Null) => None,
+        Some(value) => Some(
+            value
+                .as_u64()
+                .and_then(|raw| u32::try_from(raw).ok())
+                .ok_or(Error::MissingKey { key: "clock.day" })?,
+        ),
+    };
+    Ok(Some(LiveClock {
+        turn,
+        hour,
+        tick,
+        day,
+    }))
+}
+
+/// 装载 / 校验面：`pack.clock`、活钟条目、事件回合跨度必须同向。
+///
+/// 事件 `when.turn` 可以落后于提交后的装配钟（提交把回合号 +1），但不得超前。
+/// `entries["clock"]` 在场时，其 `turn` / `hour` / `tick` 必须等于 `pack.clock()`；
+/// 日序两边都在场时也必须相等。
+fn check_clock_consistency(pack: &Pack, events: &[Event]) -> Result<(), Error> {
+    let clock = pack.clock();
+    if let Some(live) = live_clock_from_entries(pack)? {
+        if live.turn != clock.turn {
+            return Err(Error::Schema(material_pack::Error::ClockStateMismatch {
+                field: "turn",
+            }));
+        }
+        if live.hour != clock.hour {
+            return Err(Error::Schema(material_pack::Error::ClockStateMismatch {
+                field: "hour",
+            }));
+        }
+        if live.tick != clock.tick {
+            return Err(Error::Schema(material_pack::Error::ClockStateMismatch {
+                field: "tick",
+            }));
+        }
+        if let (Some(pack_day), Some(live_day)) = (clock.day, live.day)
+            && pack_day != live_day
+        {
+            return Err(Error::Schema(material_pack::Error::ClockStateMismatch {
+                field: "day",
+            }));
+        }
+    }
+    if let Some(max_turn) = events.iter().map(|event| event.when.turn).max()
+        && max_turn > clock.turn
+    {
+        return Err(Error::Schema(material_pack::Error::ClockStateMismatch {
+            field: "turn",
+        }));
+    }
+    Ok(())
+}
+
 /// 装配视图（叙事面派生 + 索引面改写 + 读面报告并入）。
 fn build_view(
     pack: &Pack,
@@ -653,7 +754,13 @@ fn build_view(
     mut index: Index,
     reports: Vec<Report>,
 ) -> Result<View, Error> {
-    let clock = pack.clock().clone();
+    check_clock_consistency(pack, &events)?;
+    let mut clock = pack.clock().clone();
+    if clock.day.is_none()
+        && let Some(live) = live_clock_from_entries(pack)?
+    {
+        clock.day = live.day;
+    }
     let hour = clock.hour;
     let turn = u32::try_from(clock.turn).map_err(|_| Error::MissingKey { key: "clock.turn" })?;
     let tick = u32::try_from(clock.tick).map_err(|_| Error::MissingKey { key: "clock.tick" })?;

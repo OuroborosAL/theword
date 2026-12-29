@@ -32,7 +32,7 @@
 //!   本层原样返回聚合文本（不重复剥围栏）；**截断抢救也不在本层**——抢救出不出由
 //!   `jsonsafe` 判（§11.7.10：抢救不出 ⇒ `state = Failed` + 非空 `notes`）。
 //!
-//! [`build_http_client`] 吃配置面，在**建 `reqwest::Client` 时**完成三步——
+//! [`build_http_client`] 吃配置面，在**建 HTTP 客户端时**完成三步——
 //! ① 解析 `host` 的**全部**地址（IP 字面量不解析，直接用本身）；
 //! ② 逐个地址过 [`validate_target`]（白名单先判、分类后判），任一不过即
 //!    `Err(Error::Config { why: Why::BadHost { .. } })`，**一个请求都不发出去**；
@@ -62,10 +62,13 @@
 //!    `client` 片若保持字段私有，须另给同名的 crate 内访问器。
 
 use core::fmt::Write;
+use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use futures_util::StreamExt;
+use kernel::schema::port::Cancel;
 use kernel::schema::tuning::{
     CONTROL_MODEL_LOAD_PATH, CONTROL_MODEL_UNLOAD_PATH, CONTROL_VRAM_PATH, HEAD,
     LLM_CLIENT_IDLE_TIMEOUT_S, LLM_CLIENT_PROBE_BUDGET_S, UNLOAD_BUDGET,
@@ -100,12 +103,14 @@ pub const IDLE_TIMEOUT: Duration = Duration::from_secs(LLM_CLIENT_IDLE_TIMEOUT_S
 pub const MAX_BODY_BYTES: usize = 32 * 1024 * 1024;
 
 mod circuit;
+mod http;
 mod sse;
 mod throttle;
 
 pub(crate) use circuit::CIRCUIT_OPEN_MARKER;
 use circuit::should_trip_circuit;
 pub use circuit::{CircuitBreaker, CircuitConfig, CircuitState};
+pub use http::Error as HttpError;
 pub(crate) use sse::RawReply;
 pub use sse::read_sse;
 use sse::{
@@ -292,8 +297,8 @@ impl Reject {
 /// 字段：`client`（连接池）、`base`（基址 URL）、`cfg`（配置面，只读）。
 #[derive(Clone, Debug)]
 pub struct Transport {
-    client: reqwest::Client,
-    base: reqwest::Url,
+    client: http::Client,
+    base: http::Url,
     cfg: Config,
     pub(crate) usage_events: std::sync::Arc<std::sync::Mutex<Option<Vec<UsageEvent>>>>,
     pub(crate) response_diagnostics:
@@ -302,6 +307,8 @@ pub struct Transport {
     circuit: CircuitBreaker,
     reasoning_effort: Option<String>,
     seed: Option<u64>,
+    /// Shared cancel slot: clones observe the same bound token.
+    cancel: Arc<Mutex<Option<Cancel>>>,
 }
 
 /// Explicitly enabled, bounded response excerpt. It may contain sensitive model output.
@@ -525,11 +532,8 @@ impl ChatBody {
 
 /// 建一次 HTTP 客户端：rustls 后端、禁系统代理、禁重定向、**地址钉定**（§11.7.6 / §6.8）。
 ///
-/// 全仓唯一能构造 `reqwest::Client` 的地方（§1.6 边界 1）。TLS 后端由依赖面
-/// 保证（工作区 `reqwest` 是 `default-features = false` + `rustls-tls`，不含
-/// `native-tls` / `openssl`）；系统代理用 `no_proxy()` 关掉；重定向用
-/// `Policy::none()` 建客户端时一次性关掉（§6.7：不存在「某个调用点忘了设」的
-/// 漏口）。
+/// 全仓唯一能构造 HTTP 客户端的地方（§1.6 边界 1）。TLS 后端是 rustls；
+/// 系统代理不读取；重定向不跟随。
 ///
 /// 0. **主机名闸** [`check_hostname`]（域名主机才走；IP 字面量不过闸）：命中封禁名 ⇒
 ///    `Err(Error::Config { why: Why::BadHost { reason: Reject::MetadataHost } })`，
@@ -552,27 +556,16 @@ impl ChatBody {
 /// 变量名没声明（`api_key_env` 为 `None`）⇒ **不带** `Authorization` 头。
 /// env 读取点的分布不变：`std::env::var` 在 `rewrite/crates/` 下的命中集合恰为
 /// `app/src/config.rs` 三处 + `llm_client/src/client.rs` 一处（`03-推理后端与客户端.md:350`）。
-pub fn build_http_client(cfg: &Config) -> Result<reqwest::Client, Error> {
-    let mut builder = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none());
-    // 凭据头：命中即追加（`default_headers` ⇒ 每个请求都带，§6.8 凭据条）。
-    if let Some(value) = cfg.credential().map_err(|why| Error::Config { why })? {
-        let mut headers = reqwest::header::HeaderMap::new();
-        headers.insert(reqwest::header::AUTHORIZATION, value);
-        builder = builder.default_headers(headers);
-    }
-    // IP 字面量主机不经过 DNS ⇒ 无「二次解析」可言：直接过闸、不钉定。
-    match cfg.host.parse::<IpAddr>() {
-        Ok(ip) => check_ip(cfg, ip).map_err(|why| Error::Config { why })?,
-        Err(_) => {
-            // 主机名闸（`check_host` 头部，**先于 DNS**）：命中封禁名 ⇒ 构造期即拒，
-            // **不发出任何解析**。
-            let verified = check_host(cfg).map_err(|why| Error::Config { why })?;
-            builder = builder.resolve_to_addrs(&cfg.host, &verified);
+pub fn build_http_client(cfg: &Config) -> Result<http::Client, Error> {
+    let authorization = cfg.credential().map_err(|why| Error::Config { why })?;
+    let pinned = match cfg.host.parse::<IpAddr>() {
+        Ok(ip) => {
+            check_ip(cfg, ip).map_err(|why| Error::Config { why })?;
+            vec![SocketAddr::new(ip, cfg.port)]
         }
-    }
-    builder.build().map_err(Error::Transport)
+        Err(_) => check_host(cfg).map_err(|why| Error::Config { why })?,
+    };
+    http::Client::new(pinned, authorization).map_err(Error::Transport)
 }
 
 /// 单个地址过闸：**白名单先判、分类后判**（§6.8），失败 ⇒ `Why::BadHost`。
@@ -776,10 +769,10 @@ impl Transport {
     /// 白名单先判、分类后判，§6.8）与端口闸（`Config::validate` 已判零端口）。
     ///
     /// 地址**钉定**在 [`build_http_client`]（建客户端时才能 `resolve_to_addrs`）；
-    /// 本构造器拿的是已建好的 `&reqwest::Client`，故只复跑校验、不重复钉定。因此
+    /// 本构造器拿的是已建好的 `&http::Client`，故只复跑校验、不重复钉定。因此
     /// `Transport::new` 只有在客户端由同一份配置经 [`build_http_client`] 建出时才与
     /// 钉定口径一致——这是唯一装配点（`Client::new`）的实际做法。
-    pub fn new(client: &reqwest::Client, cfg: Config) -> Result<Transport, Error> {
+    pub fn new(client: &http::Client, cfg: Config) -> Result<Transport, Error> {
         let base = base_url(&cfg)?;
         check_scheme(&base).map_err(|_reject| Error::Config {
             why: Why::BadScheme {
@@ -805,12 +798,13 @@ impl Transport {
             circuit: CircuitBreaker::disabled(),
             reasoning_effort: Some("none".to_owned()),
             seed: None,
+            cancel: Arc::new(Mutex::new(None)),
         })
     }
 
     /// 供 [`crate::client::Client::new`] 复用已经完成 DNS 解析与地址钉定的客户端，
     /// 避免在构造期重复做阻塞 DNS 查询。
-    pub(crate) fn new_verified(client: &reqwest::Client, cfg: Config) -> Result<Transport, Error> {
+    pub(crate) fn new_verified(client: &http::Client, cfg: Config) -> Result<Transport, Error> {
         let base = base_url(&cfg)?;
         check_scheme(&base).map_err(|_reject| Error::Config {
             why: Why::BadScheme {
@@ -827,7 +821,42 @@ impl Transport {
             circuit: CircuitBreaker::disabled(),
             reasoning_effort: Some("none".to_owned()),
             seed: None,
+            cancel: Arc::new(Mutex::new(None)),
         })
+    }
+
+    /// Bind a cancel token observed by in-flight generation and unload.
+    ///
+    /// Clones share the same slot, so binding on `Client::transport().clone()` also
+    /// covers later `chat_json` calls on the original client.
+    pub fn bind_cancel(&self, cancel: Cancel) {
+        let mut slot = match self.cancel.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        *slot = Some(cancel);
+    }
+
+    fn bound_cancel(&self) -> Option<Cancel> {
+        let slot = match self.cancel.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        slot.clone()
+    }
+
+    async fn cancelled_or<T>(&self, fut: impl Future<Output = T>) -> Result<T, Error> {
+        let Some(cancel) = self.bound_cancel() else {
+            return Ok(fut.await);
+        };
+        if cancel.is_cancelled() {
+            return Err(cancelled_error());
+        }
+        tokio::select! {
+            biased;
+            () = wait_cancel_token(cancel) => Err(cancelled_error()),
+            out = fut => Ok(out),
+        }
     }
 
     pub(crate) fn set_throttle(&mut self, config: crate::client::ThrottleConfig) {
@@ -926,8 +955,8 @@ impl Transport {
         let url = self.join(Route::ModelUnload.path())?;
         let body = serde_json::json!({ "instance_id": instance_id });
         let (status, payload) = self
-            .post(url, &body, Duration::from_secs(UNLOAD_BUDGET))
-            .await?;
+            .cancelled_or(self.post(url, &body, Duration::from_secs(UNLOAD_BUDGET)))
+            .await??;
         decode_json(&payload).ok_or_else(|| Error::BadStatus {
             status,
             body_head: body_head(&payload),
@@ -966,17 +995,23 @@ impl Transport {
     ) -> Result<RawReply, Error> {
         self.circuit.check()?;
         let mut probe_guard = self.circuit.acquire_probe_guard();
-        let result = self.chat_completions_inner(body, timeout).await;
+        let result = self
+            .cancelled_or(self.chat_completions_inner(body, timeout))
+            .await
+            .and_then(|inner| inner);
         match &result {
             Ok(_) => {
-                probe_guard.armed = false;
                 self.circuit.record_success();
+                probe_guard.armed = false;
             }
             Err(err) => {
-                probe_guard.armed = false;
-                if should_trip_circuit(err) {
+                // A finished HalfOpen probe must release occupancy. Any probe
+                // error re-opens the breaker; Closed still counts only trip-worthy
+                // failures. Record before disarming so Drop cannot race the update.
+                if self.circuit.state() == CircuitState::HalfOpen || should_trip_circuit(err) {
                     self.circuit.record_failure();
                 }
+                probe_guard.armed = false;
             }
         }
         result
@@ -1004,15 +1039,13 @@ impl Transport {
         let url = self.join(CHAT_PATH)?;
         let started = tokio::time::Instant::now();
         // `RequestBuilder::json` 不返回 `Result`：序列化失败在 `.send()` 处表现为
-        // `reqwest::Error`（`Error::Transport`）。
-        let request = self.client.post(url).json(body);
-        let response = tokio::time::timeout(timeout, request.send())
+        let response = tokio::time::timeout(timeout, self.client.post_json(url, body))
             .await
             .map_err(|_elapsed| Error::QueueBudget {
                 waited_ms: millis(timeout),
             })?
             .map_err(Error::Transport)?;
-        let status = response.status().as_u16();
+        let status = response.status();
         let retry_after_s = retry_after_s(&response);
         let remaining = timeout.saturating_sub(started.elapsed());
         if !(200..300).contains(&status) {
@@ -1023,7 +1056,7 @@ impl Transport {
         if body.stream {
             let chunks = response
                 .bytes_stream()
-                .map(|item| item.map(|bytes| bytes.to_vec()).map_err(Error::Transport));
+                .map(|item| item.map_err(Error::Transport));
             let outcome =
                 read_sse_inner(chunks, remaining, IDLE_TIMEOUT, MAX_BODY_BYTES, started).await?;
             let reply = aggregate_parsed(outcome.chunks, outcome.ttft_ms, outcome.total_ms);
@@ -1071,7 +1104,7 @@ impl Transport {
     }
 
     /// 基址 + 端点路径（§6.4：路径一律经 `base.join(..)`，不拼字符串）。
-    fn join(&self, path: &str) -> Result<reqwest::Url, Error> {
+    fn join(&self, path: &str) -> Result<http::Url, Error> {
         self.base.join(path).map_err(|_err| Error::Config {
             why: Why::BadScheme {
                 scheme: self.cfg.scheme.clone(),
@@ -1080,41 +1113,43 @@ impl Transport {
     }
 
     /// `GET` + 预算 + 状态码映射。
-    async fn get(&self, url: reqwest::Url, budget: Duration) -> Result<(u16, Vec<u8>), Error> {
-        let request = self.client.get(url);
-        let response = tokio::time::timeout(budget, request.send())
+    async fn get(&self, url: http::Url, budget: Duration) -> Result<(u16, Vec<u8>), Error> {
+        let started = tokio::time::Instant::now();
+        let response = tokio::time::timeout(budget, self.client.get(url))
             .await
             .map_err(|_elapsed| Error::QueueBudget {
                 waited_ms: millis(budget),
             })?
             .map_err(Error::Transport)?;
-        self.read_body(response, budget).await
+        self.read_body(response, remaining_budget(budget, started.elapsed()))
+            .await
     }
 
     /// `POST` + JSON 请求体 + 预算 + 状态码映射（控制面写端点专用）。
     async fn post(
         &self,
-        url: reqwest::Url,
+        url: http::Url,
         body: &serde_json::Value,
         budget: Duration,
     ) -> Result<(u16, Vec<u8>), Error> {
-        let request = self.client.post(url).json(body);
-        let response = tokio::time::timeout(budget, request.send())
+        let started = tokio::time::Instant::now();
+        let response = tokio::time::timeout(budget, self.client.post_json(url, body))
             .await
             .map_err(|_elapsed| Error::QueueBudget {
                 waited_ms: millis(budget),
             })?
             .map_err(Error::Transport)?;
-        self.read_body(response, budget).await
+        self.read_body(response, remaining_budget(budget, started.elapsed()))
+            .await
     }
 
     /// 读应答体并做状态码映射（`2xx` ⇒ 原样上抛，其余 ⇒ [`map_status`]）。
     async fn read_body(
         &self,
-        response: reqwest::Response,
+        response: http::Response,
         budget: Duration,
     ) -> Result<(u16, Vec<u8>), Error> {
-        let status = response.status().as_u16();
+        let status = response.status();
         let retry_after_s = retry_after_s(&response);
         let body = read_limited_bytes(response, budget, MAX_BODY_BYTES).await?;
         if !(200..300).contains(&status) {
@@ -1124,16 +1159,39 @@ impl Transport {
     }
 }
 
+fn remaining_budget(budget: Duration, elapsed: Duration) -> Duration {
+    budget.saturating_sub(elapsed)
+}
+
+/// Cancel maps to a non-retryable 499 so jsonsafe does not backoff after Ctrl-C.
+fn cancelled_error() -> Error {
+    Error::BadStatus {
+        status: 499,
+        body_head: "cancelled".to_string(),
+    }
+}
+
+async fn wait_cancel_token(cancel: Cancel) {
+    if cancel.is_cancelled() {
+        return;
+    }
+    let mut ticker = tokio::time::interval(Duration::from_millis(50));
+    loop {
+        ticker.tick().await;
+        if cancel.is_cancelled() {
+            return;
+        }
+    }
+}
+
 /// 从应答头取 `Retry-After` 的秒数（delta-seconds 形态）。
 ///
 /// 只认 delta-seconds（`Retry-After: 7`）；HTTP-date 形态**不解析** ⇒ `None`
 /// （本项目的推理服务回的是 delta-seconds；日期形态需要「当前时刻」基准，传输层
 /// 不读墙钟，见 §6.6 不变量 5 的单调钟收敛口径）。
-fn retry_after_s(response: &reqwest::Response) -> Option<u64> {
+fn retry_after_s(response: &http::Response) -> Option<u64> {
     response
-        .headers()
-        .get(reqwest::header::RETRY_AFTER)
-        .and_then(|value| value.to_str().ok())
+        .header("retry-after")
         .and_then(|text| text.trim().parse::<u64>().ok())
 }
 
@@ -1175,7 +1233,7 @@ pub fn map_status(status: u16, retry_after_s: Option<u64>, body: &[u8]) -> Error
 ///
 /// `Url::parse` 对 `file://` / `ftp://` / `unix://` 都解析成功，故 scheme 闸必须
 /// 独立存在（§6.8）。
-pub fn check_scheme(url: &reqwest::Url) -> Result<(), Reject> {
+pub fn check_scheme(url: &http::Url) -> Result<(), Reject> {
     match url.scheme() {
         "http" | "https" => Ok(()),
         _ => Err(Reject::NotHttp),
@@ -1285,7 +1343,7 @@ pub fn validate_target(ip: IpAddr, allow: &[Cidr]) -> Result<(), Reject> {
 /// 基址 URL：`<scheme>://<host>:<port>/`（IPv6 字面量加方括号）。
 ///
 /// 拼装进已有 `String`（`core::fmt::Write` + `write!`），不产生中间 `String`。
-fn base_url(cfg: &Config) -> Result<reqwest::Url, Error> {
+fn base_url(cfg: &Config) -> Result<http::Url, Error> {
     let mut text = String::with_capacity(64);
     // `write!` 进已有 `String`：写入永不失败，失败面只在外层 `Url::parse`。
     match cfg.host.parse::<Ipv6Addr>() {
@@ -1296,7 +1354,7 @@ fn base_url(cfg: &Config) -> Result<reqwest::Url, Error> {
             let _ = write!(text, "{}://{}:{}/", cfg.scheme, cfg.host, cfg.port);
         }
     }
-    reqwest::Url::parse(&text).map_err(|_err| Error::Config {
+    http::Url::parse(&text).map_err(|_err| Error::Config {
         why: Why::BadScheme {
             scheme: cfg.scheme.clone(),
         },

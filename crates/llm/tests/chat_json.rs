@@ -218,6 +218,23 @@ async fn chat_select_exit_returns_the_hit_index() {
     assert_eq!(picked, Some(2), "命中下标必须是载荷里的选择值");
 }
 
+/// 选择出口读取 jsonsafe 已抢救的 `obj`，不回读带后缀的原文。
+#[tokio::test]
+async fn chat_select_reads_salvaged_obj_not_raw_text() {
+    const SSE_SALVAGED_CHOICE: &str = concat!(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2} trailing\"}}]}\n\n",
+        "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":3,\"completion_tokens\":2,\"total_tokens\":5}}\n\n",
+        "data: [DONE]\n\n",
+    );
+    let port = spawn_mock(vec![(200, SSE_SALVAGED_CHOICE)]);
+    let client = client_for(port);
+    let (picked, _row) = client
+        .chat_select_audit(&request(), &context())
+        .await
+        .expect("选择调用");
+    assert_eq!(picked, Some(2), "抢救后的 obj 必须能选出下标");
+}
+
 /// 选择出口：无命中 ⇒ `Ok(None)`，不与 `Ok(Some(0))` 混淆。
 #[tokio::test]
 async fn chat_select_exit_returns_none_when_no_hit() {

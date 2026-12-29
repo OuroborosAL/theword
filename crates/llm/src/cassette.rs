@@ -83,6 +83,53 @@ pub enum CassetteError {
     },
 }
 
+/// 会改变回包、因而必须进入磁带哈希的线上身份。
+///
+/// `captured == false` 表示未从客户端捕获：哈希退回 `Request.model`，且
+/// `reasoning_effort` / `seed` 按缺席处理。`captured == true` 时三项以本结构为准
+/// （`model == None` 仍退回 `Request.model`）。
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WireIdentity {
+    /// 覆盖后的模型名；`None` 表示使用请求里的 `model`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// 线上 `reasoning_effort`；省略该字段时为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
+    /// 线上采样 `seed`；省略该字段时为 `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seed: Option<u64>,
+    /// 是否已从客户端捕获身份（捕获后 effort/seed 以本结构为准）。
+    #[serde(default)]
+    pub captured: bool,
+}
+
+/// 将请求字段与线上身份编成确定性文本后做 [`hash_request`]。
+#[must_use]
+pub fn hash_wire_request(
+    model: &str,
+    kind: &str,
+    system: &str,
+    user: &str,
+    schema_json: Option<&str>,
+    temperature: f64,
+    reasoning_effort: Option<&str>,
+    seed: Option<u64>,
+) -> String {
+    let payload = serde_json::json!({
+        "model": model,
+        "kind": kind,
+        "system": system,
+        "user": user,
+        "schema_json": schema_json,
+        "temperature": temperature,
+        "reasoning_effort": reasoning_effort,
+        "seed": seed,
+    });
+    let text = serde_json::to_string(&payload).unwrap_or_default();
+    hash_request(&text)
+}
+
 /// 确定性 64 位 FNV-1a 请求哈希（16 位小写十六进制，零外部依赖）。
 #[must_use]
 pub fn hash_request(text: &str) -> String {
@@ -104,6 +151,42 @@ struct CassetteInner {
     mode: CassetteMode,
     entries: Vec<CassetteEntry>,
     cursor: usize,
+    wire: WireIdentity,
+}
+
+/// JSONL 首行：捕获到的线上身份（旧磁带无此行，按未捕获处理）。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct WireHeader {
+    rec: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reasoning_effort: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    seed: Option<u64>,
+    #[serde(default)]
+    captured: bool,
+}
+
+impl WireHeader {
+    fn from_identity(wire: &WireIdentity) -> Self {
+        Self {
+            rec: String::from("cassette.wire"),
+            model: wire.model.clone(),
+            reasoning_effort: wire.reasoning_effort.clone(),
+            seed: wire.seed,
+            captured: wire.captured,
+        }
+    }
+
+    fn into_identity(self) -> WireIdentity {
+        WireIdentity {
+            model: self.model,
+            reasoning_effort: self.reasoning_effort,
+            seed: self.seed,
+            captured: self.captured,
+        }
+    }
 }
 
 /// 线程安全内存录制回放器。
@@ -121,6 +204,7 @@ impl Cassette {
                 mode,
                 entries: Vec::new(),
                 cursor: 0,
+                wire: WireIdentity::default(),
             })),
         }
     }
@@ -154,6 +238,17 @@ impl Cassette {
     #[must_use]
     pub fn cursor(&self) -> usize {
         self.lock().cursor
+    }
+
+    /// 写入会进入请求哈希的线上身份（模型覆盖 / reasoning_effort / seed）。
+    pub fn set_wire_identity(&self, wire: WireIdentity) {
+        self.lock().wire = wire;
+    }
+
+    /// 当前线上身份快照。
+    #[must_use]
+    pub fn wire_identity(&self) -> WireIdentity {
+        self.lock().wire.clone()
     }
 
     /// 返回所有条目的克隆快照。
@@ -249,6 +344,15 @@ impl Cassette {
             std::fs::create_dir_all(parent)?;
         }
         let mut file = File::create(path)?;
+        let wire = self.wire_identity();
+        if wire.captured {
+            let header = WireHeader::from_identity(&wire);
+            let line = serde_json::to_string(&header).map_err(|err| CassetteError::Json {
+                line: 1,
+                message: err.to_string(),
+            })?;
+            writeln!(file, "{line}")?;
+        }
         for entry in &entries {
             let line = serde_json::to_string(entry).map_err(|err| CassetteError::Json {
                 line: usize::try_from(entry.index).unwrap_or(0).saturating_add(1),
@@ -265,10 +369,19 @@ impl Cassette {
         let file = File::open(path)?;
         let reader = BufReader::new(file);
         let mut entries = Vec::new();
+        let mut wire = WireIdentity::default();
+        let mut saw_entry = false;
         for (idx, line) in reader.lines().enumerate() {
             let line = line?;
             let trimmed = line.trim();
             if trimmed.is_empty() {
+                continue;
+            }
+            if !saw_entry
+                && let Ok(header) = serde_json::from_str::<WireHeader>(trimmed)
+                && header.rec == "cassette.wire"
+            {
+                wire = header.into_identity();
                 continue;
             }
             let entry: CassetteEntry =
@@ -276,6 +389,7 @@ impl Cassette {
                     line: idx.saturating_add(1),
                     message: err.to_string(),
                 })?;
+            saw_entry = true;
             entries.push(entry);
         }
         Ok(Self {
@@ -283,6 +397,7 @@ impl Cassette {
                 mode: CassetteMode::Replay,
                 entries,
                 cursor: 0,
+                wire,
             })),
         })
     }
@@ -290,7 +405,9 @@ impl Cassette {
 
 #[cfg(test)]
 mod tests {
-    use super::{Cassette, CassetteError, CassetteMode, hash_request};
+    use super::{
+        Cassette, CassetteError, CassetteMode, WireIdentity, hash_request, hash_wire_request,
+    };
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_path(tag: &str) -> std::path::PathBuf {
@@ -312,6 +429,88 @@ mod tests {
         assert_eq!(h1, h2);
         assert_eq!(h1.len(), 16);
         assert_ne!(h1, h3);
+    }
+
+    #[test]
+    fn hash_wire_request_changes_with_effort_seed_and_model() {
+        let base = hash_wire_request(
+            "override-model",
+            "judge.classify",
+            "sys",
+            "user",
+            Some("{}"),
+            0.0,
+            Some("none"),
+            None,
+        );
+        let other_model = hash_wire_request(
+            "raw-req-model",
+            "judge.classify",
+            "sys",
+            "user",
+            Some("{}"),
+            0.0,
+            Some("none"),
+            None,
+        );
+        let other_effort = hash_wire_request(
+            "override-model",
+            "judge.classify",
+            "sys",
+            "user",
+            Some("{}"),
+            0.0,
+            Some("low"),
+            None,
+        );
+        let other_seed = hash_wire_request(
+            "override-model",
+            "judge.classify",
+            "sys",
+            "user",
+            Some("{}"),
+            0.0,
+            Some("none"),
+            Some(9),
+        );
+        assert_ne!(base, other_model);
+        assert_ne!(base, other_effort);
+        assert_ne!(base, other_seed);
+    }
+
+    #[test]
+    fn wire_identity_header_roundtrip() -> Result<(), CassetteError> {
+        let path = temp_path("wire-header");
+        let recorder = Cassette::new(CassetteMode::Record);
+        recorder.set_wire_identity(WireIdentity {
+            model: Some("override-model".to_owned()),
+            reasoning_effort: Some("low".to_owned()),
+            seed: Some(3),
+            captured: true,
+        });
+        let hash = hash_wire_request(
+            "override-model",
+            "judge.classify",
+            "sys",
+            "user",
+            None,
+            0.2,
+            Some("low"),
+            Some(3),
+        );
+        recorder.record_reply(&hash, "{\"ok\":true}")?;
+        recorder.save_jsonl(&path)?;
+        let loaded = Cassette::load_jsonl(&path);
+        let _ = std::fs::remove_file(&path);
+        let player = loaded?;
+        let wire = player.wire_identity();
+        assert!(wire.captured);
+        assert_eq!(wire.model.as_deref(), Some("override-model"));
+        assert_eq!(wire.reasoning_effort.as_deref(), Some("low"));
+        assert_eq!(wire.seed, Some(3));
+        let replayed = player.replay(&hash);
+        assert!(matches!(replayed, Ok(Ok(ref s)) if s == "{\"ok\":true}"));
+        Ok(())
     }
 
     #[test]

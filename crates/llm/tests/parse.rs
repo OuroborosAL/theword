@@ -65,15 +65,25 @@ fn strip_fence_keeps_triple_backticks_inside_json_string() {
     assert_eq!(strip_fence(raw), "{\"code\": \"```rs\\nfn f() {}\\n```\"}");
 }
 
-/// `salvage_truncated_json` 截断到一半的 JSON 能抢救：交出的是**可解析**的完整 JSON 值。
+/// 未闭合根值不得把已闭合的嵌套内层值提升为根答复。
 #[test]
-fn salvage_recovers_parseable_json_from_truncated_text() {
+fn salvage_rejects_unclosed_root_instead_of_nested_fragment() {
     let text = "{\"summary\": \"ok\", \"detail\": {\"x\": 1}, \"tail\": \"cut";
+    assert_matches!(salvage_truncated_json(text), None);
+    assert_matches!(
+        salvage_truncated_json("{\"cause\": \"hello\", \"meta\": {\"cause\": \"WRONG\"}"),
+        None
+    );
+}
 
-    let salvaged = salvage_truncated_json(text).unwrap();
-    // 抢救出的片段必须真的能被解析（否则消费方拿到的还是半截文本）。
-    let value: Value = serde_json::from_str(salvaged).unwrap();
-    assert!(value.is_object());
+/// 已是合法 JSON 时不剥围栏，避免 pretty JSON 字符串里的 ``` 被当成围栏。
+#[test]
+fn strip_fence_skips_already_valid_pretty_json() {
+    let raw = "{\n  \"a\": \"```\",\n  \"b\": \"```\"\n}";
+    assert_eq!(strip_fence(raw), raw);
+    let parsed: Value = serde_json::from_str(strip_fence(raw)).unwrap();
+    assert_eq!(parsed["a"], "```");
+    assert_eq!(parsed["b"], "```");
 }
 
 /// `salvage_truncated_json` 根值闭合：后缀垃圾截掉，根值那一段交出。

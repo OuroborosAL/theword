@@ -22,7 +22,9 @@ use crate::schema::consts::{Domain, Model, SCHEMA_VERSION};
 use crate::schema::material_pack::{Authority, Index, Pack, Row, Slot, project_log_tail};
 use crate::schema::model::{Atom, Edge, Event, Snapshot, When};
 use crate::schema::port::{Ctx, Kind, Sink};
+use crate::schema::tuning::HOURS_PER_DAY;
 use crate::schema::value::canonical_json;
+use serde_json::Value;
 
 use crate::store::Error;
 
@@ -88,11 +90,16 @@ pub fn export_pack_with_day(
     day: Option<u32>,
     sink: &mut dyn Sink,
 ) -> Result<Pack, Error> {
-    // ① 重放 Snapshot：状态面自闸（闸 8 的同源判据，提前 fail-closed：不过则零写入）。
-    let snapshot = inputs.world_state.clone();
+    // ① 重放 Snapshot：先把活钟条目盖到克隆快照上，再自闸（闸 8 的同源判据，
+    //    提前 fail-closed：不过则零写入）。调用方即使递来开仓时的冻结 `turn = 0`，
+    //    只要 `entries["clock"]` 已写下提交后的活钟，导出就跟活钟走。
+    let mut snapshot = inputs.world_state.clone();
+    let live = overlay_live_clock(&mut snapshot)?;
     snapshot
         .validate()
         .map_err(|err| schema_error("world_state", &err))?;
+    refuse_events_past_clock(inputs.events, snapshot.turn)?;
+    let day = resolve_export_day(day, live.as_ref().and_then(|clock| clock.day))?;
 
     // ② 事件投影：`log_tail` 的唯一真源（L1 `project_log_tail`，本件不写第二份投影）。
     let log_tail = project_log_tail(inputs.events, per_turn);
@@ -222,6 +229,103 @@ fn pack_ctx<'a>(run_dir: &'a Path) -> Ctx<'a> {
         kind: Model::JudgeClassify,
         domain: Domain::Storygen,
         run_dir: Some(run_dir),
+    }
+}
+
+/// 活钟条目解析结果：快照五键没有 `day`，日序只从这条目或调用方来。
+#[derive(Debug)]
+struct LiveClock {
+    /// 世界日序；条目未给则缺席。
+    day: Option<u32>,
+}
+
+/// 若 `world_state.entries["clock"]` 存在，把它的 `turn` / `hour` / `tick` 盖到快照上。
+///
+/// 条目缺席：保持调用方快照（测试夹具与尚未提交回合的仓）。条目在但形状不合法：
+/// fail-closed，不带着坏钟继续导出。
+fn overlay_live_clock(snapshot: &mut Snapshot) -> Result<Option<LiveClock>, Error> {
+    let Some(entry) = snapshot.entries.get("clock") else {
+        return Ok(None);
+    };
+    let Some(map) = entry.value.as_object() else {
+        return Err(schema_error("entries.clock", &"clock entry must be a map"));
+    };
+    let Some(turn) = map.get("turn").and_then(Value::as_i64) else {
+        return Err(schema_error("entries.clock", &"clock.turn missing"));
+    };
+    if turn < 0 {
+        return Err(schema_error("entries.clock", &"clock.turn must be >= 0"));
+    }
+    let hour = match map.get("hour") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let Some(hour) = value.as_f64() else {
+                return Err(schema_error(
+                    "entries.clock",
+                    &"clock.hour must be a number",
+                ));
+            };
+            if !(0.0..=HOURS_PER_DAY).contains(&hour) {
+                return Err(schema_error("entries.clock", &"clock.hour out of range"));
+            }
+            Some(hour)
+        }
+    };
+    let tick = match map.get("tick") {
+        None => 0,
+        Some(value) => {
+            let Some(tick) = value.as_i64() else {
+                return Err(schema_error(
+                    "entries.clock",
+                    &"clock.tick must be an integer",
+                ));
+            };
+            if tick < 0 {
+                return Err(schema_error("entries.clock", &"clock.tick must be >= 0"));
+            }
+            tick
+        }
+    };
+    let day = match map.get("day") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let Some(raw) = value.as_u64() else {
+                return Err(schema_error(
+                    "entries.clock",
+                    &"clock.day must be an integer",
+                ));
+            };
+            Some(u32::try_from(raw).map_err(|err| schema_error("entries.clock", &err))?)
+        }
+    };
+    snapshot.turn = turn;
+    snapshot.hour = hour;
+    snapshot.tick = tick;
+    Ok(Some(LiveClock { day }))
+}
+
+/// 事件回合不得越过装配钟：提交后活钟是 `next_turn`，事件面停在本拍 `turn`，故只禁超前。
+fn refuse_events_past_clock(events: &[Event], clock_turn: i64) -> Result<(), Error> {
+    if let Some(max_turn) = events.iter().map(|event| event.when.turn).max()
+        && max_turn > clock_turn
+    {
+        return Err(schema_error(
+            "clock.turn",
+            &format!("event turn {max_turn} exceeds clock turn {clock_turn}"),
+        ));
+    }
+    Ok(())
+}
+
+/// 调用方未给日序时，从活钟条目取；两边都给出且不一致则 fail-closed。
+fn resolve_export_day(caller: Option<u32>, persisted: Option<u32>) -> Result<Option<u32>, Error> {
+    match (caller, persisted) {
+        (Some(left), Some(right)) if left != right => Err(schema_error(
+            "clock.day",
+            &format!("caller day {left} disagrees with entries.clock.day {right}"),
+        )),
+        (Some(day), _) | (None, Some(day)) => Ok(Some(day)),
+        (None, None) => Ok(None),
     }
 }
 

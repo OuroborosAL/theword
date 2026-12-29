@@ -268,9 +268,9 @@ pub struct Economy {
     pub pitch_vote_enabled: bool,
     /// 偷窃敌意阈值。
     pub steal_hostility_threshold: f64,
-    /// 每角色消耗。
+    /// 每角色每回合口粮消耗（计数；正值结算至少扣 1）。
     pub consume_per_agent: f64,
-    /// 维护费。
+    /// 每角色每回合维持费（计数；正值结算至少扣 1）。
     pub upkeep_fee: f64,
     /// 逾期声望罚分。
     pub overdue_rep_penalty: f64,
@@ -577,7 +577,7 @@ pub fn snapshot(dir: &Path) -> Result<Snapshot, Error> {
             key: file,
             why: Config::MissingKey { key: file },
         })?;
-        let doc = serde_yaml::from_str::<serde_yaml::Value>(&text).map_err(|err| {
+        let doc = yaml_serde::from_str::<yaml_serde::Value>(&text).map_err(|err| {
             let line = Line::new(
                 err.location()
                     .map(|at| u32::try_from(at.line()).unwrap_or(0))
@@ -598,7 +598,7 @@ pub fn snapshot(dir: &Path) -> Result<Snapshot, Error> {
         numbers: tables.numbers,
         flags: tables.flags,
     };
-    gate_budget(&snapshot)?;
+    snapshot.validate()?;
     Ok(snapshot)
 }
 
@@ -619,7 +619,7 @@ struct Tables {
 fn load_file(
     file: &'static str,
     sections: &'static [Section],
-    doc: &serde_yaml::Value,
+    doc: &yaml_serde::Value,
     tables: &mut Tables,
 ) -> Result<(), Error> {
     let Some(mapping) = doc.as_mapping() else {
@@ -655,7 +655,7 @@ fn load_file(
 /// 校验一段：段内键面闭集 + 缺键即拒 + 逐键值形，并把叶子摊进三张表。
 fn load_section(
     section: Section,
-    value: &serde_yaml::Value,
+    value: &yaml_serde::Value,
     tables: &mut Tables,
 ) -> Result<(), Error> {
     let Some(mapping) = value.as_mapping() else {
@@ -691,27 +691,30 @@ fn load_section(
 /// 段内闭集校验：判定步名表外即拒（`04-世界推演.md:448`）、缺省档名表外即拒。
 fn validate_section(section: Section, tables: &Tables) -> Result<(), Error> {
     if section == Section::Judge {
-        let mut names: Vec<String> = tables
+        let mut rows: Vec<(usize, String)> = tables
             .values
             .iter()
             .filter(|(name, _)| name.starts_with("judge.steps."))
-            .map(|(name, _)| name.to_string())
+            .map(|(name, text)| (index_of(name), text.as_ref().to_string()))
             .collect();
-        names.sort();
-        for name in names {
-            let Some(text) = tables.values.get(&name) else {
-                continue;
-            };
-            let raw: &str = text.as_ref();
-            if Step::try_from(raw).is_err() {
+        rows.sort_by_key(|(index, _)| *index);
+        let mut steps = Vec::with_capacity(rows.len());
+        for (expect, (index, raw)) in rows.iter().enumerate() {
+            if *index != expect {
                 return Err(Error::BadValue {
                     key: "judge.steps",
-                    why: Config::UnknownKey {
-                        key: raw.to_string(),
-                    },
+                    why: Config::OutOfRange { key: "judge.steps" },
                 });
             }
+            let Ok(step) = Step::try_from(raw.as_str()) else {
+                return Err(Error::BadValue {
+                    key: "judge.steps",
+                    why: Config::UnknownKey { key: raw.clone() },
+                });
+            };
+            steps.push(step);
         }
+        require_canonical_steps(&steps)?;
     }
     if section == Section::Budget
         && let Some(text) = tables.values.get("budget.default_class")
@@ -726,6 +729,22 @@ fn validate_section(section: Section, tables: &Tables) -> Result<(), Error> {
             });
         }
     }
+    if section == Section::Economy {
+        for (lookup, key) in [
+            ("economy.consume_per_agent", "economy.consume_per_agent"),
+            ("economy.upkeep_fee", "economy.upkeep_fee"),
+        ] {
+            let Some(value) = tables.numbers.get(lookup).copied() else {
+                continue;
+            };
+            if !value.is_finite() || value < 0.0 {
+                return Err(Error::BadValue {
+                    key,
+                    why: Config::OutOfRange { key },
+                });
+            }
+        }
+    }
     Ok(())
 }
 
@@ -736,7 +755,7 @@ fn flatten(
     path: &str,
     static_path: &'static str,
     shape: &Shape,
-    value: &serde_yaml::Value,
+    value: &yaml_serde::Value,
     tables: &mut Tables,
 ) -> Result<(), Error> {
     match shape {
@@ -852,9 +871,36 @@ fn gate_budget(snapshot: &Snapshot) -> Result<(), Error> {
     Ok(())
 }
 
+/// 判定链步序必须恰好是 [`Step::ALL`]：空、截断、重复、乱序一律拒。
+fn require_canonical_steps(steps: &[Step]) -> Result<(), Error> {
+    if steps != Step::ALL {
+        return Err(Error::BadValue {
+            key: "judge.steps",
+            why: Config::OutOfRange { key: "judge.steps" },
+        });
+    }
+    Ok(())
+}
+
 // —— 读取面 ——
 
 impl Snapshot {
+    /// 装配 / 恢复共用闸：八个 typed reader、完整 `judge.steps`、[`gate_budget`]。
+    ///
+    /// 任一段读不出来即 `Err`，不把缺段折成运行期兜底。
+    pub fn validate(&self) -> Result<(), Error> {
+        self.weather()?;
+        self.economy()?;
+        self.budget()?;
+        self.schedule()?;
+        self.judge()?;
+        self.agents()?;
+        self.consistency()?;
+        self.limits()?;
+        gate_budget(self)?;
+        Ok(())
+    }
+
     /// `weather` 段。
     pub fn weather(&self) -> Result<Weather, Error> {
         Ok(Weather {
@@ -954,6 +1000,7 @@ impl Snapshot {
             };
             steps.push(step);
         }
+        require_canonical_steps(&steps)?;
         Ok(Judge {
             steps,
             votes_high_enabled: self.flag("judge.votes_high_enabled")?,
@@ -1249,7 +1296,7 @@ fn tier_path(tier: Tier) -> &'static str {
 }
 
 /// 映射取键（线性找，不依赖 `Mapping` 的 `Index` 泛型）。
-fn map_get<'a>(mapping: &'a serde_yaml::Mapping, key: &str) -> Option<&'a serde_yaml::Value> {
+fn map_get<'a>(mapping: &'a yaml_serde::Mapping, key: &str) -> Option<&'a yaml_serde::Value> {
     mapping
         .iter()
         .find(|(name, _)| name.as_str() == Some(key))

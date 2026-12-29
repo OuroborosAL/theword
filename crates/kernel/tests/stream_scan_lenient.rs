@@ -241,3 +241,83 @@ fn 诊断面与恢复读口径一致_坏件只报告且文件字节不被改动(
         "文件内容未被改动"
     );
 }
+
+#[test]
+fn 诊断面_缺失或非目录_run_dir_失败_空目录缺流件仍成功() {
+    let missing = std::env::temp_dir().join(format!(
+        "kernel-store-scan-missing-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos()
+    ));
+    assert!(!missing.exists());
+    let err = diagnostics::scan_run_dir(&missing).unwrap_err();
+    assert_matches!(err, diagnostics::Error::Io { .. });
+
+    let dir = temp_dir("not-a-dir");
+    let file = dir.join("not-a-run-dir");
+    std::fs::write(&file, b"x").unwrap();
+    let err = diagnostics::scan_run_dir(&file).unwrap_err();
+    assert_matches!(err, diagnostics::Error::Io { .. });
+
+    let empty = temp_dir("empty-run-dir");
+    let reports = diagnostics::scan_run_dir(&empty).unwrap();
+    assert!(
+        reports.is_empty(),
+        "existing empty run_dir may omit missing streams"
+    );
+}
+
+#[test]
+fn truncate_through_eid_and_aid_drops_later_rows() {
+    let dir = temp_dir("truncate-cut");
+    let mut events = Events::open(&dir).unwrap();
+    events.append(&event("one")).unwrap();
+    events.append(&event("two")).unwrap();
+    events.append(&event("three")).unwrap();
+    events.truncate_through_eid(1).unwrap();
+    assert_eq!(events.next_eid(), 2);
+    drop(events);
+    let reopened = Events::open(&dir).unwrap();
+    let (rows, report) = reopened.scan_lenient();
+    assert_eq!(report.corrupt, 0);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].eid, 1);
+    assert_eq!(rows[0].text, "one");
+
+    let mut atoms = Atoms::open(&dir, 64).unwrap();
+    atoms.append(&atom("a1")).unwrap();
+    atoms.append(&atom("a2")).unwrap();
+    atoms.append(&atom("a3")).unwrap();
+    atoms.truncate_through_aid(1).unwrap();
+    assert_eq!(atoms.next_aid(), 2);
+    drop(atoms);
+    let atoms = Atoms::open(&dir, 64).unwrap();
+    let (kept, atom_report) = atoms.scan_lenient();
+    assert_eq!(atom_report.corrupt, 0);
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].aid, 1);
+}
+
+#[test]
+fn 诊断面_事件流首行坏行计入损坏() {
+    let dir = temp_dir("events-first-bad");
+    let path = dir.join("events.jsonl");
+    std::fs::write(&path, b"{\"not\":\"an-event\"}\n").unwrap();
+    let reports = diagnostics::scan_run_dir(&dir).unwrap();
+    let report = reports
+        .iter()
+        .find_map(|(name, report)| {
+            if *name == "events" {
+                Some(*report)
+            } else {
+                None
+            }
+        })
+        .expect("events report");
+    assert_eq!(report.scanned, 1);
+    assert_eq!(report.corrupt, 1);
+    assert_eq!(report.first_bad_byte_offset, Some(0));
+}

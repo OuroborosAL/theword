@@ -23,7 +23,7 @@ pub const DEFAULT_WORLDSIM_YAML: &str = r#"weather:
     - 0.3
     - 0.6
     - 0.9
-  canvas_cap: 12
+  canvas_cap: 1024
   forced_level: null
 economy:
   evidence_threshold: 0.5
@@ -41,8 +41,8 @@ economy:
   pitch_period_rounds: 3
   pitch_vote_enabled: false
   steal_hostility_threshold: 0.5
-  consume_per_agent: 0.1
-  upkeep_fee: 0.2
+  consume_per_agent: 1
+  upkeep_fee: 1
   overdue_rep_penalty: 0.3
 judge:
   steps:
@@ -145,9 +145,17 @@ pub const DEFAULT_SCHEDULE_YAML: &str = r#"schedule:
     llm_select_threshold: 0.5
 "#;
 
-/// 默认 `worldsim/sight.yaml`。
-pub const DEFAULT_SIGHT_YAML: &str = r#"sight:
-  enabled: true
+/// 默认 `worldsim/sight.yaml`（10 键视线参数，与装配缺省同值）。
+pub const DEFAULT_SIGHT_YAML: &str = r#"light_decay: 0.80
+light_min: 0.05
+fog_k: 0.32
+dust_block: 225
+daylight_default: 0.55
+dark_light: 0.12
+sight_range: 60
+hear_radius: 12.0
+floor_weight: 3.0
+sight_dust_damp: 0.85
 "#;
 
 /// 默认 `strata.toml`（本机回环默认配置，无明文密钥）。
@@ -190,10 +198,10 @@ pub struct PartialWorldSpec {
     pub places: Vec<String>,
     /// 角色卡列表（缺省自动生成两位初始角色）。
     #[serde(default)]
-    pub cards: Vec<serde_yaml::Value>,
+    pub cards: Vec<yaml_serde::Value>,
     /// 书载光线观察行（可选）。
     #[serde(default)]
-    pub light_obs: Vec<serde_yaml::Value>,
+    pub light_obs: Vec<yaml_serde::Value>,
 }
 
 /// 脚手架初始化摘要。
@@ -253,7 +261,7 @@ pub fn init_project(
     force: bool,
 ) -> Result<InitReport, String> {
     let spec = match partial_yaml {
-        Some(raw) if !raw.trim().is_empty() => serde_yaml::from_str::<PartialWorldSpec>(raw)
+        Some(raw) if !raw.trim().is_empty() => yaml_serde::from_str::<PartialWorldSpec>(raw)
             .map_err(|err| format!("parse partial world spec: {err}"))?,
         _ => PartialWorldSpec::default(),
     };
@@ -291,12 +299,12 @@ pub fn init_project(
         "world_class": { "era": era },
         "world_rules": world_rules,
         "world_baseline": { "地理": [first_place.clone()], "经济": ["银本位"], "气候": ["温和"] },
-        "world_chain": {}
+        "world_chain": ""
     });
     let af_world_text = serde_json::to_string_pretty(&af_world)
         .map_err(|err| format!("serialize default af_world: {err}"))?;
     let places_text =
-        serde_yaml::to_string(&places).map_err(|err| format!("serialize default places: {err}"))?;
+        yaml_serde::to_string(&places).map_err(|err| format!("serialize default places: {err}"))?;
 
     let cards_text = if spec.cards.is_empty() {
         let second_place = places.get(1).unwrap_or(&first_place);
@@ -304,7 +312,7 @@ pub fn init_project(
             "- name: 沈砚\n  location: {first_place}\n  assets:\n    money: 100\n    food: 10\n    material: 5\n  persona:\n    freud.id: 谨慎求存\n    freud.core_conflict: 信任与自保\n    freud.defenses:\n      - rationalization\n    jung.archetype: 守望者\n    jung.individuation_stage: 初期\n    consistency_rules:\n      - 说话克制\n- name: 周衡\n  location: {second_place}\n  assets:\n    money: 80\n    food: 8\n    material: 4\n  persona:\n    freud.id: 探寻真相\n    freud.core_conflict: 秩序与自由\n    freud.defenses:\n      - intellectualization\n    jung.archetype: 探索者\n    jung.individuation_stage: 初期\n    consistency_rules:\n      - 重视凭据\n"
         )
     } else {
-        serde_yaml::to_string(&spec.cards)
+        yaml_serde::to_string(&spec.cards)
             .map_err(|err| format!("serialize partial cards: {err}"))?
     };
 
@@ -365,7 +373,7 @@ pub fn init_project(
     if !spec.light_obs.is_empty() {
         let light_path = run_dir.join("light_obs.yaml");
         if !light_path.exists() || force {
-            let text = serde_yaml::to_string(&spec.light_obs)
+            let text = yaml_serde::to_string(&spec.light_obs)
                 .map_err(|err| format!("serialize light_obs: {err}"))?;
             kernel::store::fsio::write_text(&light_path, &text, true, &mut ledger)
                 .map_err(|err| format!("write light_obs ({}): {err}", light_path.display()))?;
@@ -398,8 +406,20 @@ pub fn validate_project(run_dir: &Path, config_dir: &Path) -> Result<ValidationR
         .map_err(|err| format!("config load failed ({}): {err}", config_dir.display()))?;
 
     let mut warnings = Vec::new();
-    if let Err(err) = crate::config::inference(config_dir) {
-        warnings.push(format!("inference.toml check warning: {err}"));
+    match crate::config::inference(config_dir) {
+        Ok(spec) => {
+            if let Err(err) = crate::wiring::cross_check_strata_and_inference(
+                config_dir,
+                &cfg.strata,
+                &cfg.model_name,
+                &spec,
+            ) {
+                return Err(err);
+            }
+        }
+        Err(err) => {
+            warnings.push(format!("inference.toml check warning: {err}"));
+        }
     }
 
     let places_path = run_dir.join("places.yaml");
@@ -409,7 +429,7 @@ pub fn validate_project(run_dir: &Path, config_dir: &Path) -> Result<ValidationR
     let places_raw =
         std::fs::read_to_string(&places_path).map_err(|err| format!("read places.yaml: {err}"))?;
     let places: Vec<String> =
-        serde_yaml::from_str(&places_raw).map_err(|err| format!("parse places.yaml: {err}"))?;
+        yaml_serde::from_str(&places_raw).map_err(|err| format!("parse places.yaml: {err}"))?;
 
     let cards_path = run_dir.join(crate::wiring::CARDS_FILE);
     if !cards_path.is_file() {
@@ -427,6 +447,15 @@ pub fn validate_project(run_dir: &Path, config_dir: &Path) -> Result<ValidationR
     let era = crate::pipeline::read_world_era(run_dir);
     if era.is_empty() {
         warnings.push("af_world.yaml has empty world_class.era".to_string());
+    }
+    match world::mech::worldview::diagnose(&af_world_path) {
+        world::mech::worldview::State::Ok => {}
+        state => {
+            return Err(format!(
+                "af_world.yaml worldview rejected ({})",
+                state.as_str()
+            ));
+        }
     }
 
     // 在临时目录执行真实 `build_world` + 守恒校验，避免污染用户的 `run_dir`。

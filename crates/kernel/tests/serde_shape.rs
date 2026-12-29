@@ -20,14 +20,14 @@ struct Slotish {
 #[derive(Serialize)]
 struct Small {
     /// 动作面。
-    actions: SmallVec<[Tick; 2]>,
+    actions: SmallVec<Tick, 2>,
 }
 
 /// 同一份字符串数据，`Vec` 与 `SmallVec` 的落盘字节逐字节相等。
 #[test]
 fn 字符串序列的两种容器落盘字节相等() {
     let items = vec![String::from("甲"), String::from("乙"), String::from("丙")];
-    let small: SmallVec<[String; 4]> = SmallVec::from_vec(items.clone());
+    let small: SmallVec<String, 4> = SmallVec::from_vec(items.clone());
     let left = serde_json::to_string(&small).unwrap();
     let right = serde_json::to_string(&items).unwrap();
     assert_eq!(left.as_bytes(), right.as_bytes());
@@ -55,7 +55,7 @@ fn 行面序列的两种容器落盘字节相等() {
             eid: 2,
         },
     ];
-    let small: SmallVec<[Tick; 2]> = SmallVec::from_vec(items.clone());
+    let small: SmallVec<Tick, 2> = SmallVec::from_vec(items.clone());
     let left = serde_json::to_string(&small).unwrap();
     let right = serde_json::to_string(&items).unwrap();
     assert_eq!(left.as_bytes(), right.as_bytes());

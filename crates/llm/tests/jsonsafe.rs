@@ -341,6 +341,24 @@ async fn success_path_yields_ok_state_with_payload() {
 }
 
 #[tokio::test]
+async fn nested_fragment_from_unclosed_root_is_not_accepted() {
+    let mock = Mock::start();
+    mock.enqueue(sse(
+        "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"cause\\\":\\\"hello\\\",\\\"meta\\\":{\\\"cause\\\":\\\"WRONG\\\"}\"}}]}\n\ndata: [DONE]\n\n",
+    ));
+    let mut req = request();
+    req.schema_json = Some(
+        r#"{"type":"object","required":["cause"],"properties":{"cause":{"type":"string"}}}"#.into(),
+    );
+    let reply = llm::jsonsafe::chat_json(&common::transport(&mock), &req, &context(), 0)
+        .await
+        .expect("truncated root is a soft failure");
+    assert_matches!(reply.state(), State::Failed);
+    assert!(!reply.salvaged());
+    assert!(reply.obj().is_none());
+}
+
+#[tokio::test]
 async fn recovered_response_remains_available_and_is_marked() {
     let mock = Mock::start();
     mock.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2} trailing\"}}]}\n\ndata: [DONE]\n\n"));

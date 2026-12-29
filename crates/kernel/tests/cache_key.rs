@@ -1,9 +1,9 @@
-//! 缓存键：同输入两次逐字节相等；七个占位符各改一个 ⇒ 键必不同。
+//! 缓存键：同输入两次逐字节相等；九个占位符各改一个 ⇒ 键必不同。
 
 use kernel::schema::cache::{Parts, cache_key};
 use kernel::schema::model::Digest;
 
-/// 基准入参：七个占位符各取一个非空值。
+/// 基准入参：九个占位符各取一个非空值。
 fn parts() -> Parts {
     Parts {
         model: "model-a".to_string(),
@@ -12,6 +12,8 @@ fn parts() -> Parts {
         user: "user prompt".to_string(),
         schema_json: "{\"type\":\"object\"}".to_string(),
         temperature: 0.7,
+        reasoning_effort: "none".to_string(),
+        seed: Some(7),
     }
 }
 
@@ -24,24 +26,23 @@ fn same_input_gives_byte_equal_key() {
 }
 
 #[test]
-fn key_is_sha256_of_the_six_placeholder_string() {
+fn key_is_sha256_of_the_placeholder_string() {
     let p = parts();
     let expected = format!(
-        "llmcache|3|{}|{}|{}|{}|{}|{:.6}",
+        "llmcache|4|{}|{}|{}|{}|{}|{:.6}|{}|{}",
         p.model,
         p.kind,
         Digest::of_text(&p.system).to_hex(),
         Digest::of_text(&p.user).to_hex(),
         Digest::of_text(&p.schema_json).to_hex(),
         p.temperature,
+        p.reasoning_effort,
+        p.seed.expect("fixture seed"),
     );
     assert_eq!(cache_key(&p), Digest::of_text(&expected));
 }
 
-#[test]
-fn each_of_the_seven_placeholders_changes_the_key() {
-    let base = cache_key(&parts());
-
+fn effort_and_seed_variants() -> Vec<Parts> {
     let mut variants: Vec<Parts> = Vec::new();
 
     let mut v = parts();
@@ -68,7 +69,22 @@ fn each_of_the_seven_placeholders_changes_the_key() {
     v.temperature = 0.8;
     variants.push(v);
 
-    assert_eq!(variants.len(), 6);
+    let mut v = parts();
+    v.reasoning_effort = "low".to_string();
+    variants.push(v);
+
+    let mut v = parts();
+    v.seed = Some(8);
+    variants.push(v);
+
+    variants
+}
+
+#[test]
+fn each_placeholder_changes_the_key() {
+    let base = cache_key(&parts());
+    let variants = effort_and_seed_variants();
+    assert_eq!(variants.len(), 8);
     for variant in &variants {
         assert_ne!(cache_key(variant).as_bytes(), base.as_bytes());
     }
@@ -90,34 +106,30 @@ fn temperature_is_fixed_to_six_decimals() {
 }
 
 #[test]
-fn the_seven_variants_are_pairwise_distinct() {
-    // 两两互异：七个占位符各改一个 ⇒ 七个键互不相同（不只是「都不同于基准」）。
-    let mut variants: Vec<Parts> = Vec::new();
+fn omitted_seed_differs_from_present_seed() {
+    let mut omitted = parts();
+    omitted.seed = None;
+    let present = parts();
+    assert_ne!(
+        cache_key(&omitted).as_bytes(),
+        cache_key(&present).as_bytes()
+    );
+}
 
-    let mut v = parts();
-    v.model = "model-b".to_string();
-    variants.push(v);
+#[test]
+fn omitted_reasoning_effort_differs_from_none_literal() {
+    let mut omitted = parts();
+    omitted.reasoning_effort.clear();
+    let present = parts();
+    assert_ne!(
+        cache_key(&omitted).as_bytes(),
+        cache_key(&present).as_bytes()
+    );
+}
 
-    let mut v = parts();
-    v.kind = "judge.cause".to_string();
-    variants.push(v);
-
-    let mut v = parts();
-    v.system = "system prompt (2)".to_string();
-    variants.push(v);
-
-    let mut v = parts();
-    v.user = "user prompt (2)".to_string();
-    variants.push(v);
-
-    let mut v = parts();
-    v.schema_json = "{\"type\":\"array\"}".to_string();
-    variants.push(v);
-
-    let mut v = parts();
-    v.temperature = 0.8;
-    variants.push(v);
-
+#[test]
+fn the_variants_are_pairwise_distinct() {
+    let variants = effort_and_seed_variants();
     let keys: Vec<Vec<u8>> = variants
         .iter()
         .map(|v| cache_key(v).as_bytes().to_vec())

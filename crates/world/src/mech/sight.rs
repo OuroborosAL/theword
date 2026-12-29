@@ -149,6 +149,10 @@ impl Cache {
     ///
     /// 掩膜的定义点仍是 `crate::mech::weather::indoor_mask`（单副本）；本方法只负责按层
     /// 缓存它，失效判据只认 `space.revision()`。
+    ///
+    /// `daylight` 为 `None` 表示环境天光未知：室外格不起天光（亮度 0），不回落到
+    /// [`Params::daylight_default`]。要按配置缺省白天计算时，调用方传入
+    /// `Some(params.daylight_default)`。
     pub fn light_field(&mut self, space: &Space, params: &Params, daylight: Option<f64>) -> Field {
         let rev = space.revision();
         if self.rev != rev {
@@ -156,7 +160,7 @@ impl Cache {
             self.entries.clear();
             self.hits = 0;
         }
-        let daylight = daylight.unwrap_or(params.daylight_default);
+        let daylight = daylight.unwrap_or(0.0);
         let mut layers = BTreeMap::new();
         for z in layer_zs(space) {
             let Some(layer) = space.layer_of(z) else {
@@ -195,6 +199,8 @@ impl Cache {
 }
 
 /// 光场（无缓存版；掩膜每次现算，语义与 [`Cache::light_field`] 相同）。
+///
+/// `daylight` 为 `None` 时室外不起天光，不代入 `daylight_default`。
 pub fn light_field(space: &Space, params: &Params, daylight: Option<f64>) -> Field {
     Cache::new().light_field(space, params, daylight)
 }

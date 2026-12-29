@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 /// 闭集生成宏：输入是一张 (变体名, 落盘串) 表，输出变体 + `#[serde(rename)]` + `ALL` +
 /// 读侧诊断切片 `WIRE` + `const fn as_str` + `TryFrom<&str>`。
 ///
-/// 这张表是唯一输入——手写字面从「41 个 rename + 41 个 match 臂 + 41 个 ALL 元素」降到
-/// 41 行；落盘串也不得在闭集外另抄一份（`WIRE` 与 `TryFrom` 都由同一张表展开）。
+/// 这张表是唯一输入——手写字面从「N 个 rename + N 个 match 臂 + N 个 ALL 元素」降到
+/// N 行；落盘串也不得在闭集外另抄一份（`WIRE` 与 `TryFrom` 都由同一张表展开）。
 ///
 /// 展开点须在作用域内可见 `serde::Serialize` 与 `serde::Deserialize`（`derive` 与
 /// `#[serde(rename)]` 都按展开点的名字解析）。
@@ -91,6 +91,7 @@ crate::wire_closed_set!(Model {
     JudgeCause => "judge.cause",
     JudgeConsequences => "judge.consequences",
     JudgeAgency => "judge.agency",
+    PlannerPropose => "planner.propose",
     NarratorChapter => "narrator.chapter",
     PolishRewrite => "polish.rewrite",
     PolishPairwise => "polish.pairwise",
@@ -177,7 +178,7 @@ pub const PARTITIONS: &[&str] = &[
 // 位点归属分区表
 // ---------------------------------------------------------------------------
 //
-// 把 [`Model::ALL`] 划分成**互不相交**的六片，每片一个归属 crate。
+// 把 [`Model::ALL`] 划分成**互不相交**的归属片，每片一个归属 crate。
 // 本表只声明「该位点的系统提示词与回包契约由哪个 crate 持有」，
 // **不持任何提示词或 schema 字面**（提示词字面住在归属 crate 内）。
 //
@@ -250,6 +251,9 @@ pub const OWNED_BY_WORLD_MECH: &[Model] = &[
     Model::JudgeClassify,
     Model::JudgeConsequences,
 ];
+
+/// 组合根自持位点：提示词与契约住在 `app` 内（`planner`）。
+pub const OWNED_BY_APP: &[Model] = &[Model::PlannerPropose];
 
 /// 无生产调用方（位点已定义但无消费方持有其提示词与契约）。
 ///

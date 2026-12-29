@@ -46,13 +46,13 @@ fn temp_dir(tag: &str) -> PathBuf {
     dir
 }
 
-/// 最小世界背景文件（`af_world`）：可读且非空即过装载闸。
+/// 最小世界背景文件（`af_world`）：六键合形，`world_chain` 为字符串。
 fn background(dir: &Path) -> PathBuf {
     let path = dir.join("af_world.json");
     fs::write(
         &path,
-        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{},\
-\"world_rules\":[],\"world_baseline\":{},\"world_chain\":{}}",
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\
+\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
     )
     .expect("背景文件可写");
     path
@@ -141,10 +141,57 @@ fn snapshot() -> Snapshot {
     ] {
         numbers.insert(key.to_string(), value);
     }
+    fill_remaining_sections(&mut values, &mut numbers, &mut flags);
     Snapshot {
         values,
         numbers,
         flags,
+    }
+}
+
+/// 补齐 `World::new` 现已强制重跑的 budget / judge / consistency / limits 四段。
+fn fill_remaining_sections(
+    values: &mut HashMap<String, Arc<str>>,
+    numbers: &mut HashMap<String, f64>,
+    flags: &mut HashMap<String, bool>,
+) {
+    for tier in ["regular", "reaction", "boost", "director", "attendee"] {
+        numbers.insert(format!("budget.tiers.{tier}.max_calls"), 4.0);
+    }
+    values.insert("budget.default_class".to_string(), Arc::from("regular"));
+    for (index, name) in ["classify", "cause", "consequences", "agency"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(format!("judge.steps.{index}"), Arc::from(*name));
+    }
+    flags.insert("judge.votes_high_enabled".to_string(), false);
+    numbers.insert("judge.votes_high".to_string(), 3.0);
+    numbers.insert("judge.drive_delta_limit".to_string(), 20.0);
+    for (key, value) in [
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
+    ] {
+        numbers.insert(key.to_string(), value);
     }
 }
 
@@ -251,6 +298,30 @@ fn empty_cards_is_rejected() {
     };
     let err = World::new(&spec).expect_err("空角色卡表被拒");
     assert_matches!(err, Error::NoCards);
+}
+
+#[test]
+fn duplicate_card_names_are_rejected() {
+    let dir = temp_dir("dup-names");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜"), card("阿澜")];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    let err = World::new(&spec).expect_err("同名角色卡必须拒装");
+    assert_matches!(err, Error::Config);
 }
 
 #[test]
@@ -393,6 +464,35 @@ fn second_assembly_into_same_run_dir_is_rejected() {
     assert_matches!(err, Error::Reentrant);
 }
 
+#[test]
+fn worldview_shape_mismatch_fails_assemble() {
+    let dir = temp_dir("worldview_reject");
+    let bg = dir.join("af_world.json");
+    fs::write(
+        &bg,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":{}}",
+    )
+    .expect("背景文件可写");
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    let err = World::new(&spec).expect_err("world_chain 对象必须拒装");
+    assert_matches!(err, Error::Worldview);
+}
+
 // —— 建档落盘验收（装配件 → 世界状态的最后一段）——
 
 /// 读运行目录的状态仓 JSON（`state.json` 的 `entries` 面）。
@@ -494,4 +594,237 @@ fn empty_persona_is_accounted_in_degrade_ledger() {
             .any(|r| r.as_str().is_some_and(|t| t.contains("画像缺"))),
         "占位规则落盘出声，得到：{rules:?}"
     );
+}
+
+#[test]
+fn new_world_starts_at_default_hour() {
+    let dir = temp_dir("clock_start");
+    let world = assemble_ok(&dir);
+    assert_eq!(
+        world.clock_snapshot().1,
+        Some(kernel::engine::daylight::DEFAULT_HOUR),
+        "新世界应落到合法起点小时"
+    );
+}
+
+#[test]
+fn unknown_light_does_not_count_colocated_as_lit() {
+    let dir = temp_dir("unknown_light");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = vec!["门厅".to_string()];
+    let mut a = card("阿澜");
+    a.location = Some("门厅".to_string());
+    let mut b = card("小满");
+    b.location = Some("门厅".to_string());
+    let cards = vec![a, b];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    let mut world = World::new(&spec).expect("装配成功");
+    world.restore_clock(0, None, 0).expect("可将小时恢复为未知");
+    world
+        .inject_director_event("阿澜", "门厅里一声轻响", &[])
+        .expect("导演事件可注入");
+    let mem = world.recall_agent_memory("小满", 5);
+    assert!(
+        mem.iter().all(|line| !line.contains("门厅里一声轻响")),
+        "未知天光不得把同格旁观者当成全亮目击，实得 {mem:?}"
+    );
+}
+
+#[test]
+fn sight_yaml_is_loaded_when_present() {
+    let dir = temp_dir("sight_yaml");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    fs::create_dir_all(&run).expect("run 目录可创建");
+    fs::write(
+        run.join("sight.yaml"),
+        "light_decay: 0.80\nlight_min: 0.05\nfog_k: 0.32\ndust_block: 225\n\
+daylight_default: 0.55\ndark_light: 0.12\nsight_range: 7\nhear_radius: 12.0\n\
+floor_weight: 3.0\nsight_dust_damp: 0.85\n",
+    )
+    .expect("sight.yaml 可写");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    World::new(&spec).expect("带 sight.yaml 装配成功");
+}
+
+#[test]
+fn malformed_sight_yaml_fails_closed() {
+    let dir = temp_dir("sight_bad");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    fs::create_dir_all(&run).expect("run 目录可创建");
+    fs::write(
+        run.join("sight.yaml"),
+        "light_decay: 0.80\nsight_range: nope\n",
+    )
+    .expect("坏 sight.yaml 可写");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    let err = World::new(&spec).expect_err("形坏 sight.yaml 必须拒装");
+    assert_matches!(err, Error::Config);
+}
+
+#[test]
+fn incomplete_snapshot_is_rejected() {
+    let dir = temp_dir("cfg-incomplete");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let mut cfg = snapshot();
+    cfg.numbers.remove("limits.neighborhood_visits");
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg,
+    };
+    let err = World::new(&spec).expect_err("缺 limits 的手写快照必须拒装");
+    assert_matches!(err, Error::Config);
+}
+
+#[test]
+fn truncated_judge_steps_are_rejected() {
+    let dir = temp_dir("cfg-steps");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let mut cfg = snapshot();
+    cfg.values.remove("judge.steps.1");
+    cfg.values.remove("judge.steps.2");
+    cfg.values.remove("judge.steps.3");
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg,
+    };
+    let err = World::new(&spec).expect_err("截断 judge.steps 必须拒装");
+    assert_matches!(err, Error::Config);
+}
+
+#[test]
+fn opening_assets_are_credited_during_assemble() {
+    let dir = temp_dir("opening-ok");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    let opening = vec![("阿澜".to_string(), 10, 5, 2)];
+    World::new_with_opening_assets(&spec, &opening).expect("开局入账随装配成功");
+    let entries = state_entries(&run);
+    assert_eq!(
+        entries["economy/阿澜/money"]["value"],
+        serde_json::json!(10),
+        "开局现金入账"
+    );
+    assert_eq!(
+        entries["economy/阿澜/holding/粮食"]["value"],
+        serde_json::json!(5),
+        "开局粮食入账"
+    );
+}
+
+#[test]
+fn failed_opening_credit_clears_streams_for_retry() {
+    let dir = temp_dir("opening-fail");
+    let bg = background(&dir);
+    let run = dir.join("run");
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg: snapshot(),
+    };
+    // 同一角色同一回合二次 import 同一货品会撞幂等键，入账失败。
+    let opening = vec![
+        ("阿澜".to_string(), 10, 0, 0),
+        ("阿澜".to_string(), 5, 0, 0),
+    ];
+    let err = World::new_with_opening_assets(&spec, &opening).expect_err("开局入账失败必须拒装");
+    assert_matches!(err, Error::Config);
+    for name in ["atoms.jsonl", "events.jsonl", "state.jsonl", "state.json"] {
+        assert!(
+            !run.join(name).exists(),
+            "开局入账失败后不得留下半成品流件：{name}"
+        );
+    }
+    World::new(&spec).expect("清掉流件后同一 run_dir 可重试装配");
 }

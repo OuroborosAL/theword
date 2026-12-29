@@ -357,9 +357,8 @@ impl Digest {
     #[must_use]
     pub fn of_bytes(bytes: &[u8]) -> Digest {
         let digest = Sha256::digest(bytes);
-        let summary: &[u8] = &digest;
         let mut out = [0u8; 32];
-        out.copy_from_slice(summary);
+        out.copy_from_slice(digest.as_slice());
         Digest(out)
     }
 

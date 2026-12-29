@@ -144,7 +144,9 @@ pub struct World {
     pub(crate) places: Vec<String>,
     /// 书载光线观察行表（供 `obsface::book_daylight` 与 `sight` 感知）。
     pub(crate) light_obs: Vec<Row>,
-    /// 世界观四键只读视图（装配/恢复期由 `worldview::load` 解析；最小测试桩为 `None`）。
+    /// 视线参数（装配/恢复期从 `sight.yaml` 装载；缺件时用 [`default_sight_params`]）。
+    pub(crate) sight_params: sight::Params,
+    /// 世界观四键只读视图（装配/恢复期由 `worldview::load` 解析；成功路径恒为 `Some`）。
     pub(crate) worldview: Option<worldview::View>,
     /// 天气。
     pub(crate) weather: Weather,
@@ -181,6 +183,41 @@ pub struct World {
     pub(crate) last_metrics: TurnMetrics,
     /// 装配日志：八步序标记（只读出口 [`World::assembly_log`]）。
     pub(crate) steps: Vec<&'static str>,
+    /// 本回合开始时的可回滚快照；提交成功后清空，中止时整份恢复。
+    pub(crate) turn_guard: Option<TurnGuard>,
+    /// `next_scheduled_turn` 出队前的调度面快照；中止时把反应 / 定时事件 / 环序游标还回去。
+    pub(crate) schedule_guard: Option<ScheduleGuard>,
+}
+
+/// 回合中止恢复用的内存 + 落盘快照（不含经济内存账：经济由截断后的账行回放重建）。
+#[derive(Clone, Debug)]
+pub(crate) struct TurnGuard {
+    clock: (u32, Option<f64>, i64),
+    state_bytes: Vec<u8>,
+    next_aid: i64,
+    next_eid: i64,
+    cost: Counters,
+    cost_baseline: (Counters, u64),
+    rng: Book,
+    weather: Weather,
+    ring: Order,
+    event_queue: Queue,
+    scheduled_events: Vec<(f64, i64)>,
+    consecutive_reactions: u32,
+    agents: Agent,
+    last_metrics: TurnMetrics,
+    cost_bytes: Option<Vec<u8>>,
+    degrade_bytes: Option<Vec<u8>>,
+}
+
+/// `next_scheduled_turn` 出队前的调度面。
+#[derive(Clone, Debug)]
+pub(crate) struct ScheduleGuard {
+    ring: Order,
+    event_queue: Queue,
+    scheduled_events: Vec<(f64, i64)>,
+    consecutive_reactions: u32,
+    reactions: Vec<(String, i64)>,
 }
 
 /// 手写 `Debug`：`World` 的字段面含流件句柄与账本出口（`Ledger` 的镜像出口是
@@ -282,12 +319,39 @@ impl World {
     ///
     /// 错误面：见 [`Error`]（八个单元变体）。
     pub fn new(spec: &Spec<'_>) -> Result<World, Error> {
+        Self::open(spec, &[])
+    }
+
+    /// 装配并在运行目录对外可见前注入开局资产。
+    ///
+    /// 开局入账属于装配事务：任一笔 [`World::credit_opening_assets`] 失败即整体失败，
+    /// 并清掉本次写出的流件，使同一 `run_dir` 可以重试装配，而不会命中重入守卫。
+    /// `opening` 每项为 `(角色名, money, food, material)`。
+    ///
+    /// # Errors
+    ///
+    /// 与 [`World::new`] 相同；开局入账失败折 [`Error::Config`]。
+    pub fn new_with_opening_assets(
+        spec: &Spec<'_>,
+        opening: &[(String, i64, i64, i64)],
+    ) -> Result<World, Error> {
+        Self::open(spec, opening)
+    }
+
+    /// 装配闸 + 八步序 + 可选开局入账；失败时清掉本次流件。
+    fn open(spec: &Spec<'_>, opening: &[(String, i64, i64, i64)]) -> Result<World, Error> {
         // —— 入口校验（八步之前；任一命中即 Err 且未写任何文件）——
         if spec.places.is_empty() {
             return Err(Error::EmptyPlaces);
         }
         if spec.cards.is_empty() {
             return Err(Error::NoCards);
+        }
+        let mut seen_names = std::collections::BTreeSet::new();
+        for card in spec.cards {
+            if !seen_names.insert(card.name.as_str()) {
+                return Err(Error::Config);
+            }
         }
         // 2026-12-15 空间 v1 裁决：`cards > places` 约束撤销——它服务的按索引轮转
         // 落位从未存在于实现；证据落位下多名角色同址是常态（原文证据），按计数拒绝
@@ -298,7 +362,9 @@ impl World {
             crate::mech::obsface::validate_light_rows(rows).map_err(|_| Error::BadLightRow)?;
         }
         // 配置面：八段配置在装配期装载一次（解析失败 ⇒ Config；配置错误不走降级，
-        // `04-世界推演.md:70`）。
+        // `04-世界推演.md:70`）。手写快照也必须重跑八个 typed reader、完整
+        // `judge.steps`、`gate_budget` 与 `consistency()`。
+        spec.cfg.validate().map_err(|_| Error::Config)?;
         let schedule = spec.cfg.schedule().map_err(|_| Error::Config)?;
         let weather_params = spec.cfg.weather().map_err(|_| Error::Config)?;
         let economy_params = spec.cfg.economy().map_err(|_| Error::Config)?;
@@ -317,7 +383,13 @@ impl World {
         fs::create_dir_all(spec.run_dir).map_err(|_| Error::Io)?;
 
         let pre = stream_presence(spec.run_dir);
-        match Self::assemble(spec, &weather_params, &economy_params, &agents_params) {
+        match Self::assemble(
+            spec,
+            &weather_params,
+            &economy_params,
+            &agents_params,
+            opening,
+        ) {
             Ok(world) => Ok(world),
             Err(err) => {
                 remove_created(spec.run_dir, pre);
@@ -438,12 +510,16 @@ impl World {
         for note in malformed_notes {
             self.record_degrade(kernel::schema::port::Kind::StoreCorruptRow, &note);
         }
+        snapshot.validate().map_err(|_| Error::Config)?;
+        let schedule = snapshot.schedule().map_err(|_| Error::Config)?;
+        check_component_order(&schedule.component_order_default)?;
         // `agents` 段随档重解析（装配期解析的派生面不进档，恢复后重建；
         // 缺段即配置不合，不兜底——与 cfg 分区自身的 fail-closed 同口径）。
         self.agents_cfg = Some(snapshot.agents().map_err(|_| Error::Config)?);
         // 空间网格随档重建并注册 `place_cells`，避免恢复后退化或让事实核查空转。
         self.space = build_space_with_places(place_count, &self.places)?;
         self.place_count = place_count;
+        self.sight_params = load_sight_params(&self.run_dir, None)?;
         // 天气随档重建（2026-12-15）：恢复面的占位天气是 `enabled = false` 的最小件，
         // 不重建即「恢复后天气静默关停」的假恢复。相位按档内 `seed` 键同路径重算。
         let mut weather_params = snapshot.weather().map_err(|_| Error::Config)?;
@@ -455,6 +531,7 @@ impl World {
         }
         self.weather = Weather::from_config(&self.space, &weather_params, weather_phase0(seed))
             .map_err(|_| Error::Config)?;
+        self.sync_weather_dust();
         // 恢复面补齐：种子随机账（优先恢复游标）、书载光线、定时事件队列、
         // 调度预算表、经济参数 + 历史流水余额及幂等键回放、以及在册名册。
         self.rng = Book::new(seed);
@@ -488,24 +565,23 @@ impl World {
             }
         }
         self.schedule = schedule_of(&snapshot);
-        if let Ok(economy_params) = snapshot.economy() {
-            let mut economy = Economy::new(economy_params);
-            let (events, _report) = self.store.events_mut().scan_lenient();
-            let ledger_events: Vec<kernel::schema::model::Event> = events
-                .into_iter()
-                .filter(|ev| ev.kind == kernel::schema::consts::Axis::Ledger.as_str())
-                .collect();
-            if !ledger_events.is_empty() {
-                let (_applied, skipped) = economy.replay_from_ledger_events(&ledger_events);
-                if skipped > 0 {
-                    self.record_degrade(
-                        kernel::schema::port::Kind::StoreCorruptRow,
-                        &format!("resume: {skipped} ledger events failed to replay"),
-                    );
-                }
+        let economy_params = snapshot.economy().map_err(|_| Error::Config)?;
+        let mut economy = Economy::new(economy_params);
+        let (events, _report) = self.store.events_mut().scan_lenient();
+        let ledger_events: Vec<kernel::schema::model::Event> = events
+            .into_iter()
+            .filter(|ev| ev.kind == kernel::schema::consts::Axis::Ledger.as_str())
+            .collect();
+        if !ledger_events.is_empty() {
+            let (_applied, skipped) = economy.replay_from_ledger_events(&ledger_events);
+            if skipped > 0 {
+                self.record_degrade(
+                    kernel::schema::port::Kind::StoreCorruptRow,
+                    &format!("resume: {skipped} ledger events failed to replay"),
+                );
             }
-            self.economy = economy;
         }
+        self.economy = economy;
         // 从 `cost.jsonl` 回填累计计数基线，避免 `resume` 后因计数器归零导致后续成本行被 `saturating_sub` 清零。
         if let Some((counters, degrade_total)) =
             crate::mech::audit::load_cumulative_cost(&self.run_dir)
@@ -540,6 +616,47 @@ impl World {
         Ok(())
     }
 
+    /// 续跑 / 注入采用现场 worldsim 快照：重跑装配闸后刷新配置派生面。
+    ///
+    /// 不改时钟、随机账、事件队列与地点表；那些面仍随检查点走。
+    pub fn adopt_worldsim(&mut self, snapshot: Snapshot) -> Result<(), Error> {
+        snapshot.validate().map_err(|_| Error::Config)?;
+        let schedule = snapshot.schedule().map_err(|_| Error::Config)?;
+        check_component_order(&schedule.component_order_default)?;
+        self.agents_cfg = Some(snapshot.agents().map_err(|_| Error::Config)?);
+        let seed = self.rng.seed();
+        let mut weather_params = snapshot.weather().map_err(|_| Error::Config)?;
+        if let Some(view) = self.worldview.as_ref()
+            && let Ok(ov) = obsface::climate_override(view, &mut self.sink)
+            && let Some(&dose_rate) = ov.values.get("dose_rate")
+        {
+            weather_params.dose_rate = dose_rate;
+        }
+        self.weather = Weather::from_config(&self.space, &weather_params, weather_phase0(seed))
+            .map_err(|_| Error::Config)?;
+        self.sync_weather_dust();
+        self.schedule = schedule_of(&snapshot);
+        let economy_params = snapshot.economy().map_err(|_| Error::Config)?;
+        let mut economy = Economy::new(economy_params);
+        let (events, _report) = self.store.events_mut().scan_lenient();
+        let ledger_events: Vec<kernel::schema::model::Event> = events
+            .into_iter()
+            .filter(|ev| ev.kind == kernel::schema::consts::Axis::Ledger.as_str())
+            .collect();
+        if !ledger_events.is_empty() {
+            let (_applied, skipped) = economy.replay_from_ledger_events(&ledger_events);
+            if skipped > 0 {
+                self.record_degrade(
+                    kernel::schema::port::Kind::StoreCorruptRow,
+                    &format!("resume: {skipped} ledger events failed to replay"),
+                );
+            }
+        }
+        self.economy = economy;
+        self.cfg = snapshot;
+        Ok(())
+    }
+
     /// 取消句柄的克隆出口（`kernel::schema::port::Cancel` 是 `Clone`，
     /// `08-能力-底座与叙事侧.md:1432`–`:673`）。
     ///
@@ -547,6 +664,14 @@ impl World {
     #[must_use]
     pub fn cancel_handle(&self) -> Cancel {
         self.cancel.clone()
+    }
+
+    /// 把世界取消令牌换成进程级令牌，避免两套 `Cancel` 分裂。
+    pub fn adopt_cancel(&mut self, cancel: Cancel) {
+        if self.cancel.is_cancelled() {
+            cancel.cancel();
+        }
+        self.cancel = cancel;
     }
 
     /// 写断点档（`resume` 的对偶能力）。
@@ -562,14 +687,18 @@ impl World {
         // `save` 要可变借快照器，闭包又要不可变借聚合体，二者同为 `self` 会借用冲突
         // （规格 §1.7 口径注 6 的「S 由调用方给出」正指此点：投影是独立聚合体）。
         let aggregate = Aggregate::from_world(self);
-        self.store
+        let next_aid = self.store.atoms_mut().next_aid();
+        let next_eid = self.store.events_mut().next_eid();
+        let path = self
+            .store
             .checkpoint_mut()
             .save(&aggregate, round_no)
-            .map(|_| ())
             .map_err(|err| match err {
                 kernel::store::Error::Fs(_) => Error::Io,
                 _ => Error::Config,
-            })
+            })?;
+        write_checkpoint_sidecars(&path, &self.run_dir, next_aid, next_eid)?;
+        Ok(())
     }
 
     /// 裁剪旧断点档，仅保留最新 `keep` 份（委托 `Checkpointer::prune_keep`）。
@@ -627,16 +756,20 @@ impl World {
     /// [`World::apply_checkpoint_cfg`] 回填本世界的 `cfg`；**本函数不造兜底配置**——
     /// 兜底即假恢复（恢复出的世界带空配置却看不出异常）。
     pub(crate) fn restore(run_dir: &Path, _port: &dyn Ask) -> Result<World, Error> {
+        // 恢复面先以未知小时占位；真正的小时由随后的 `apply_checkpoint_clock` 按档回填，
+        // 档内若存了未知（`null`）必须保持 `None`，不得改写成装配缺省起点。
         let clock = Clock::new(None, START_TURN).map_err(|_| Error::Config)?;
         let mut store = build_components(run_dir)?;
-        let space = build_space_with_places(1, &[])?;
+        let mut space = build_space_with_places(1, &[])?;
         let weather =
             Weather::from_config(&space, &minimal_weather_cfg(), 0.0).map_err(|_| Error::Config)?;
+        sync_weather_dust_into(&mut space, &weather);
+        let sight_params = load_sight_params(run_dir, None)?;
         let economy = Economy::new(minimal_economy());
         let mut sink = Ledger::new();
         bind_ledger(&mut sink, run_dir)?;
         let places = read_places_from_store(&mut store);
-        let worldview = load_worldview_from_run_dir(run_dir, &mut sink);
+        let worldview = Some(load_worldview_from_run_dir(run_dir, &mut sink)?);
         let (cost, cost_baseline) = match crate::mech::audit::load_cumulative_cost(run_dir) {
             Some((c, d)) => (c.clone(), (c, d)),
             None => (Counters::default(), (Counters::default(), 0)),
@@ -651,6 +784,7 @@ impl World {
             place_count: places.len().max(1),
             places,
             light_obs: Vec::new(),
+            sight_params,
             worldview,
             weather,
             agents: Agent::default(),
@@ -668,6 +802,8 @@ impl World {
             consecutive_reactions: 0,
             last_metrics: TurnMetrics::default(),
             steps: Vec::new(),
+            turn_guard: None,
+            schedule_guard: None,
         })
     }
 
@@ -677,11 +813,13 @@ impl World {
         weather_params: &crate::mech::config::Weather,
         economy_params: &crate::mech::config::Economy,
         agents_params: &crate::mech::config::Agents,
+        opening: &[(String, i64, i64, i64)],
     ) -> Result<World, Error> {
         let mut steps: Vec<&'static str> = Vec::with_capacity(8);
 
-        // ① 权威钟。
-        let clock = Clock::new(None, START_TURN).map_err(|_| Error::Config)?;
+        // ① 权威钟：新世界落到合法起点小时，避免未知小时让天光与目击长期停在未知。
+        let clock = Clock::new(Some(kernel::engine::daylight::DEFAULT_HOUR), START_TURN)
+            .map_err(|_| Error::Config)?;
         steps.push(STEP_CLOCK);
 
         // ② 随机总账（种子窄化用 checked 转换，禁 `as` 截断）。
@@ -700,7 +838,8 @@ impl World {
         // 账本先行：世界观装载、气候覆盖与建档均经降级账出声，故账本在 ⑤ 天气构造前建好并绑定。
         let mut sink = Ledger::new();
         bind_ledger(&mut sink, spec.run_dir)?;
-        let worldview = worldview::load(spec.af_world_path, &mut sink).ok();
+        let worldview =
+            Some(worldview::load(spec.af_world_path, &mut sink).map_err(|_| Error::Worldview)?);
         let mut weather_params = weather_params.clone();
         if let Some(view) = worldview.as_ref()
             && let Ok(ov) = obsface::climate_override(view, &mut sink)
@@ -710,9 +849,11 @@ impl World {
         }
 
         // ⑤ 几何与天气（同步注册 `place_cells`，激活 `consistency::places_of` 事实核查）。
-        let space = build_space_with_places(spec.places.len(), spec.places)?;
+        let mut space = build_space_with_places(spec.places.len(), spec.places)?;
         let weather = Weather::from_config(&space, &weather_params, weather_phase0(seed))
             .map_err(|_| Error::Config)?;
+        sync_weather_dust_into(&mut space, &weather);
+        let sight_params = load_sight_params(spec.run_dir, Some(spec.af_world_path))?;
         steps.push(STEP_GEOMETRY);
 
         // ⑥ 角色建档与落位（若卡面提供 `location`，同时写 `location` 与 `cell`；名册同点建好）。
@@ -730,7 +871,7 @@ impl World {
         let schedule = schedule_of(&spec.cfg);
 
         let ring = build_ring(&roster_names_from_store(&mut store));
-        Ok(World {
+        let mut world = World {
             clock,
             rng,
             store,
@@ -740,6 +881,7 @@ impl World {
             place_count: spec.places.len().max(1),
             places: spec.places.to_vec(),
             light_obs: spec.light_obs.unwrap_or(&[]).to_vec(),
+            sight_params,
             worldview,
             weather,
             agents,
@@ -757,7 +899,14 @@ impl World {
             consecutive_reactions: 0,
             last_metrics: TurnMetrics::default(),
             steps,
-        })
+            turn_guard: None,
+            schedule_guard: None,
+        };
+        // 开局入账属于装配事务：失败时本函数返回 Err，`World::open` 清掉本次流件。
+        for (name, money, food, material) in opening {
+            world.credit_opening_assets(name, *money, *food, *material)?;
+        }
+        Ok(world)
     }
 
     // —— crate 内访问器（`crate::asm::engine` 的回合时序用；字段仍保持 crate 外不可见）——
@@ -941,6 +1090,16 @@ impl World {
         &mut self.weather
     }
 
+    /// 视线参数（`sight.yaml` 或装配缺省）。
+    pub(crate) fn sight_params(&self) -> &sight::Params {
+        &self.sight_params
+    }
+
+    /// 把天气尘面写回 `Space`，使 `sight` 读到的尘与当回合天况一致。
+    pub(crate) fn sync_weather_dust(&mut self) {
+        sync_weather_dust_into(&mut self.space, &self.weather);
+    }
+
     /// 成本累计面（T4.4 成本落账）。
     pub(crate) fn cost(&self) -> &Counters {
         &self.cost
@@ -971,14 +1130,131 @@ impl World {
         machine.commit_turn(rec, clock, atoms)
     }
 
-    /// 中止回合（异常路径的边界原子）：同 [`World::commit`] 的借用口径。
+    /// 中止回合：先把本回合半截写入滚回开回合快照，再 durable 写下中止原子。
+    ///
+    /// 钟面回到开回合前；settle / 死亡 / 反应出队一并恢复。恢复失败即 `Err`，不假装已中止。
     pub(crate) fn abort(
         &mut self,
         machine: &mut Machine,
         reason: Abort,
         eids: &[i64],
     ) -> Result<(), Root> {
+        self.restore_aborted_turn()
+            .map_err(|_| Root::State(crate::asm::turn::Fault::NotOpen))?;
         machine.abort_turn(self.store.atoms_mut(), reason, eids)
+    }
+
+    /// 开回合后立刻拍下可回滚快照（钟面尚未跳时、本回合尚未写流件）。
+    pub(crate) fn capture_turn_guard(&mut self) -> Result<(), Error> {
+        self.store.state_mut().abort_batch();
+        let state_bytes = fs::read(self.run_dir.join(STATE_FILE)).map_err(|_| Error::Io)?;
+        self.turn_guard = Some(TurnGuard {
+            clock: self.clock_snapshot(),
+            state_bytes,
+            next_aid: self.store.atoms_mut().next_aid(),
+            next_eid: self.store.events_mut().next_eid(),
+            cost: self.cost.clone(),
+            cost_baseline: self.cost_baseline.clone(),
+            rng: self.rng.clone(),
+            weather: self.weather.clone(),
+            ring: self.ring.clone(),
+            event_queue: self.event_queue.clone(),
+            scheduled_events: self.scheduled_events.clone(),
+            consecutive_reactions: self.consecutive_reactions,
+            agents: self.agents.clone(),
+            last_metrics: self.last_metrics.clone(),
+            cost_bytes: crate::mech::audit::read_audit_bytes(&crate::mech::audit::cost_file_path(
+                &self.run_dir,
+            )),
+            degrade_bytes: crate::mech::audit::read_audit_bytes(
+                &crate::mech::audit::degrade_file_path(&self.run_dir),
+            ),
+        });
+        Ok(())
+    }
+
+    /// 写下开回合边界原子（`Type::Turn` / `begin`）。回合号取即将提交的号，与事件行一致。
+    pub(crate) fn write_begin_boundary(
+        &mut self,
+        turn: i64,
+        hour: Option<f64>,
+    ) -> Result<(), Error> {
+        crate::asm::turn::begin_turn_boundary(self.store.atoms_mut(), turn, hour)
+            .map_err(|_| Error::Config)
+    }
+
+    /// 提交成功后丢掉回滚快照。
+    pub(crate) fn clear_turn_guards(&mut self) {
+        self.turn_guard = None;
+        self.schedule_guard = None;
+    }
+
+    /// 把本回合（及本轮调度出队）恢复到快照；无快照则只丢弃未提交批次。
+    pub(crate) fn restore_aborted_turn(&mut self) -> Result<(), Error> {
+        self.store.state_mut().abort_batch();
+        if let Some(guard) = self.turn_guard.take() {
+            let keep_aid = guard.next_aid.saturating_sub(1);
+            let keep_eid = guard.next_eid.saturating_sub(1);
+            self.store
+                .events_mut()
+                .truncate_through_eid(keep_eid)
+                .map_err(|_| Error::Io)?;
+            self.store
+                .atoms_mut()
+                .truncate_through_aid(keep_aid)
+                .map_err(|_| Error::Io)?;
+            fs::write(self.run_dir.join(STATE_FILE), &guard.state_bytes).map_err(|_| Error::Io)?;
+            self.store.state_mut().reload().map_err(|_| Error::Io)?;
+            self.restore_clock(guard.clock.0, guard.clock.1, guard.clock.2)?;
+            self.cost = guard.cost;
+            self.cost_baseline = guard.cost_baseline;
+            self.rng = guard.rng;
+            self.weather = guard.weather;
+            self.sync_weather_dust();
+            self.ring = guard.ring;
+            self.event_queue = guard.event_queue;
+            self.scheduled_events = guard.scheduled_events;
+            self.consecutive_reactions = guard.consecutive_reactions;
+            self.agents = guard.agents;
+            self.last_metrics = guard.last_metrics;
+            self.sink = Ledger::new();
+            crate::mech::audit::restore_audit_bytes(
+                &crate::mech::audit::cost_file_path(&self.run_dir),
+                guard.cost_bytes.as_deref(),
+            )
+            .map_err(|_| Error::Io)?;
+            crate::mech::audit::restore_audit_bytes(
+                &crate::mech::audit::degrade_file_path(&self.run_dir),
+                guard.degrade_bytes.as_deref(),
+            )
+            .map_err(|_| Error::Io)?;
+            bind_ledger(&mut self.sink, &self.run_dir)?;
+            self.replay_economy_from_events();
+        }
+        // 调度出队发生在 `run_round` 之前，必须在回合状态恢复之后再滚回。
+        if let Some(guard) = self.schedule_guard.take() {
+            self.ring = guard.ring;
+            self.event_queue = guard.event_queue;
+            self.scheduled_events = guard.scheduled_events;
+            self.consecutive_reactions = guard.consecutive_reactions;
+            self.write_reactions(&guard.reactions);
+        }
+        Ok(())
+    }
+
+    /// 用当前事件流里的账行重建内存经济账（中止截断之后调用）。
+    fn replay_economy_from_events(&mut self) {
+        let cfg = self.economy.cfg().clone();
+        let mut economy = Economy::new(cfg);
+        let (events, _report) = self.store.events_mut().scan_lenient();
+        let ledger_events: Vec<kernel::schema::model::Event> = events
+            .into_iter()
+            .filter(|ev| ev.kind == kernel::schema::consts::Axis::Ledger.as_str())
+            .collect();
+        if !ledger_events.is_empty() {
+            let _ = economy.replay_from_ledger_events(&ledger_events);
+        }
+        self.economy = economy;
     }
 }
 
@@ -1311,6 +1587,65 @@ fn cfg_partition() -> CheckpointSpec<Aggregate> {
     }
 }
 
+/// 检查点旁路档：状态面副本与流件水位。回滚缺任一旁路即 fail-closed。
+pub fn checkpoint_state_sidecar(checkpoint_file: &str) -> String {
+    format!("{checkpoint_file}.state.json")
+}
+
+/// 检查点旁路档：`next_aid` / `next_eid` 水位。
+pub fn checkpoint_cut_sidecar(checkpoint_file: &str) -> String {
+    format!("{checkpoint_file}.cut.json")
+}
+
+/// 检查点旁路档：当时的 `cost.jsonl` 副本。
+pub fn checkpoint_cost_sidecar(checkpoint_file: &str) -> String {
+    format!("{checkpoint_file}.cost.jsonl")
+}
+
+/// 检查点旁路档：当时的 `degrade.jsonl` 副本。
+pub fn checkpoint_degrade_sidecar(checkpoint_file: &str) -> String {
+    format!("{checkpoint_file}.degrade.jsonl")
+}
+
+fn write_checkpoint_sidecars(
+    checkpoint_path: &Path,
+    run_dir: &Path,
+    next_aid: i64,
+    next_eid: i64,
+) -> Result<(), Error> {
+    let dir = checkpoint_path.parent().ok_or(Error::Io)?;
+    let file_name = checkpoint_path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or(Error::Io)?;
+    let state_src = run_dir.join(STATE_FILE);
+    fs::copy(&state_src, dir.join(checkpoint_state_sidecar(file_name))).map_err(|_| Error::Io)?;
+    let cut = serde_json::json!({
+        "next_aid": next_aid,
+        "next_eid": next_eid,
+    });
+    let cut_text = serde_json::to_string(&cut).map_err(|_| Error::Config)?;
+    fs::write(dir.join(checkpoint_cut_sidecar(file_name)), cut_text).map_err(|_| Error::Io)?;
+    copy_optional_file(
+        &crate::mech::audit::cost_file_path(run_dir),
+        &dir.join(checkpoint_cost_sidecar(file_name)),
+    )?;
+    copy_optional_file(
+        &crate::mech::audit::degrade_file_path(run_dir),
+        &dir.join(checkpoint_degrade_sidecar(file_name)),
+    )?;
+    Ok(())
+}
+
+fn copy_optional_file(src: &Path, dst: &Path) -> Result<(), Error> {
+    if src.is_file() {
+        fs::copy(src, dst).map_err(|_| Error::Io)?;
+    } else if dst.exists() {
+        fs::remove_file(dst).map_err(|_| Error::Io)?;
+    }
+    Ok(())
+}
+
 /// 快照器目录名（**当前工作目录下的单段相对名**）：L1 `kernel::schema::fsio::safe_dir`
 /// 强制校验相对路径且不得越出 CWD，故本目录不可改为绝对路径或 `run_dir` 子目录。
 ///
@@ -1348,31 +1683,138 @@ fn mount_background(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-/// 装配第 ⑤ 步：几何（地点数即网格宽，并经 `Space` 反序列化面注册 `place_cells` 以激活 `consistency::places_of`）。
+/// 二维地图高度：`y = 0` 为露天街道（地点落位），`y = 2` 为围合内院。
+const MAP_HEIGHT: i32 = 5;
+/// 地点落位行（边界行，室内掩膜判室外）。
+const PLACE_ROW: i32 = 0;
+/// 围合内院行。
+const COURT_ROW: i32 = 2;
+
+/// 装配第 ⑤ 步：几何。
+///
+/// `Space` 契约不要求高度为 1。高度 1 的开敞行上未阻光格全在边界，室内掩膜会塌成全室外；
+/// 这里改用高度 5 的二维网格：地点仍落在 `Cell(0, idx, 0)` 以保持注册与既有 `[z, x, y]`
+/// 落盘，内院用墙围合，使室内格可被掩膜认出。
 fn build_space_with_places(place_count: usize, places: &[String]) -> Result<Space, Error> {
-    let width = i32::try_from(place_count.max(places.len())).map_err(|_| Error::Config)?;
-    let mut space = Space::new(width.max(1), 1, (0, 0));
+    let n = place_count.max(places.len()).max(1);
+    // 内院至少要有一格不贴左右边界，故宽度下限为 3。
+    let width = i32::try_from(n.max(3)).map_err(|_| Error::Config)?;
+    let mut space = Space::new(width, MAP_HEIGHT, (0, 0));
     // `Space::new` 默认无层；确保层 0 存在，使 `sight::witnesses_of` / `light_field` 真正可用。
-    space.layer(0);
-    if places.is_empty() {
-        return Ok(space);
-    }
-    let Ok(mut value) = serde_json::to_value(&space) else {
-        return Ok(space);
-    };
-    if let Some(obj) = value.as_object_mut() {
-        let mut place_cells = serde_json::Map::new();
-        for (idx, place) in places.iter().enumerate() {
-            if let Ok(x) = i32::try_from(idx) {
-                place_cells.insert(place.clone(), serde_json::json!([0, x, 0]));
+    {
+        let layer = space.layer(0);
+        for y in 0..MAP_HEIGHT {
+            for x in 0..width {
+                let wall = y == 1 || y == 3 || (y == COURT_ROW && (x == 0 || x == width - 1));
+                if wall && let Some(idx) = layer.index(x, y) {
+                    layer.blocked_mut()[idx] = true;
+                }
             }
         }
-        obj.insert(
-            "place_cells".to_string(),
-            serde_json::Value::Object(place_cells),
-        );
     }
-    serde_json::from_value(value).or(Ok(space))
+    space.invalidate();
+    for (idx, place) in places.iter().enumerate() {
+        let x = i32::try_from(idx).map_err(|_| Error::Config)?;
+        space
+            .set_place_cell(place, kernel::engine::space::Cell(0, x, PLACE_ROW))
+            .map_err(|_| Error::Config)?;
+    }
+    Ok(space)
+}
+
+/// 将 `Weather` 当前尘面写回对应层的 `Space` 尘列。
+fn sync_weather_dust_into(space: &mut Space, weather: &Weather) {
+    for (z, cells) in weather.dust() {
+        let dust = space.layer(*z).dust_mut();
+        if dust.len() == cells.len() {
+            dust.copy_from_slice(cells);
+        }
+    }
+}
+
+/// 候选 `sight.yaml` 路径：运行目录、世界背景旁、以及常见的 `worldsim/` 配置子目录。
+fn sight_yaml_candidates(run_dir: &Path, af_world_path: Option<&Path>) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut push = |path: PathBuf| {
+        if !out.iter().any(|seen| seen == &path) {
+            out.push(path);
+        }
+    };
+    push(run_dir.join("sight.yaml"));
+    push(run_dir.join("worldsim").join("sight.yaml"));
+    if let Some(parent) = run_dir.parent() {
+        push(parent.join("worldsim").join("sight.yaml"));
+        push(parent.join("configs").join("worldsim").join("sight.yaml"));
+    }
+    if let Some(af_world_path) = af_world_path
+        && let Some(parent) = af_world_path.parent()
+    {
+        push(parent.join("sight.yaml"));
+        push(parent.join("worldsim").join("sight.yaml"));
+    }
+    out
+}
+
+/// 从首个可解析的 `sight.yaml` 装载 10 键视线参数。
+///
+/// 缺件或仅有脚手架占位（不含 10 键）时用缺省；在档且已写出视线键但形坏则 fail-closed。
+fn load_sight_params(run_dir: &Path, af_world_path: Option<&Path>) -> Result<sight::Params, Error> {
+    for path in sight_yaml_candidates(run_dir, af_world_path) {
+        if !path.is_file() {
+            continue;
+        }
+        let text = fs::read_to_string(&path).map_err(|_| Error::Config)?;
+        match parse_sight_params(&text)? {
+            Some(params) => return Ok(params),
+            None => continue,
+        }
+    }
+    Ok(default_sight_params())
+}
+
+/// 10 键视线参数名（与 `sight::Params` 字段同名）。
+const SIGHT_PARAM_KEYS: [&str; 10] = [
+    "light_decay",
+    "light_min",
+    "fog_k",
+    "dust_block",
+    "daylight_default",
+    "dark_light",
+    "sight_range",
+    "hear_radius",
+    "floor_weight",
+    "sight_dust_damp",
+];
+
+/// 映射是否带有任一视线参数键。
+fn mapping_has_sight_keys(map: &yaml_serde::Mapping) -> bool {
+    SIGHT_PARAM_KEYS.iter().any(|key| map.get(*key).is_some())
+}
+
+/// 接受扁平 10 键，或仅包裹一层 `sight:` 且内层仍是这 10 键。
+///
+/// 返回 `Ok(None)` 表示该件不是视线参数档（例如脚手架只写了 `sight.enabled`）。
+fn parse_sight_params(text: &str) -> Result<Option<sight::Params>, Error> {
+    if let Ok(params) = yaml_serde::from_str::<sight::Params>(text) {
+        return Ok(Some(params));
+    }
+    let value: yaml_serde::Value = yaml_serde::from_str(text).map_err(|_| Error::Config)?;
+    if let Some(map) = value.as_mapping() {
+        if mapping_has_sight_keys(map) {
+            return yaml_serde::from_value(value)
+                .map(Some)
+                .map_err(|_| Error::Config);
+        }
+        if let Some(inner) = map.get("sight").cloned() {
+            if inner.as_mapping().is_some_and(mapping_has_sight_keys) {
+                return yaml_serde::from_value(inner)
+                    .map(Some)
+                    .map_err(|_| Error::Config);
+            }
+            return Ok(None);
+        }
+    }
+    Ok(None)
 }
 
 /// 装配第 ⑥ 步：角色建档与落位（空间 v1）。
@@ -1492,15 +1934,23 @@ fn read_places_from_store(store: &mut Store<Aggregate>) -> Vec<String> {
     read_string_list_from_store(store, "places")
 }
 
-/// 恢复期按 `run_dir/af_world.{yaml,json}` 重新尝试装载四键世界观视图。
-fn load_worldview_from_run_dir(run_dir: &Path, sink: &mut Ledger) -> Option<worldview::View> {
+/// 恢复期按 `run_dir/af_world.{yaml,json}` 重新装载四键世界观视图。
+///
+/// 某一候选文件在档但解析失败时继续尝试下一候选；全部失败或两档皆缺 ⇒
+/// `Err(Error::Worldview)`，不落空视图。
+fn load_worldview_from_run_dir(
+    run_dir: &Path,
+    sink: &mut Ledger,
+) -> Result<worldview::View, Error> {
     for name in ["af_world.yaml", "af_world.json"] {
         let path = run_dir.join(name);
-        if path.is_file() {
-            return worldview::load(&path, sink).ok();
+        if path.is_file()
+            && let Ok(view) = worldview::load(&path, sink)
+        {
+            return Ok(view);
         }
     }
-    None
+    Err(Error::Worldview)
 }
 
 /// 缺省视线参数（单源取自 `kernel::schema::tuning`，用于未单独提供 `sight.yaml` 时的确定性计算）。
@@ -1617,4 +2067,282 @@ fn remove_created(run_dir: &Path, pre: [bool; 3]) {
         }
     }
     let _ = fs::remove_file(run_dir.join(STATE_FILE)); // 已申报 §11.16.9 #20
+}
+
+/// RC15 / RC01 装配 leftover 的最小回归。
+#[cfg(test)]
+mod leftover_regression {
+    #![expect(clippy::expect_used, reason = "测试断言用的期望")]
+
+    use super::*;
+    use crate::mech::config::Snapshot;
+    use crate::mech::weather;
+    use kernel::schema::material_pack::Persona;
+    use kernel::schema::port::{Ask, Pending, Reply, Request};
+
+    struct Fake;
+
+    impl Ask for Fake {
+        fn ask<'a>(&'a self, _req: &'a Request) -> Pending<'a> {
+            Box::pin(async move {
+                Ok(Reply {
+                    text: "ok".to_string(),
+                })
+            })
+        }
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!(
+            "world_asm_leftover_{tag}_{}_{nanos}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&dir).expect("临时目录可创建");
+        dir
+    }
+
+    fn snapshot() -> Snapshot {
+        let mut values = HashMap::new();
+        let mut numbers = HashMap::new();
+        let mut flags = HashMap::new();
+        let order = ["perceive", "judge", "act", "settle", "reflect"];
+        for (i, name) in order.iter().enumerate() {
+            values.insert(
+                format!("schedule.component_order.default.{i}"),
+                Arc::from(*name),
+            );
+        }
+        for tier in ["regular", "reaction", "boost", "director", "attendee"] {
+            for (i, name) in order.iter().enumerate() {
+                values.insert(
+                    format!("schedule.component_order.per_class.{tier}.{i}"),
+                    Arc::from(*name),
+                );
+            }
+        }
+        values.insert("schedule.next_acting.mode".to_string(), Arc::from("fifo"));
+        numbers.insert("schedule.next_acting.llm_select_threshold".to_string(), 0.5);
+        flags.insert("weather.enabled".to_string(), true);
+        for (key, value) in [
+            ("weather.period", 3.0),
+            ("weather.speed", 1.0),
+            ("weather.peak", 1.0),
+            ("weather.indoor_factor", 0.5),
+            ("weather.dose_rate", 0.1),
+            ("weather.dose_decay", 0.9),
+            ("weather.band_w", 2.0),
+            ("weather.canvas_cap", 1024.0),
+            ("weather.forced_level", 1.0),
+        ] {
+            numbers.insert(key.to_string(), value);
+        }
+        for (i, bound) in [0.1, 0.3, 0.6, 0.9].iter().enumerate() {
+            numbers.insert(format!("weather.tier_bounds.{i}"), *bound);
+        }
+        for (key, value) in [
+            ("economy.evidence_threshold", 0.5),
+            ("economy.attention_cost", 1.0),
+            ("economy.boost_per_round", 2.0),
+            ("economy.boost_max_stock", 3.0),
+            ("economy.deposit_rate", 0.01),
+            ("economy.loan_rate", 0.05),
+            ("economy.reputation_decay", 0.1),
+            ("economy.reputation_min", -100.0),
+            ("economy.reputation_max", 100.0),
+            ("economy.pitch_reward", 1.0),
+            ("economy.pitch_period_rounds", 3.0),
+            ("economy.steal_hostility_threshold", 0.8),
+            ("economy.consume_per_agent", 1.0),
+            ("economy.upkeep_fee", 0.5),
+            ("economy.overdue_rep_penalty", 1.0),
+        ] {
+            numbers.insert(key.to_string(), value);
+        }
+        flags.insert("economy.pitch_vote_enabled".to_string(), false);
+        values.insert("economy.ledger_sources.0".to_string(), Arc::from("cash"));
+        for need in [
+            "libido_supply",
+            "narcissistic_supply",
+            "safety",
+            "superego_pressure",
+        ] {
+            numbers.insert(format!("agents.needs_baseline.{need}"), 0.5);
+            numbers.insert(format!("agents.decay_per_hour.{need}"), 0.01);
+            numbers.insert(format!("agents.threshold.{need}"), 0.2);
+        }
+        for (key, value) in [
+            ("agents.goal_cap", 3.0),
+            ("agents.anxiety_max", 1.0),
+            ("agents.aggression_max", 1.0),
+            ("agents.upkeep_safety_drop", 0.1),
+            ("agents.upkeep_aggression_bump", 0.1),
+        ] {
+            numbers.insert(key.to_string(), value);
+        }
+        for tier in ["regular", "reaction", "boost", "director", "attendee"] {
+            numbers.insert(format!("budget.tiers.{tier}.max_calls"), 4.0);
+        }
+        values.insert("budget.default_class".to_string(), Arc::from("regular"));
+        for (index, name) in ["classify", "cause", "consequences", "agency"]
+            .iter()
+            .enumerate()
+        {
+            values.insert(format!("judge.steps.{index}"), Arc::from(*name));
+        }
+        flags.insert("judge.votes_high_enabled".to_string(), false);
+        numbers.insert("judge.votes_high".to_string(), 3.0);
+        numbers.insert("judge.drive_delta_limit".to_string(), 20.0);
+        for (key, value) in [
+            ("consistency.conf.时间线", 0.9),
+            ("consistency.conf.事实", 0.8),
+            ("consistency.conf.世界观", 0.7),
+            ("consistency.conf.人物", 0.6),
+            ("consistency.period_words.清晨.lo", 5.0),
+            ("consistency.period_words.清晨.hi", 8.0),
+            ("consistency.period_words.上午.lo", 8.0),
+            ("consistency.period_words.上午.hi", 11.0),
+            ("consistency.period_words.中午.lo", 11.0),
+            ("consistency.period_words.中午.hi", 13.0),
+            ("consistency.period_words.下午.lo", 13.0),
+            ("consistency.period_words.下午.hi", 17.0),
+            ("consistency.period_words.傍晚.lo", 17.0),
+            ("consistency.period_words.傍晚.hi", 19.0),
+            ("consistency.period_words.夜晚.lo", 19.0),
+            ("consistency.period_words.夜晚.hi", 23.0),
+            ("consistency.period_words.深夜.lo", 23.0),
+            ("consistency.period_words.深夜.hi", 5.0),
+            ("consistency.digest_cap", 8.0),
+            ("limits.neighborhood_visits", 8.0),
+            ("limits.cascade_passes", 3.0),
+        ] {
+            numbers.insert(key.to_string(), value);
+        }
+        Snapshot {
+            values,
+            numbers,
+            flags,
+        }
+    }
+
+    fn assemble(dir: &Path) -> World {
+        let bg = dir.join("af_world.json");
+        fs::write(
+            &bg,
+            "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\
+\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+        )
+        .expect("背景可写");
+        let run = dir.join("run");
+        let fake = Fake;
+        let places = vec!["门厅".to_string(), "后院".to_string()];
+        let cards = vec![Card {
+            name: "阿澜".to_string(),
+            persona: Persona {
+                freud_id: "id".to_string(),
+                freud_core_conflict: "conflict".to_string(),
+                freud_defenses: vec!["rationalization".to_string()],
+                jung_archetype: "sage".to_string(),
+                jung_individuation_stage: "middle".to_string(),
+                consistency_rules: vec!["rule".to_string()],
+                freud_superego: None,
+                jung_shadow: None,
+            },
+            location: Some("门厅".to_string()),
+        }];
+        let spec = Spec {
+            af_world_path: &bg,
+            run_dir: &run,
+            seed: 7,
+            llm: &fake,
+            places: &places,
+            cards: &cards,
+            light_obs: None,
+            cfg: snapshot(),
+        };
+        World::new(&spec).expect("装配成功")
+    }
+
+    #[test]
+    fn new_world_starts_at_default_hour() {
+        let dir = temp_dir("clock");
+        let world = assemble(&dir);
+        assert_eq!(
+            world.clock_snapshot().1,
+            Some(kernel::engine::daylight::DEFAULT_HOUR)
+        );
+    }
+
+    #[test]
+    fn assembled_map_keeps_places_and_indoor_court() {
+        let dir = temp_dir("geom");
+        let world = assemble(&dir);
+        assert_eq!(
+            world.space.place_cell("门厅"),
+            Some(kernel::engine::space::Cell(0, 0, 0))
+        );
+        assert_eq!(
+            world.space.place_cell("后院"),
+            Some(kernel::engine::space::Cell(0, 1, 0))
+        );
+        let mask = weather::indoor_mask(&world.space, 0);
+        let (w, _) = world.space.size();
+        let court = world
+            .space
+            .layer_of(0)
+            .and_then(|layer| layer.index(1, COURT_ROW))
+            .expect("内院格");
+        assert!(
+            mask.get(court).copied().unwrap_or(false),
+            "围合内院应判室内，宽={w} 掩膜={mask:?}"
+        );
+        let street = world
+            .space
+            .layer_of(0)
+            .and_then(|layer| layer.index(0, PLACE_ROW))
+            .expect("街道格");
+        assert!(
+            !mask.get(street).copied().unwrap_or(true),
+            "地点街道应保持室外"
+        );
+    }
+
+    #[test]
+    fn weather_dust_is_written_back_into_space() {
+        let dir = temp_dir("dust");
+        let mut world = assemble(&dir);
+        let sky = world.weather_mut().tick(1);
+        assert!(sky.level > kernel::schema::tuning::STORM_ON);
+        world.sync_weather_dust();
+        let weather_dust = world.weather.dust().get(&0).cloned().expect("天气尘面");
+        let space_dust = world
+            .space
+            .layer_of(0)
+            .map(|layer| layer.dust().to_vec())
+            .expect("空间尘列");
+        assert_eq!(space_dust, weather_dust);
+        assert!(
+            space_dust.iter().any(|cell| *cell > 0),
+            "风暴后空间尘不得仍全 0：{space_dust:?}"
+        );
+    }
+
+    #[test]
+    fn sight_yaml_overrides_default_range() {
+        let dir = temp_dir("sight");
+        let run = dir.join("run");
+        fs::create_dir_all(&run).expect("run 目录");
+        fs::write(
+            run.join("sight.yaml"),
+            "light_decay: 0.80\nlight_min: 0.05\nfog_k: 0.32\ndust_block: 225\n\
+daylight_default: 0.55\ndark_light: 0.12\nsight_range: 7\nhear_radius: 12.0\n\
+floor_weight: 3.0\nsight_dust_damp: 0.85\n",
+        )
+        .expect("sight.yaml 可写");
+        let world = assemble(&dir);
+        assert_eq!(world.sight_params().sight_range, 7);
+    }
 }

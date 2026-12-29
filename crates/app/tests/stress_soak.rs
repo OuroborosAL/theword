@@ -31,7 +31,6 @@ use app::scaffold::{init_project, validate_project};
 use app::wiring::{Args, CassetteAsk, build_world, decon_ledger};
 use kernel::schema::port::{Ask, Kind as SinkKind, Loud, Pending, Reply, Request};
 use llm::cassette::{Cassette, CassetteMode};
-use mind::sim::bdi::BdiSnapshot;
 use world::asm::engine::{resume, run_round};
 use world::asm::world::snapshot_dir;
 
@@ -54,6 +53,8 @@ impl SoakStubAsk {
         }
     }
 }
+
+impl app::wiring::CassetteWireSource for SoakStubAsk {}
 
 impl Ask for SoakStubAsk {
     fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
@@ -119,7 +120,12 @@ fn count_checkpoint_archives(snap_dir: &PathBuf) -> Vec<String> {
     let mut names: Vec<String> = entries
         .filter_map(Result::ok)
         .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|name| name.starts_with("checkpoint-") && name.ends_with(".json"))
+        .filter(|name| {
+            name.starts_with("checkpoint-")
+                && name.ends_with(".json")
+                && !name.ends_with(".cut.json")
+                && !name.ends_with(".state.json")
+        })
         .collect();
     names.sort();
     names
@@ -228,11 +234,10 @@ cards:
         let brief = world.actor_brief(actor);
         perception.memories = rank_planner_memories(&mut world, actor, &brief, &goals, MEM_LIMIT);
 
-        let mut bdi = world
-            .agent_bdi_json(actor)
-            .as_ref()
-            .and_then(BdiSnapshot::from_json)
-            .unwrap_or_else(|| BdiSnapshot::new(goals[0].as_str()));
+        let persisted_bdi = world.agent_bdi_json(actor);
+        let mut bdi =
+            app::pipeline::restore_agent_bdi(persisted_bdi.as_ref(), None, goals[0].as_str())
+                .expect("soak BDI restore");
 
         let propose_started = Instant::now();
         let (proposal, source) =
@@ -272,6 +277,7 @@ cards:
         let mut traded = false;
         if let Some(trade) = proposal.trade.as_ref()
             && summary.judge_state == world::mech::judge::Voted::Ok
+            && !world.last_turn_metrics().major_event
             && world
                 .apply_trade(&trade.mode, actor, &trade.dst, &trade.good, trade.qty)
                 .is_ok()
@@ -280,9 +286,11 @@ cards:
         }
 
         let tm = world.take_turn_metrics();
-        let progressed = summary.judge_state == world::mech::judge::Voted::Ok
-            && (moved || tm.moved || traded || tm.traded || tm.major_event);
-        let blocked = summary.judge_state != world::mech::judge::Voted::Ok;
+        let (progressed, blocked) = app::pipeline::bdi_round_outcome(
+            summary.judge_state == world::mech::judge::Voted::Ok,
+            tm.major_event,
+        );
+        let _ = (moved, traded);
         let _ = bdi.step(goals[0].as_str(), progressed, blocked);
         world
             .set_agent_bdi_json(actor, &bdi.to_json())

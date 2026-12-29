@@ -409,7 +409,8 @@ pub(crate) async fn run_call(
                 );
             }
             Err(err) => {
-                // 截断抢救：本 crate 内唯一实现（`parse::salvage_truncated_json`）。
+                // 截断抢救：只接受已闭合根值的后缀截取。未闭合根值不得把嵌套内层
+                // 提升为成功答复，本轮按解析失败进入重试或 Failed。
                 let salvaged = crate::parse::salvage_truncated_json(stripped).map(str::to_string);
                 if let Some(salvaged) = salvaged
                     && let Ok(obj) = parse_value(&salvaged)
@@ -507,7 +508,7 @@ fn finish_validated_reply(
     incomplete: bool,
     salvaged: bool,
     schema_value: Option<&serde_json::Value>,
-    validator: Option<&jsonschema::Validator>,
+    validator: Option<&json_schema_rs::CompiledSchema>,
     notes: &mut Vec<Note>,
 ) -> Result<kernel::schema::chat_json::Reply, Loud> {
     // 只解析一次 `Value`，供形状判定、schema 复核与空对象判定复用。
@@ -592,6 +593,9 @@ fn transient_retry_delay(err: &crate::error::Error, attempt: u32) -> Option<Dura
         crate::error::Error::BadStatus { status, .. } if *status >= 500 => {
             Some(backoff_delay(attempt))
         }
+        crate::error::Error::QueueBudget { .. }
+        | crate::error::Error::StreamIdle { .. }
+        | crate::error::Error::Incomplete { .. } => Some(backoff_delay(attempt)),
         _ => None,
     }
 }
@@ -739,7 +743,7 @@ fn sha256_bytes(bytes: &[u8]) -> [u8; 32] {
 }
 
 struct ValidatorCache {
-    entries: HashMap<[u8; 32], Arc<jsonschema::Validator>>,
+    entries: HashMap<[u8; 32], Arc<json_schema_rs::CompiledSchema>>,
     order: VecDeque<[u8; 32]>,
 }
 
@@ -756,7 +760,7 @@ fn validator_cache() -> &'static Mutex<ValidatorCache> {
 fn cached_validator(
     schema_text: &str,
     schema: &serde_json::Value,
-) -> Result<Arc<jsonschema::Validator>, Loud> {
+) -> Result<Arc<json_schema_rs::CompiledSchema>, Loud> {
     let key = sha256_bytes(schema_text.as_bytes());
     let cache = validator_cache();
     let hit = match cache.lock() {
@@ -766,14 +770,19 @@ fn cached_validator(
     if let Some(validator) = hit {
         return Ok(validator);
     }
+    let schema_doc = json_schema_rs::Schema::try_from(schema).map_err(|err| Loud {
+        kind: Kind::JsonCallError,
+        note: format!("invalid JSON schema: {err}"),
+    })?;
+    let registry = json_schema_rs::Registry::new(&schema_doc).map_err(|err| Loud {
+        kind: Kind::JsonCallError,
+        note: format!("invalid JSON schema: {err}"),
+    })?;
     let built = Arc::new(
-        jsonschema::options()
-            .with_retriever(NoExternalRefs)
-            .build(schema)
-            .map_err(|err| Loud {
-                kind: Kind::JsonCallError,
-                note: format!("invalid JSON schema: {err}"),
-            })?,
+        json_schema_rs::CompiledSchema::new(&registry).map_err(|err| Loud {
+            kind: Kind::JsonCallError,
+            note: format!("invalid JSON schema: {err}"),
+        })?,
     );
     let mut guard = match cache.lock() {
         Ok(guard) => guard,
@@ -792,19 +801,8 @@ fn cached_validator(
     Ok(built)
 }
 
-struct NoExternalRefs;
-
-impl jsonschema::Retrieve for NoExternalRefs {
-    fn retrieve(
-        &self,
-        uri: &jsonschema::Uri<String>,
-    ) -> Result<serde_json::Value, Box<dyn std::error::Error + Send + Sync>> {
-        Err(format!("external schema retrieval prohibited: {uri}").into())
-    }
-}
-
 fn schema_mismatch(
-    validator: Option<&jsonschema::Validator>,
+    validator: Option<&json_schema_rs::CompiledSchema>,
     parsed: Option<&serde_json::Value>,
 ) -> Result<Option<String>, Loud> {
     let Some(validator) = validator else {
@@ -815,8 +813,8 @@ fn schema_mismatch(
     };
     let mut first = None;
     for err in validator.iter_errors(value) {
-        let schema_path = err.schema_path().to_string();
-        let instance_path = err.instance_path().to_string();
+        let schema_path = err.keyword_location.to_string();
+        let instance_path = err.instance_location.to_string();
         let parts: Vec<_> = schema_path.split('/').collect();
         let root_closed = value.is_object()
             && ((schema_path == "/required" && instance_path.is_empty())
@@ -832,7 +830,7 @@ fn schema_mismatch(
             });
         }
         if first.is_none() {
-            first = Some(format!("{}: {}", err.instance_path(), err));
+            first = Some(format!("{}: {}", err.instance_location, err));
         }
     }
     Ok(first)
@@ -883,12 +881,18 @@ fn build_body(transport: &Transport, call: &Call<'_>) -> ChatBody {
     body
 }
 
-/// 本次请求的超时：显式值优先，否则取客户端配置的 `timeout_s` 与 `TIMEOUT_FLOOR_S` 的较大值。
+/// 本次请求的超时：显式值优先，否则用客户端配置的 `timeout_s`。
+/// `timeout_s == 0` 时才回落到 [`TIMEOUT_FLOOR_S`]，避免把已配置的 30 秒抬到 600 秒。
 fn timeout_for(transport: &Transport, timeout: Option<Duration>) -> Duration {
     if let Some(timeout) = timeout {
         return timeout;
     }
-    Duration::from_secs(transport.timeout_s().max(TIMEOUT_FLOOR_S))
+    let configured = transport.timeout_s();
+    if configured == 0 {
+        Duration::from_secs(TIMEOUT_FLOOR_S)
+    } else {
+        Duration::from_secs(configured)
+    }
 }
 
 /// 本轮产出量：`usage` 缺席时以文本长度兜底（参照实现 `decon/jsonsafe.py:114`）。

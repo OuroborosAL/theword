@@ -6,7 +6,9 @@
 //! 续租 = 到期时刻后推，锁已被接管则 `Err(Lost)`；释放 = 只删「owner 仍是本 owner」的
 //! 锁文件（不误删别人的锁），重复释放幂等。
 //!
-//! 锁文件首次取得用 `OpenOptions::new().create_new(true)` 独占创建（并发同抢只一方成功）。
+//! 锁文件首次取得：先把完整租约写入同目录临时档，再 `hard_link` 到锁路径（并发同抢只一方成功；
+//! 读者不会看到空档或半写入）。不可读锁按陈旧锁走 `.takeover` 接管；崩溃残留的 `.takeover`
+//! 在超过租约期限后可回收。
 
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -82,8 +84,8 @@ pub enum Error {
 /// 陈旧锁接管的最大重试次数（应对并发竞争与接管后立即被释放）。
 const TAKEOVER_MAX_ATTEMPTS: usize = 8;
 
-/// 取得轮锁：不存在 → 独占创建并写入本进程租约；存在且未过期 → `Err(Held)`；
-/// 存在但已过期 → 通过同目录 `.takeover` 互斥令牌序列化接管（避免双进程 TOCTOU 覆盖）。
+/// 取得轮锁：不存在 → 原子发布本进程租约；存在且未过期 → `Err(Held)`；
+/// 存在但已过期或不可读 → 通过同目录 `.takeover` 互斥令牌序列化接管（避免双进程 TOCTOU 覆盖）。
 pub fn acquire_round_lock(path: &Path) -> Result<Lock, Error> {
     let lease = Lease {
         owner: current_owner(),
@@ -91,46 +93,53 @@ pub fn acquire_round_lock(path: &Path) -> Result<Lock, Error> {
         ttl_ms: DEFAULT_TTL_MS,
     };
     for _ in 0..TAKEOVER_MAX_ATTEMPTS {
-        match OpenOptions::new().write(true).create_new(true).open(path) {
-            Ok(mut file) => {
-                let text = lease_text(path, &lease)?;
-                file.write_all(text.as_bytes())
-                    .map_err(|_| Error::Unreadable {
-                        path: path.to_path_buf(),
-                    })?;
+        match publish_new_lease(path, &lease)? {
+            true => {
                 return Ok(Lock {
                     path: path.to_path_buf(),
                     lease,
                     released: false,
                 });
             }
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-                let existing = read_lease(path)?;
-                if existing.expires_at_ms > now_ms() {
-                    return Err(Error::Held {
-                        holder: existing.owner.pid,
-                        path: path.to_path_buf(),
-                    });
+            false => {
+                match read_lease(path) {
+                    Ok(existing) if existing.expires_at_ms > now_ms() => {
+                        return Err(Error::Held {
+                            holder: existing.owner.pid,
+                            path: path.to_path_buf(),
+                        });
+                    }
+                    Ok(_) | Err(Error::Unreadable { .. }) => {}
+                    Err(other) => return Err(other),
                 }
                 let takeover_path = takeover_claim_path(path);
+                reclaim_leftover_takeover(&takeover_path);
+                reclaim_orphan_lease_tmps(path);
                 let _claim = match OpenOptions::new()
                     .write(true)
                     .create_new(true)
                     .open(&takeover_path)
                 {
-                    Ok(file) => TakeoverClaim {
-                        path: takeover_path,
-                        _file: file,
-                    },
+                    Ok(mut file) => {
+                        let _ = writeln!(file, "{}", std::process::id());
+                        TakeoverClaim {
+                            path: takeover_path,
+                            _file: file,
+                        }
+                    }
                     Err(claim_err) if claim_err.kind() == std::io::ErrorKind::AlreadyExists => {
                         // 另一进程正在执行接管；重读锁状态（若已更新则为 Held）。
-                        let recheck = read_lease(path)?;
-                        if recheck.expires_at_ms > now_ms() {
-                            return Err(Error::Held {
-                                holder: recheck.owner.pid,
-                                path: path.to_path_buf(),
-                            });
+                        match read_lease(path) {
+                            Ok(recheck) if recheck.expires_at_ms > now_ms() => {
+                                return Err(Error::Held {
+                                    holder: recheck.owner.pid,
+                                    path: path.to_path_buf(),
+                                });
+                            }
+                            Ok(_) | Err(Error::Unreadable { .. }) => {}
+                            Err(other) => return Err(other),
                         }
+                        reclaim_leftover_takeover(&takeover_path);
                         std::thread::yield_now();
                         continue;
                     }
@@ -140,7 +149,7 @@ pub fn acquire_round_lock(path: &Path) -> Result<Lock, Error> {
                         });
                     }
                 };
-                // 已持有接管互斥令牌：再次确认目标锁仍存在且确实过期后再原子改写。
+                // 已持有接管互斥令牌：再次确认目标锁仍过期或不可读后再原子改写。
                 match read_lease(path) {
                     Ok(current) if current.expires_at_ms > now_ms() => {
                         return Err(Error::Held {
@@ -148,7 +157,7 @@ pub fn acquire_round_lock(path: &Path) -> Result<Lock, Error> {
                             path: path.to_path_buf(),
                         });
                     }
-                    Ok(_) => {
+                    Ok(_) | Err(Error::Unreadable { .. }) => {
                         write_lease(path, &lease)?;
                         return Ok(Lock {
                             path: path.to_path_buf(),
@@ -156,23 +165,127 @@ pub fn acquire_round_lock(path: &Path) -> Result<Lock, Error> {
                             released: false,
                         });
                     }
-                    Err(Error::Unreadable { .. }) => {
-                        // 锁文件可能在接管窗口内被原主删掉，重试走 `create_new` 主路径。
-                        continue;
-                    }
                     Err(other) => return Err(other),
                 }
-            }
-            Err(_) => {
-                return Err(Error::Unreadable {
-                    path: path.to_path_buf(),
-                });
             }
         }
     }
     Err(Error::Unreadable {
         path: path.to_path_buf(),
     })
+}
+
+/// 首次取得：完整租约写入临时档后 `hard_link` 到锁路径。
+///
+/// 返回 `Ok(true)` 表示本进程抢到空位；`Ok(false)` 表示锁路径已存在。
+fn publish_new_lease(path: &Path, lease: &Lease) -> Result<bool, Error> {
+    let text = lease_text(path, lease)?;
+    let tmp = lease_tmp_path(path);
+    let write_tmp = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)
+            .map_err(|_| Error::Unreadable {
+                path: path.to_path_buf(),
+            })?;
+        file.write_all(text.as_bytes())
+            .map_err(|_| Error::Unreadable {
+                path: path.to_path_buf(),
+            })?;
+        file.sync_all().map_err(|_| Error::Unreadable {
+            path: path.to_path_buf(),
+        })?;
+        Ok(())
+    })();
+    if let Err(err) = write_tmp {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
+    let linked = fs::hard_link(&tmp, path);
+    let _ = fs::remove_file(&tmp);
+    match linked {
+        Ok(()) => Ok(true),
+        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(_) => Err(Error::Unreadable {
+            path: path.to_path_buf(),
+        }),
+    }
+}
+
+/// 首次发布用的同目录临时档路径。
+fn lease_tmp_path(path: &Path) -> PathBuf {
+    let mut name = path
+        .file_name()
+        .map(|s| s.to_os_string())
+        .unwrap_or_default();
+    name.push(format!(".{:x}.lease-tmp", now_nanos()));
+    path.with_file_name(name)
+}
+
+/// 崩溃残留的 `.takeover`：过期、内容不可读、或写入的 pid 已退出，都可删。
+fn reclaim_leftover_takeover(takeover_path: &Path) {
+    let Ok(meta) = fs::metadata(takeover_path) else {
+        return;
+    };
+    let expired = meta
+        .modified()
+        .ok()
+        .and_then(|modified| SystemTime::now().duration_since(modified).ok())
+        .is_some_and(|age| age.as_millis() >= u128::from(DEFAULT_TTL_MS));
+    let owner_dead = fs::read_to_string(takeover_path)
+        .ok()
+        .and_then(|text| text.lines().next()?.trim().parse::<u32>().ok())
+        .is_none_or(|pid| !pid_alive(pid));
+    if expired || owner_dead {
+        let _ = fs::remove_file(takeover_path);
+    }
+}
+
+/// 清掉本锁路径旁崩溃残留的 `*.lease-tmp`。
+fn reclaim_orphan_lease_tmps(lock_path: &Path) {
+    let Some(dir) = lock_path.parent() else {
+        return;
+    };
+    let Some(lock_name) = lock_path.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if name.starts_with(lock_name) && name.ends_with(".lease-tmp") {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
+fn pid_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        Path::new(&format!("/proc/{pid}")).exists()
+    }
+    #[cfg(windows)]
+    {
+        let output = std::process::Command::new("tasklist")
+            .args(["/FI", &format!("PID eq {pid}"), "/FO", "CSV", "/NH"])
+            .output();
+        match output {
+            Ok(out) => String::from_utf8_lossy(&out.stdout).contains(&pid.to_string()),
+            Err(_) => true,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        true
+    }
 }
 
 /// 接管互斥令牌路径（与目标锁同目录）。

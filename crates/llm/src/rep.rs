@@ -99,6 +99,10 @@ impl Guard {
 /// - 只有开标签（响应被截断）⇒ 保留开标签之前的前缀并去空白，整串皆思考段时
 ///   返回空串（参照实现 B7-1 修掉的旧病：截断思考段垃圾原样喂下游）。
 pub fn strip_think(text: &str) -> String {
+    // 已是合法 JSON ⇒ 不改写。字符串字段里的 <think> 标签不是思考段包装。
+    if serde_json::from_str::<serde_json::Value>(text.trim()).is_ok() {
+        return text.to_string();
+    }
     if !text.contains(THINK_OPEN) {
         return text.to_string();
     }

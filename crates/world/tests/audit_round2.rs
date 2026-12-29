@@ -84,6 +84,16 @@ fn world_snapshot() -> Snapshot {
     values.insert("judge.steps.3".into(), Arc::from("agency"));
     values.insert("schedule.next_acting.mode".into(), Arc::from("round_robin"));
     values.insert("budget.default_class".into(), Arc::from("regular"));
+    for (index, name) in ["perceive", "judge", "act", "settle", "reflect"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(
+            format!("schedule.component_order.default.{index}"),
+            Arc::from(*name),
+        );
+    }
+    values.insert("economy.ledger_sources.0".into(), Arc::from("cash"));
 
     let mut numbers: HashMap<String, f64> = HashMap::new();
     for need in [
@@ -137,6 +147,27 @@ fn world_snapshot() -> Snapshot {
         ("economy.consume_per_agent", 0.0),
         ("economy.upkeep_fee", 0.0),
         ("economy.overdue_rep_penalty", 0.0),
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         numbers.insert(k.into(), v);
     }
@@ -168,7 +199,11 @@ fn persona(name: &str) -> Persona {
 
 fn mk_world(run_dir: &Path, places: &[String], cards: &[Card]) -> World {
     let af_world = run_dir.join("af_world.yaml");
-    fs::write(&af_world, "version: 1\n").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     let spec = Spec {
         af_world_path: &af_world,
         run_dir,
@@ -478,7 +513,8 @@ fn world_cell_trust_memory_queue_and_cost_baseline() {
     drop(world);
 
     let mut resumed = runtime.block_on(resume(&dir, &FAKE)).unwrap();
-    resumed.advance_to(9.0).unwrap();
+    // 时钟起步后，一回合已推进到 11 点；再跳回 9 点会被禁倒退闸拒绝。
+    // 8 点预约在当前钟面已经到期，直接取队列即可。
     // 反应队列（目击者乙）优先级高于定时队列，先出 Reaction 再出两条 Director 定时事件。
     let reaction_turn = resumed.next_scheduled_turn();
     assert_eq!(reaction_turn.as_ref().map(|t| t.1), Some(Class::Reaction));
@@ -573,4 +609,161 @@ fn judge_rejects_bad_confidence_and_overlimit_drive_delta() {
         .block_on(Judge.vote(&ctx, &plan, &dup_others_ok, 0))
         .unwrap();
     assert_eq!(t3.state, VoteState::Ok);
+}
+
+struct DefeatAsk;
+
+impl Ask for DefeatAsk {
+    fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+        let text = match req.kind {
+            Model::JudgeClassify => {
+                r#"{"result":"败","why":"失手","defense":"","drive_delta":{},"superego_violation":false,"confidence":0.8,"evidence":[]}"#
+                    .to_string()
+            }
+            Model::JudgeCause => r#"{"cause":"因果"}"#.to_string(),
+            Model::JudgeConsequences => r#"{"items":["一","二","三"]}"#.to_string(),
+            Model::JudgeAgency => r#"{"answers":{"乙":"Yes"}}"#.to_string(),
+            _ => "{}".to_string(),
+        };
+        Box::pin(async move { Ok(Reply { text }) })
+    }
+}
+
+static DEFEAT_ASK: DefeatAsk = DefeatAsk;
+
+/// 行动者应把本回合事件记入自己的 `seen_eids`，独自行动时也能召回。
+#[test]
+fn actor_records_own_event_in_seen_memory() {
+    let dir = tmp_dir("actor-seen");
+    let places = vec!["集市".to_string()];
+    let cards = vec![Card {
+        name: "甲".to_string(),
+        persona: persona("甲"),
+        location: Some("集市".to_string()),
+    }];
+    let mut world = mk_world(&dir, &places, &cards);
+    let runtime = rt();
+    let plan = Plan::new("甲", Kind::Act, "独自清点货箱", Vec::new(), None);
+    runtime
+        .block_on(run_round(&mut world, &plan, Some(Class::Regular), &FAKE))
+        .unwrap();
+    let mem = world.recall_agent_memory("甲", 5);
+    assert!(
+        mem.iter().any(|line| line.contains("独自清点货箱")),
+        "行动者应能召回自己的事件，实得 {mem:?}"
+    );
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `seen_eids` 满 64 条时，耳闻仍须能被召回，不得被亲历名额饿死。
+#[test]
+fn heard_memory_remains_recallable_when_seen_is_full() {
+    let dir = tmp_dir("heard-slot");
+    let places: Vec<String> = (0..62).map(|i| format!("地点{i}")).collect();
+    let cards = vec![
+        Card {
+            name: "甲".to_string(),
+            persona: persona("甲"),
+            location: Some("地点0".to_string()),
+        },
+        Card {
+            name: "乙".to_string(),
+            persona: persona("乙"),
+            location: Some("地点61".to_string()),
+        },
+    ];
+    let mut world = mk_world(&dir, &places, &cards);
+    for i in 0..64 {
+        world
+            .inject_director_event("甲", &format!("亲历事件{i}"), &[])
+            .unwrap();
+    }
+    world
+        .inject_director_event("乙", "酒馆密谈被窃听", &[])
+        .unwrap();
+    let n = world.propagate_rumor("乙", &["甲".to_string()], 1);
+    assert_eq!(n, 1, "乙应能把酒馆事件转述给甲");
+    let mem = world.recall_agent_memory("甲", 64);
+    assert!(
+        mem.iter()
+            .any(|line| line.contains("[耳闻]") && line.contains("酒馆密谈被窃听")),
+        "seen 满 64 时仍应召回耳闻，实得 {mem:?}"
+    );
+    let recs = world.recall_agent_memory_records("甲", 64);
+    assert!(
+        recs.iter()
+            .any(|rec| rec.source == "heard" && rec.text.contains("酒馆密谈被窃听")),
+        "结构化召回在 seen 满员时也应保留 heard，实得 {recs:?}"
+    );
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 败判不得抬升声誉，也不得抬升目击者对行动者的信任。
+#[test]
+fn defeat_verdict_does_not_raise_reputation_or_trust() {
+    let dir = tmp_dir("defeat-social");
+    let places = vec!["集市".to_string()];
+    let cards = vec![
+        Card {
+            name: "甲".to_string(),
+            persona: persona("甲"),
+            location: Some("集市".to_string()),
+        },
+        Card {
+            name: "乙".to_string(),
+            persona: persona("乙"),
+            location: Some("集市".to_string()),
+        },
+    ];
+    let mut world = mk_world(&dir, &places, &cards);
+    world.set_agent_faction("甲", "商帮");
+    world.set_agent_faction("乙", "商帮");
+    let runtime = rt();
+    let plan = Plan::new("甲", Kind::Act, "强行撬锁", vec!["乙".to_string()], None);
+    runtime
+        .block_on(run_round(
+            &mut world,
+            &plan,
+            Some(Class::Regular),
+            &DEFEAT_ASK,
+        ))
+        .unwrap();
+    let rep = world.agent_reputation("甲");
+    let trust = world.agent_trust("乙", "甲");
+    assert!(rep < 0.0, "败判应降低声誉，实得 {rep}");
+    assert!(trust <= 0.0, "败判不得抬升乙对甲的信任，实得 {trust}");
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 导演注入应让同场旁观者写入目击记忆。
+#[test]
+fn inject_director_event_records_colocated_witnesses() {
+    let dir = tmp_dir("inject-witness");
+    let places = vec!["集市".to_string()];
+    let cards = vec![
+        Card {
+            name: "甲".to_string(),
+            persona: persona("甲"),
+            location: Some("集市".to_string()),
+        },
+        Card {
+            name: "乙".to_string(),
+            persona: persona("乙"),
+            location: Some("集市".to_string()),
+        },
+    ];
+    let mut world = mk_world(&dir, &places, &cards);
+    world
+        .inject_director_event("甲", "告示贴上城门", &[])
+        .unwrap();
+    let mem_b = world.recall_agent_memory("乙", 5);
+    assert!(
+        mem_b.iter().any(|line| line.contains("告示贴上城门")),
+        "同场旁观者应目击导演事件，实得 {mem_b:?}"
+    );
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
 }

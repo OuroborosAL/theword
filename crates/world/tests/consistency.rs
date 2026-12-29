@@ -295,6 +295,28 @@ fn finding_row_keys_are_closed() {
     );
 }
 
+/// 状态面 `agent/<名>/cell` 按 `[z, x, y]` 还原；`y != 0` 时仍落到正确地点。
+#[test]
+fn cell_store_order_is_zxy_for_fact_check() {
+    let tmp = common::Tmp::new("consistency-zxy").expect("建临时目录");
+    let store = store_with_agent(tmp.path(), "张三", [0, 1, 1], true, &[]);
+    let space = space_with_places();
+    let cfg = cfg();
+    let ctx = Ctx::checked(Some(&cfg), Some(&store), Some(&space), None, None).expect("ctx 闭合");
+
+    let at_well = world::mech::consistency::check_turn(&agent("张三"), "我在井底", &ctx);
+    assert!(
+        !at_well.iter().any(|finding| finding.rule == "井底"),
+        "落格 [0,1,1] 即井底，声称在井底不得报事实不符：{at_well:?}"
+    );
+
+    let at_mine = world::mech::consistency::check_turn(&agent("张三"), "我在矿道", &ctx);
+    assert!(
+        at_mine.iter().any(|finding| finding.rule == "矿道"),
+        "人在井底却声称在矿道 ⇒ 事实 finding：{at_mine:?}"
+    );
+}
+
 /// 空文本不产出 finding。
 #[test]
 fn empty_text_has_no_finding() {

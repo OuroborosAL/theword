@@ -1064,6 +1064,47 @@ impl Log {
         live
     }
 
+    /// 截断到 `keep_through`（含）：只保留 `aid <= keep_through` 的原子与两端都在存留集内的边。
+    ///
+    /// `keep_through < 1` 表示一条不留。跨归档边界即 `Err(Error::ArchiveCrossed)`。
+    /// 与 [`Log::rollback_to_aid`] 不同：本口不追加回退标记原子，供检查点回滚与回合中止把
+    /// 流件恢复到截断点当时的字节面。
+    pub fn truncate_through_aid(&mut self, keep_through: i64) -> Result<(), Error> {
+        if self.stream.readonly {
+            return Err(readonly_error("atomlog is readonly"));
+        }
+        if keep_through >= 1 && self.crosses_archive(keep_through) {
+            return Err(Error::ArchiveCrossed);
+        }
+        let survivors: Vec<Atom> = crate::store::lock(&self.atoms)
+            .values()
+            .filter(|atom| atom.aid <= keep_through)
+            .cloned()
+            .collect();
+        let keep: HashSet<i64> = survivors.iter().map(|atom| atom.aid).collect();
+        let kept_edges: Vec<Edge> = self
+            .edges
+            .iter()
+            .filter(|edge| keep.contains(&edge.src) && keep.contains(&edge.dst))
+            .cloned()
+            .collect();
+        self.rewrite_streams(&survivors, &kept_edges)?;
+        {
+            let mut account = crate::store::lock(&self.atoms);
+            account.retain(|aid, _| *aid <= keep_through);
+        }
+        let next = keep_through.max(0).saturating_add(1);
+        self.stream.set_watermark(next);
+        self.next_aid.store(next, Ordering::SeqCst);
+        self.edges = kept_edges;
+        self.edge_keys = self
+            .edges
+            .iter()
+            .map(|edge| (edge.src, edge.dst, edge.rel.clone()))
+            .collect();
+        Ok(())
+    }
+
     /// 跨归档边界判定：边界落在已归档的旧原子上即跨界（不静默降级）。
     fn crosses_archive(&self, aid: i64) -> bool {
         if !self.dir.join(ATOM_ARCHIVE_NAME).exists() {

@@ -161,7 +161,7 @@ impl Cache {
         F: FnOnce() -> core::result::Result<String, Loud>,
     {
         self.flush_corrupt(sink);
-        // 键单源：L1 的 `cache_key`（六占位符闭集）。
+        // 键单源：L1 的 `cache_key`（占位符闭集，含 reasoning_effort / seed）。
         let key = cache_key(parts).to_hex();
         // let-chains：命中且该行不是失败行 ⇒ 直接返回（`call` 不被调用）。
         if let Some(value) = self.lookup_by_key(&key) {

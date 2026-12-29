@@ -57,6 +57,16 @@ fn world_snapshot(reputation_decay: f64) -> Snapshot {
     values.insert("judge.steps.3".into(), Arc::from("agency"));
     values.insert("schedule.next_acting.mode".into(), Arc::from("round_robin"));
     values.insert("budget.default_class".into(), Arc::from("regular"));
+    values.insert("economy.ledger_sources.0".into(), Arc::from("cash"));
+    for (index, name) in ["perceive", "judge", "act", "settle", "reflect"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(
+            format!("schedule.component_order.default.{index}"),
+            Arc::from(*name),
+        );
+    }
 
     let mut numbers: HashMap<String, f64> = HashMap::new();
     for need in [
@@ -110,6 +120,27 @@ fn world_snapshot(reputation_decay: f64) -> Snapshot {
         ("economy.consume_per_agent", 0.0),
         ("economy.upkeep_fee", 0.0),
         ("economy.overdue_rep_penalty", 0.1),
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         numbers.insert(k.into(), v);
     }
@@ -141,7 +172,11 @@ fn persona(name: &str) -> Persona {
 
 fn mk_world(run_dir: &Path, places: &[String], cards: &[Card], cfg: Snapshot) -> World {
     let af_world = run_dir.join("af_world.yaml");
-    fs::write(&af_world, "version: 1\n").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     let spec = Spec {
         af_world_path: &af_world,
         run_dir,
@@ -312,7 +347,7 @@ fn faction_meta_stance_defection_and_reputation_decay() {
 #[test]
 fn beliefs_secrets_rumor_hops_decay_and_bdi_roundtrip() {
     let dir = tmp_dir("beliefs-rumor-bdi");
-    let places = vec!["集市".to_string()];
+    let places = vec!["集市".to_string(), "酒馆".to_string()];
     let cards = vec![
         Card {
             name: "甲".to_string(),
@@ -322,17 +357,17 @@ fn beliefs_secrets_rumor_hops_decay_and_bdi_roundtrip() {
         Card {
             name: "乙".to_string(),
             persona: persona("乙"),
-            location: Some("集市".to_string()),
+            location: None,
         },
         Card {
             name: "丙".to_string(),
             persona: persona("丙"),
-            location: Some("集市".to_string()),
+            location: None,
         },
     ];
     let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0));
 
-    // 注入一条公开事件与一条含秘密关键词的事件。
+    // 注入一条公开事件与一条含秘密关键词的事件。听众不在场，只能经谣言耳闻。
     let pub_eid = world
         .inject_director_event("甲", "集市发现新井", &[])
         .unwrap();
@@ -456,6 +491,69 @@ fn death_estate_liquidation_repays_debt_transfers_heir_and_conserves() {
     assert!(
         world.check_conservation().is_ok(),
         "遗产清算后总账守恒差额必须为 0"
+    );
+
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn death_estate_withdraws_deposit_and_repays_bank_loan() {
+    let dir = tmp_dir("estate-bank");
+    let places = vec!["集市".to_string()];
+    let cards = vec![
+        Card {
+            name: "甲".to_string(),
+            persona: persona("甲"),
+            location: Some("集市".to_string()),
+        },
+        Card {
+            name: "丙".to_string(),
+            persona: persona("丙"),
+            location: Some("集市".to_string()),
+        },
+    ];
+    let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0));
+    world.set_agent_faction("甲", "商帮");
+    world.set_agent_faction("丙", "商帮");
+    world.credit_opening_assets("甲", 100, 0, 0).unwrap();
+    world
+        .apply_trade("deposit", "甲", "bank:甲", "钱", 40)
+        .unwrap();
+    world
+        .apply_trade("borrow", "bank:甲", "甲", "钱", 10)
+        .unwrap();
+    world.record_debt("甲", "bank", "钱", 3);
+
+    let runtime = rt();
+    let summary = runtime
+        .block_on(run_round(
+            &mut world,
+            &Plan::new("甲", Kind::Act, "冒险闯关", Vec::new(), None),
+            Some(Class::Regular),
+            &LETHAL_ASK,
+        ))
+        .unwrap();
+    assert!(
+        summary.settle_notes.contains("甲:dead"),
+        "甲应判定死亡，实得 {}",
+        summary.settle_notes
+    );
+    let dead = world.actor_brief("甲");
+    assert_eq!(dead.balances.get("钱").copied().unwrap_or(0), 0);
+    assert_eq!(dead.balances.get("bank.deposit").copied().unwrap_or(0), 0);
+    assert_eq!(dead.balances.get("bank.loan").copied().unwrap_or(0), 0);
+    assert!(
+        dead.debts.is_empty(),
+        "银行债务在成功扣款后应结清：{:?}",
+        dead.debts
+    );
+    // 开局 100，存 40 后现金 60，再借 10 后现金 70 / 存款 40 / 贷款 10。
+    // 死后取回存款、还贷 10、银行债 3，余 97 转同阵营丙。
+    assert_eq!(world.actor_brief("丙").balances.get("钱"), Some(&97));
+    assert!(
+        world.check_conservation().is_ok(),
+        "银行遗产清算后总账守恒差额必须为 0"
     );
 
     let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));

@@ -137,6 +137,36 @@ fn mask_cache_invalidates_on_space_invalidate() {
     );
 }
 
+/// 环境天光缺失（`None`）不得回落成 `daylight_default` 白天；显式缺省白天仍照亮室外。
+#[test]
+fn missing_daylight_is_not_treated_as_default_day() {
+    let space = space();
+    let params = params();
+    let missing = light_field(&space, &params, None);
+    let day = light_field(&space, &params, Some(params.daylight_default));
+    let cell = Cell(0, 2, 0);
+    assert_eq!(
+        light_at(&missing, &cell),
+        0.0,
+        "未知天光 ⇒ 室外格亮度 0，不代入 daylight_default"
+    );
+    assert_eq!(light_at(&day, &cell), params.daylight_default);
+    assert!(!can_see(
+        &space,
+        Some(&missing),
+        None,
+        Observer(Cell(0, 0, 0)),
+        Subject(Cell(0, 3, 0))
+    ));
+    assert!(can_see(
+        &space,
+        Some(&day),
+        None,
+        Observer(Cell(0, 0, 0)),
+        Subject(Cell(0, 3, 0))
+    ));
+}
+
 /// 事发现场格不在空间内 ⇒ `Err`（本模块无自有错误枚举）。
 #[test]
 fn witnesses_of_rejects_cell_outside_space() {

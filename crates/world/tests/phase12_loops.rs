@@ -80,6 +80,16 @@ fn world_snapshot(consume: f64, upkeep: f64, forced_weather: Option<f64>) -> Sna
     values.insert("judge.steps.3".into(), Arc::from("agency"));
     values.insert("schedule.next_acting.mode".into(), Arc::from("round_robin"));
     values.insert("budget.default_class".into(), Arc::from("regular"));
+    values.insert("economy.ledger_sources.0".into(), Arc::from("cash"));
+    for (index, name) in ["perceive", "judge", "act", "settle", "reflect"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(
+            format!("schedule.component_order.default.{index}"),
+            Arc::from(*name),
+        );
+    }
 
     let mut numbers: HashMap<String, f64> = HashMap::new();
     for need in [
@@ -152,6 +162,8 @@ fn world_snapshot(consume: f64, upkeep: f64, forced_weather: Option<f64>) -> Sna
         ("consistency.period_words.深夜.lo", 23.0),
         ("consistency.period_words.深夜.hi", 5.0),
         ("consistency.digest_cap", 200.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         numbers.insert(k.into(), v);
     }
@@ -186,7 +198,11 @@ fn persona(name: &str) -> Persona {
 
 fn mk_world(run_dir: &Path, places: &[String], cards: &[Card], cfg: Snapshot) -> World {
     let af_world = run_dir.join("af_world.yaml");
-    fs::write(&af_world, "version: 1\n").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     let spec = Spec {
         af_world_path: &af_world,
         run_dir,
@@ -229,9 +245,13 @@ fn deficit_pressure_and_overdue_debt_penalties_fire() {
     let safety_before = *world.actor_brief("甲").needs.get("safety").unwrap();
 
     let runtime = rt();
-    let mut trust_before_overdue = 0.0;
-    for round in 0..7 {
-        if round == 6 {
+    let mut trust_before_overdue = world.agent_trust("乙", "甲");
+    for _round in 0..7 {
+        let overdue_now = world.actor_brief("甲").debts.iter().any(|d| {
+            d.get("creditor").and_then(serde_json::Value::as_str) == Some("乙")
+                && d.get("status").and_then(serde_json::Value::as_str) == Some("overdue")
+        });
+        if !overdue_now {
             trust_before_overdue = world.agent_trust("乙", "甲");
         }
         let p = Plan::new("甲", Kind::Act, "筹钱", Vec::new(), None);
@@ -246,13 +266,28 @@ fn deficit_pressure_and_overdue_debt_penalties_fire() {
         safety_after < safety_before,
         "断粮应扣减 safety：{safety_before} -> {safety_after}"
     );
+    assert_eq!(
+        brief.balances.get("钱").copied().unwrap_or(0),
+        0,
+        "交不起维持费时应扣光现金，实得 {:?}",
+        brief.balances
+    );
+    let world_debts: Vec<_> = brief
+        .debts
+        .iter()
+        .filter(|d| d.get("creditor").and_then(serde_json::Value::as_str) == Some("world"))
+        .collect();
+    assert_eq!(
+        world_debts.len(),
+        1,
+        "未付维持费应并入同一笔 world 债务，不得每回合追加：{:?}",
+        brief.debts
+    );
     assert!(
-        brief.debts.iter().any(|d| {
-            d.get("creditor").and_then(serde_json::Value::as_str) == Some("world")
-                && d.get("due_turn")
-                    .and_then(serde_json::Value::as_i64)
-                    .is_some()
-        }),
+        world_debts[0]
+            .get("due_turn")
+            .and_then(serde_json::Value::as_i64)
+            .is_some(),
         "欠维持费应自动记带 due_turn 的债务：{:?}",
         brief.debts
     );
@@ -268,6 +303,28 @@ fn deficit_pressure_and_overdue_debt_penalties_fire() {
     assert!(
         trust_after_overdue < trust_before_overdue,
         "逾期应降低债权人乙对甲的信任度：{trust_before_overdue} -> {trust_after_overdue}"
+    );
+
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn conservation_fails_closed_when_events_missing_but_books_remain() {
+    let dir = tmp_dir("conserv-missing");
+    let places = vec!["集市".to_string()];
+    let cards = vec![Card {
+        name: "甲".to_string(),
+        persona: persona("甲"),
+        location: Some("集市".to_string()),
+    }];
+    let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0, 0.0, Some(0.0)));
+    world.credit_opening_assets("甲", 10, 5, 0).unwrap();
+    assert!(world.check_conservation().is_ok());
+    fs::remove_file(dir.join("events.jsonl")).unwrap();
+    assert!(
+        world.check_conservation().is_err(),
+        "账面非空时缺 events.jsonl 必须失败"
     );
 
     let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
@@ -334,7 +391,7 @@ fn reaction_anti_starvation_yields_to_queue_and_ring() {
         },
     ];
     let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0, 0.0, Some(0.0)));
-    world.advance_to(0.0).unwrap();
+    // 新世界起点已是合法小时；`0.0` 相对起点的前向距离超过倒退闸，定时事件按当前小时比较即可。
     world.schedule_event(0.0, 901).unwrap();
     for eid in 1..=5 {
         world.enqueue_reaction("甲", eid);
@@ -388,6 +445,9 @@ fn actor_brief_persona_clock_restore_and_place_cells_fact_check() {
     assert_eq!(brief.faction.as_deref(), Some("商帮"));
     assert_eq!(brief.co_located_agents, vec!["乙".to_string()]);
     assert_eq!(brief.other_agents.len(), 2);
+    let perception = world.perceive_snapshot("甲", 5);
+    assert_eq!(perception.co_located_agents, vec!["乙".to_string()]);
+    assert_eq!(perception.other_agents.len(), 2);
     assert_eq!(brief.balances.get("钱"), Some(&20));
     assert_eq!(brief.balances.get("粮食"), Some(&4));
     assert_eq!(brief.balances.get("物料"), Some(&1));
@@ -506,7 +566,9 @@ fn cross_midnight_schedule_queue_persists_across_checkpoint() {
         location: Some("集市".to_string()),
     }];
     let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0, 0.0, Some(0.0)));
-    world.advance_to(23.0).unwrap();
+    // 从装配起点 8.0 到 23.0 超过单次前向 12h 闸，分两拍推进。
+    world.advance(Some(12.0)).unwrap();
+    world.advance(Some(3.0)).unwrap();
     assert_eq!(world.clock_snapshot(), (0, Some(23.0), 0));
     world.schedule_event_at(1, 2.0, 777).unwrap();
     let before = world.next_scheduled_turn().unwrap();
@@ -611,6 +673,149 @@ fn settle_state_batch_commit_persists_all_fields_and_prune_checkpoints() {
         .unwrap();
     assert_eq!(resumed.turn(), s3.turn);
 
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+struct LethalAsk;
+
+impl Ask for LethalAsk {
+    fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+        let text = match req.kind {
+            Model::JudgeClassify => {
+                r#"{"result":"败","why":"重创","defense":"","drive_delta":{"libido_supply":-2.0,"safety":-2.0},"superego_violation":false,"confidence":0.9,"evidence":[]}"#
+                    .to_string()
+            }
+            Model::JudgeCause => r#"{"cause":"力竭"}"#.to_string(),
+            Model::JudgeConsequences => r#"{"items":["倒地","危殆","离世"]}"#.to_string(),
+            Model::JudgeAgency => r#"{"answers":{}}"#.to_string(),
+            _ => "{}".to_string(),
+        };
+        Box::pin(async move { Ok(Reply { text }) })
+    }
+}
+
+static LETHAL_ASK: LethalAsk = LethalAsk;
+
+/// reflect 产出的 finding 事件应写入同场目击者的私有记忆。
+#[test]
+fn finding_events_record_colocated_witnesses() {
+    let dir = tmp_dir("finding-witness");
+    let places = vec!["集市".to_string(), "酒馆".to_string()];
+    let cards = vec![
+        Card {
+            name: "甲".to_string(),
+            persona: persona("甲"),
+            location: Some("集市".to_string()),
+        },
+        Card {
+            name: "乙".to_string(),
+            persona: persona("乙"),
+            location: Some("集市".to_string()),
+        },
+    ];
+    let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0, 0.0, Some(0.0)));
+    let runtime = rt();
+    let summary = runtime
+        .block_on(run_round(
+            &mut world,
+            &Plan::new("甲", Kind::Speech, "我在酒馆喝酒", Vec::new(), None),
+            Some(Class::Regular),
+            &FAKE_ASK,
+        ))
+        .unwrap();
+    assert!(
+        !summary.findings.is_empty(),
+        "地点谎言应产出 finding，实得 {:?}",
+        summary.findings
+    );
+    let finding_text = format!("{:?}", summary.findings[0]);
+    let mem_b = world.recall_agent_memory("乙", 8);
+    assert!(
+        mem_b
+            .iter()
+            .any(|line| line.contains(&finding_text) || line.contains("事实")),
+        "同场目击者应记住 finding 事件，实得 {mem_b:?}"
+    );
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 死亡事件应写入同场存活目击者的私有记忆。
+#[test]
+fn death_events_record_colocated_witnesses() {
+    let dir = tmp_dir("death-witness");
+    let places = vec!["集市".to_string()];
+    let cards = vec![
+        Card {
+            name: "甲".to_string(),
+            persona: persona("甲"),
+            location: Some("集市".to_string()),
+        },
+        Card {
+            name: "乙".to_string(),
+            persona: persona("乙"),
+            location: Some("集市".to_string()),
+        },
+    ];
+    let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0, 0.0, Some(0.0)));
+    let runtime = rt();
+    let summary = runtime
+        .block_on(run_round(
+            &mut world,
+            &Plan::new("甲", Kind::Act, "冒险闯关", Vec::new(), None),
+            Some(Class::Regular),
+            &LETHAL_ASK,
+        ))
+        .unwrap();
+    assert!(
+        summary.settle_notes.contains("甲:dead"),
+        "甲应判定死亡，实得 {}",
+        summary.settle_notes
+    );
+    let mem_b = world.recall_agent_memory("乙", 8);
+    assert!(
+        mem_b.iter().any(|line| line.contains("身心枯竭")),
+        "同场目击者应记住死亡事件，实得 {mem_b:?}"
+    );
+    world.credit_opening_assets("乙", 20, 2, 0).unwrap();
+    assert!(
+        world.apply_trade("transfer", "乙", "甲", "钱", 1).is_err(),
+        "dead dst must not receive a post-settle trade"
+    );
+    assert!(
+        world.apply_trade("transfer", "甲", "乙", "钱", 1).is_err(),
+        "dead actor must not send a post-settle trade"
+    );
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// RC11：同格 steal 在有光时应能交割。
+#[test]
+fn same_cell_steal_settles_when_lit() {
+    let dir = tmp_dir("steal-same-cell");
+    let places = vec!["集市".to_string()];
+    let cards = vec![
+        Card {
+            name: "甲".to_string(),
+            persona: persona("甲"),
+            location: Some("集市".to_string()),
+        },
+        Card {
+            name: "乙".to_string(),
+            persona: persona("乙"),
+            location: Some("集市".to_string()),
+        },
+    ];
+    let mut world = mk_world(&dir, &places, &cards, world_snapshot(0.0, 0.0, Some(0.0)));
+    world.credit_opening_assets("乙", 0, 4, 0).unwrap();
+    world.advance_to(12.0).unwrap();
+    world
+        .apply_trade("steal", "甲", "乙", "粮食", 1)
+        .expect("same-cell steal");
+    assert_eq!(world.actor_brief("甲").balances.get("粮食"), Some(&1));
+    assert_eq!(world.actor_brief("乙").balances.get("粮食"), Some(&3));
     let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
 }

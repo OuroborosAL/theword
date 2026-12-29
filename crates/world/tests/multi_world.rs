@@ -168,6 +168,27 @@ fn snapshot() -> Snapshot {
         ("agents.aggression_max", 1.0),
         ("agents.upkeep_safety_drop", 0.1),
         ("agents.upkeep_aggression_bump", 0.1),
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         numbers.insert(key.to_string(), value);
     }
@@ -236,7 +257,11 @@ fn two_worlds_are_independent() {
 
     let base = temp_dir("multi_world");
     let af_world = base.join("af_world.json");
-    fs::write(&af_world, "{}").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     let dir_a = base.join("a");
     let dir_b = base.join("b");
     let mut world_a = world(&dir_a, &af_world, "甲");
@@ -298,7 +323,11 @@ fn two_worlds_are_independent() {
 fn acting_agent_needs_decay_during_round() {
     let base = temp_dir("needs_decay");
     let af_world = base.join("af_world.json");
-    fs::write(&af_world, "{}").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     let dir = base.join("run");
     let mut world = world(&dir, &af_world, "甲");
 
@@ -342,7 +371,11 @@ fn acting_agent_needs_decay_during_round() {
 fn non_acting_agent_needs_decay_equally() {
     let base = temp_dir("non_acting");
     let af_world = base.join("af_world.json");
-    fs::write(&af_world, "{}").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     let dir = base.join("run");
 
     // 两张卡：甲行动，乙在册但本回合不行动。

@@ -347,12 +347,12 @@ numbers:
 flags:
   f: true
 ";
-    let snapshot: Snapshot = serde_yaml::from_str(text).expect("三张表应反序列化成功");
+    let snapshot: Snapshot = yaml_serde::from_str(text).expect("三张表应反序列化成功");
     assert_eq!(snapshot.values.len(), 2, "字符串表应有两项");
     assert_eq!(snapshot.numbers.get("n"), Some(&1.5), "数值表应有 n = 1.5");
     assert_eq!(snapshot.flags.get("f"), Some(&true), "布尔表应有 f = true");
     // 同串两次反序列化 => 驻留表共享同一 `Arc<str>`（`Arc::ptr_eq` 成立）。
-    let again: Snapshot = serde_yaml::from_str(text).expect("三张表应反序列化成功");
+    let again: Snapshot = yaml_serde::from_str(text).expect("三张表应反序列化成功");
     let first = snapshot.values.get("a").expect("键 a 应在字符串表里");
     let second = again.values.get("a").expect("键 a 应在字符串表里");
     assert!(
@@ -367,7 +367,7 @@ flags: {}
 extra: 1
 ";
     assert!(
-        serde_yaml::from_str::<Snapshot>(extra).is_err(),
+        yaml_serde::from_str::<Snapshot>(extra).is_err(),
         "多一个键应在反序列化期被拒"
     );
 }
@@ -379,5 +379,83 @@ fn no_unwrap_or_default() {
     assert!(
         !source.contains("unwrap_or_default"),
         "配置读取面不得用 unwrap_or_default() 兜缺省值"
+    );
+}
+
+/// `judge.steps` 空、截断、重复、乱序一律在 `snapshot()` 期拒绝。
+#[test]
+fn judge_steps_must_be_canonical_four() {
+    let cases = [
+        (
+            "empty",
+            WORLD_YAML.replace(
+                "  steps:\n    - classify\n    - cause\n    - consequences\n    - agency\n",
+                "  steps: []\n",
+            ),
+        ),
+        (
+            "truncated",
+            WORLD_YAML.replace(
+                "  steps:\n    - classify\n    - cause\n    - consequences\n    - agency\n",
+                "  steps:\n    - classify\n",
+            ),
+        ),
+        (
+            "duplicate",
+            WORLD_YAML.replace(
+                "    - cause\n    - consequences\n    - agency\n",
+                "    - classify\n    - consequences\n    - agency\n",
+            ),
+        ),
+        (
+            "reordered",
+            WORLD_YAML.replace(
+                "    - classify\n    - cause\n    - consequences\n    - agency\n",
+                "    - cause\n    - classify\n    - consequences\n    - agency\n",
+            ),
+        ),
+    ];
+    for (tag, world) in cases {
+        let dir = write_configs(tag, &world, BUDGET_YAML, SCHEDULE_YAML);
+        let err = config::snapshot(dir.path()).unwrap_err();
+        assert_matches!(
+            err,
+            Error::BadValue {
+                why: Config::OutOfRange { .. },
+                ..
+            }
+        );
+    }
+}
+
+/// `snapshot()` 必须 typed-read `consistency()`：非整数时段小时不得装载成功。
+#[test]
+fn snapshot_rejects_non_integral_consistency_hour() {
+    let world = WORLD_YAML.replace("      lo: 5\n", "      lo: 5.5\n");
+    let dir = write_configs("period-frac", &world, BUDGET_YAML, SCHEDULE_YAML);
+    let err = config::snapshot(dir.path()).unwrap_err();
+    assert_matches!(
+        err,
+        Error::BadValue {
+            why: Config::BadType { .. },
+            ..
+        }
+    );
+}
+
+/// 手写三张表也必须能跑 `validate()`：缺 `limits` 即拒。
+#[test]
+fn validate_rejects_missing_limits() {
+    let dir = write_configs("validate-ok", WORLD_YAML, BUDGET_YAML, SCHEDULE_YAML);
+    let mut snap = config::snapshot(dir.path()).unwrap();
+    snap.validate().expect("完整快照应通过闸");
+    snap.numbers.remove("limits.cascade_passes");
+    let err = snap.validate().unwrap_err();
+    assert_matches!(
+        err,
+        Error::BadValue {
+            why: Config::MissingKey { .. },
+            ..
+        }
     );
 }

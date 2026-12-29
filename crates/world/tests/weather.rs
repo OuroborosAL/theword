@@ -126,6 +126,42 @@ fn five_tier_texts_are_verbatim() {
     }
 }
 
+/// 高度 1 的开敞行：未阻光格都在边界上，掩膜全部室外；围合内院在高度 > 1 时仍为室内。
+#[test]
+fn indoor_mask_open_height_one_is_outdoor_enclosed_court_is_indoor() {
+    let open = space();
+    let open_mask = weather::indoor_mask(&open, 0);
+    assert_eq!(open_mask.len(), 5);
+    assert!(
+        open_mask.iter().all(|indoor| !*indoor),
+        "高度 1 开敞行的未阻光格应全部室外：{open_mask:?}"
+    );
+
+    let mut court = Space::new(5, 3, (0, 0));
+    {
+        let layer = court.layer(0);
+        // 围一圈阻光墙，只留内院 (2,1) 不与边界连通。
+        for y in 0..3 {
+            for x in 0..5 {
+                if (x == 0 || x == 4 || y == 0 || y == 2)
+                    && let Some(idx) = layer.index(x, y)
+                {
+                    layer.blocked_mut()[idx] = true;
+                }
+            }
+        }
+    }
+    let court_mask = weather::indoor_mask(&court, 0);
+    let inner = court
+        .layer_of(0)
+        .and_then(|layer| layer.index(2, 1))
+        .unwrap();
+    assert!(
+        court_mask.get(inner).copied().unwrap_or(false),
+        "围合内院应判室内：{court_mask:?}"
+    );
+}
+
 /// 室内掩膜在 `weather` 与 `sight` 两侧逐格相等（同一 Space、同源函数）。
 #[test]
 fn indoor_mask_is_single_source_across_modules() {

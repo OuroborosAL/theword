@@ -86,6 +86,13 @@ impl Asker {
         self
     }
 
+    /// Attach an optional sampling `seed` sent on `/v1/chat/completions` when `Some`.
+    #[must_use]
+    pub fn with_seed(mut self, seed: Option<u64>) -> Self {
+        self.inner = self.inner.with_seed(seed);
+        self
+    }
+
     /// Attach a persistent JSONL judge cache (`world::mech::llmcache::Cache`) to avoid repeat calls.
     ///
     /// # Errors
@@ -113,18 +120,27 @@ impl Asker {
 
     /// Build canonical `kernel::schema::cache::Parts` matching the wire request.
     fn cache_parts(&self, req: &Request) -> kernel::schema::cache::Parts {
-        let model = self
-            .model_override
-            .as_deref()
-            .unwrap_or(&req.model)
-            .to_string();
+        let (model, effort, seed) = self.inner.reply_identity(&req.model);
         kernel::schema::cache::Parts {
-            model,
+            model: model.to_string(),
             kind: req.kind.as_str().to_string(),
             system: req.system.clone(),
             user: req.user.clone(),
             schema_json: req.schema_json.clone().unwrap_or_default(),
             temperature: req.temperature,
+            reasoning_effort: effort.unwrap_or("").to_string(),
+            seed,
+        }
+    }
+
+    /// Wire identity used by the judge cache and cassette hash.
+    #[must_use]
+    pub fn wire_identity(&self) -> llm::cassette::WireIdentity {
+        llm::cassette::WireIdentity {
+            model: self.model_override.clone(),
+            reasoning_effort: self.inner.reasoning_effort().map(str::to_owned),
+            seed: self.inner.seed(),
+            captured: true,
         }
     }
 }
@@ -154,12 +170,32 @@ impl Ask for Asker {
                     Ok(guard) => guard,
                     Err(poisoned) => poisoned.into_inner(),
                 };
-                if let Some(cached) = guard.lookup(parts) {
+                let circuit_open = matches!(
+                    self.circuit_state(),
+                    llm::transport::CircuitState::Open | llm::transport::CircuitState::HalfOpen
+                );
+                if !circuit_open && let Some(cached) = guard.lookup(parts) {
                     return Ok(kernel::schema::port::Reply { text: cached });
                 }
             }
             match Port::chat_json(&self.inner, req, &ctx).await {
                 Ok(reply) => {
+                    if reply.state() == kernel::schema::chat_json::State::Failed {
+                        let note = "structured reply failed".to_string();
+                        if let (Some(cache), Some(parts)) = (&self.cache, &parts) {
+                            let mut guard = match cache.lock() {
+                                Ok(guard) => guard,
+                                Err(poisoned) => poisoned.into_inner(),
+                            };
+                            if let Err(err) = guard.record_failed(req.kind.as_str(), parts, &note) {
+                                eprintln!("app: wiring: judge cache failed write failed: {err}");
+                            }
+                        }
+                        return Err(Loud {
+                            kind: Kind::JsonCallError,
+                            note,
+                        });
+                    }
                     // 优先取客户端已剥围栏/已抢救的 JSON 载荷；空态/无载荷时退回原文。
                     let candidate = reply
                         .obj()
@@ -229,10 +265,42 @@ pub struct CassetteAsk<A> {
     cassette: llm::cassette::Cassette,
 }
 
+/// 可选磁带线上身份源：默认未捕获；[`Asker`] 交出覆盖模型与 effort / seed。
+pub trait CassetteWireSource {
+    /// 已捕获的线上身份；非 `Asker` 端口返回 `None`。
+    fn cassette_wire_source(&self) -> Option<llm::cassette::WireIdentity> {
+        None
+    }
+}
+
+impl CassetteWireSource for Asker {
+    fn cassette_wire_source(&self) -> Option<llm::cassette::WireIdentity> {
+        Some(self.wire_identity())
+    }
+}
+
+impl CassetteWireSource for &Asker {
+    fn cassette_wire_source(&self) -> Option<llm::cassette::WireIdentity> {
+        Some(self.wire_identity())
+    }
+}
+
+impl CassetteWireSource for &mut Asker {
+    fn cassette_wire_source(&self) -> Option<llm::cassette::WireIdentity> {
+        Some(self.wire_identity())
+    }
+}
+
 impl<A> CassetteAsk<A> {
     /// 以录制模式包装底层端口。
     #[must_use]
-    pub fn record(inner: A, cassette: llm::cassette::Cassette) -> Self {
+    pub fn record(inner: A, cassette: llm::cassette::Cassette) -> Self
+    where
+        A: CassetteWireSource,
+    {
+        if let Some(wire) = inner.cassette_wire_source() {
+            cassette.set_wire_identity(wire);
+        }
         Self { inner, cassette }
     }
 
@@ -267,19 +335,35 @@ impl<A> CassetteAsk<A> {
         self.cassette.save_jsonl(path)
     }
 
-    /// 计算请求的确定性 64-bit FNV-1a 十六进制哈希。
+    /// 计算请求的确定性 64-bit FNV-1a 十六进制哈希（未捕获线上身份时用 `req.model`）。
     #[must_use]
     pub fn request_hash(req: &Request) -> String {
-        let payload = serde_json::json!({
-            "model": req.model,
-            "kind": req.kind.as_str(),
-            "system": req.system,
-            "user": req.user,
-            "schema_json": req.schema_json,
-            "temperature": req.temperature,
-        });
-        let text = serde_json::to_string(&payload).unwrap_or_default();
-        llm::cassette::hash_request(&text)
+        Self::request_hash_with(req, &llm::cassette::WireIdentity::default())
+    }
+
+    /// 按线上身份计算请求哈希：覆盖模型优先于 `req.model`，并纳入 effort / seed。
+    #[must_use]
+    pub fn request_hash_with(req: &Request, wire: &llm::cassette::WireIdentity) -> String {
+        let model = wire.model.as_deref().unwrap_or(req.model.as_str());
+        let (effort, seed) = if wire.captured {
+            (wire.reasoning_effort.as_deref(), wire.seed)
+        } else {
+            (None, None)
+        };
+        llm::cassette::hash_wire_request(
+            model,
+            req.kind.as_str(),
+            &req.system,
+            &req.user,
+            req.schema_json.as_deref(),
+            req.temperature,
+            effort,
+            seed,
+        )
+    }
+
+    fn request_hash_now(&self, req: &Request) -> String {
+        Self::request_hash_with(req, &self.cassette.wire_identity())
     }
 }
 
@@ -289,7 +373,7 @@ impl<A: Ask> Ask for CassetteAsk<A> {
             match self.cassette.mode() {
                 llm::cassette::CassetteMode::Off => self.inner.ask(req).await,
                 llm::cassette::CassetteMode::Record => {
-                    let req_hash = Self::request_hash(req);
+                    let req_hash = self.request_hash_now(req);
                     match self.inner.ask(req).await {
                         Ok(reply) => {
                             if let Err(err) =
@@ -310,7 +394,7 @@ impl<A: Ask> Ask for CassetteAsk<A> {
                     }
                 }
                 llm::cassette::CassetteMode::Replay => {
-                    let req_hash = Self::request_hash(req);
+                    let req_hash = self.request_hash_now(req);
                     match self.cassette.replay(&req_hash) {
                         Ok(Ok(text)) => Ok(kernel::schema::port::Reply { text }),
                         Ok(Err(note)) => Err(Loud {
@@ -536,12 +620,12 @@ pub fn build_world_with_registry(
         light_obs: light.as_deref(),
         cfg: args.config.clone(),
     };
-    let mut world = World::new(&spec).map_err(Error::Assemble)?;
-    for (name, assets) in opening_assets {
-        world
-            .credit_opening_assets(&name, assets.money, assets.food, assets.material)
-            .map_err(Error::Assemble)?;
-    }
+    let opening: Vec<(String, i64, i64, i64)> = opening_assets
+        .into_iter()
+        .map(|(name, assets)| (name, assets.money, assets.food, assets.material))
+        .collect();
+    // 开局入账走装配事务：失败时 `World` 清掉本次流件，重试不会命中 Reentrant。
+    let mut world = World::new_with_opening_assets(&spec, &opening).map_err(Error::Assemble)?;
     for (name, faction) in opening_factions {
         world.set_agent_faction(&name, &faction);
     }
@@ -561,7 +645,7 @@ fn load_places(dir: &Path) -> Result<Vec<String>, Error> {
     let Some(raw) = read_optional(dir, PLACES_FILE)? else {
         return Ok(Vec::new());
     };
-    serde_yaml::from_str::<Vec<String>>(&raw)
+    yaml_serde::from_str::<Vec<String>>(&raw)
         .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))
 }
 
@@ -582,7 +666,7 @@ fn load_cards_with_extras(dir: &Path) -> Result<LoadedCards, Error> {
     let Some(raw) = read_optional(dir, CARDS_FILE)? else {
         return Ok((Vec::new(), Vec::new(), Vec::new()));
     };
-    let actors: Vec<Actor> = serde_yaml::from_str(&raw)
+    let actors: Vec<Actor> = yaml_serde::from_str(&raw)
         .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))?;
     let mut cards = Vec::with_capacity(actors.len());
     let mut opening = Vec::new();
@@ -620,7 +704,7 @@ fn load_light(dir: &Path) -> Result<Option<Vec<Row>>, Error> {
     let Some(raw) = read_optional(dir, LIGHT_FILE)? else {
         return Ok(None);
     };
-    let rows: Vec<Light> = serde_yaml::from_str(&raw)
+    let rows: Vec<Light> = yaml_serde::from_str(&raw)
         .map_err(|_| Error::Assemble(world::asm::world::Error::Worldview))?;
     Ok(Some(
         rows.into_iter()
@@ -759,15 +843,54 @@ pub fn spawn_inference(spec: &Inference) -> Result<Child, Error> {
     cmd.spawn().map_err(|source| Error::Spawn { source })
 }
 
+/// 启动期就绪轮询间隔：短于运行期健康探针的 [`HEALTH_PROBE_INTERVAL_S`]。
+const READY_POLL_INTERVAL: Duration = Duration::from_millis(250);
+
 /// 等 `/health` 就绪（M9 · 启动序第②段）。
+///
+/// 成功条件：`/health` 解码成功且 `loaded == true`。若应答带 `model`，本入口不核对模型 id
+/// （模型核对走 [`await_inference_ready`]）。
 ///
 /// # Errors
 ///
-/// 预算耗尽仍未收到 `/health` 的成功应答 ⇒ `Error::NotReady`（载荷是已耗秒数）。
+/// 预算耗尽仍未就绪 ⇒ `Error::NotReady`（载荷是已耗秒数）。
 pub async fn await_ready(t: &Transport, budget: Duration) -> Result<(), Error> {
+    await_ready_inner(t, budget, None, None).await
+}
+
+/// 等推理子进程就绪：核对 `loaded` 与可选 `model`，并在子进程提前退出时立刻失败。
+///
+/// # Errors
+///
+/// 预算耗尽、模型未装入、模型 id 不符或子进程已退出 ⇒ `Error::NotReady`。
+pub async fn await_inference_ready(
+    t: &Transport,
+    budget: Duration,
+    expected_model: &str,
+    child: &mut Child,
+) -> Result<(), Error> {
+    await_ready_inner(t, budget, Some(expected_model), Some(child)).await
+}
+
+/// 就绪等待内核：短间隔轮询，失败不睡运行期 30s 探针周期。
+async fn await_ready_inner(
+    t: &Transport,
+    budget: Duration,
+    expected_model: Option<&str>,
+    mut child: Option<&mut Child>,
+) -> Result<(), Error> {
     let started = std::time::Instant::now();
     loop {
-        if t.health().await.is_ok() {
+        if let Some(proc) = child.as_deref_mut()
+            && child_exited(proc)
+        {
+            return Err(Error::NotReady {
+                elapsed_s: started.elapsed().as_secs(),
+            });
+        }
+        if let Ok(health) = t.health().await
+            && health_is_ready(&health, expected_model)
+        {
             return Ok(());
         }
         let elapsed = started.elapsed();
@@ -777,9 +900,101 @@ pub async fn await_ready(t: &Transport, budget: Duration) -> Result<(), Error> {
             });
         }
         let remaining = budget - elapsed;
-        let nap = Duration::from_secs(HEALTH_PROBE_INTERVAL_S).min(remaining);
+        let nap = READY_POLL_INTERVAL.min(remaining);
         tokio::time::sleep(nap).await;
     }
+}
+
+/// `/health` 是否表示模型已装入；若给出期望模型且应答带 `model`，二者必须一致。
+fn health_is_ready(health: &llm::transport::Health, expected_model: Option<&str>) -> bool {
+    if !health.loaded {
+        return false;
+    }
+    match (expected_model, health.model.as_deref()) {
+        (Some(want), Some(got)) => want == got,
+        _ => true,
+    }
+}
+
+/// 子进程是否已退出（查询失败按仍在运行处理，交给后续 `/health` 与预算收口）。
+fn child_exited(child: &mut Child) -> bool {
+    matches!(child.try_wait(), Ok(Some(_)))
+}
+
+/// 核对 `strata.toml` 客户端端点/模型与 `inference.toml` 拉起参数。
+///
+/// `inference.args` 里若出现 `--host` / `--port` / `--model`（含 `--flag=value`），必须与
+/// strata 的 host、port、`[model].name` 一致；未出现的旗标不强制。
+///
+/// # Errors
+///
+/// 读不到 `strata.toml` 的 host，或已出现的旗标与 strata 不一致。
+pub fn cross_check_strata_and_inference(
+    config_dir: &Path,
+    strata: &llm::client::Config,
+    model_name: &str,
+    spec: &Inference,
+) -> Result<(), String> {
+    let host = strata_client_host(config_dir)?;
+    if let Some(got) = inference_flag_value(&spec.args, "--host")
+        && got != host
+    {
+        return Err(format!(
+            "inference --host {got} disagrees with strata host {host}"
+        ));
+    }
+    if let Some(got) = inference_flag_value(&spec.args, "--port") {
+        let parsed: u16 = got
+            .parse()
+            .map_err(|_| format!("inference --port {got} is not a valid port"))?;
+        if parsed != strata.port() {
+            return Err(format!(
+                "inference --port {parsed} disagrees with strata port {}",
+                strata.port()
+            ));
+        }
+    }
+    if let Some(got) = inference_flag_value(&spec.args, "--model")
+        && got != model_name
+    {
+        return Err(format!(
+            "inference --model {got} disagrees with strata model {model_name}"
+        ));
+    }
+    Ok(())
+}
+
+/// 从 `config_dir/strata.toml` 读取 `[client].host`（`llm::client::Config` 不公开 host 字段）。
+fn strata_client_host(config_dir: &Path) -> Result<String, String> {
+    let path = config_dir.join("strata.toml");
+    let text = std::fs::read_to_string(&path)
+        .map_err(|err| format!("read strata.toml for endpoint check: {err}"))?;
+    let doc: toml::Table = toml::from_str(&text)
+        .map_err(|err| format!("parse strata.toml for endpoint check: {err}"))?;
+    doc.get("client")
+        .and_then(toml::Value::as_table)
+        .and_then(|client| client.get("host"))
+        .and_then(toml::Value::as_str)
+        .map(str::trim)
+        .filter(|host| !host.is_empty())
+        .map(str::to_string)
+        .ok_or_else(|| "strata.toml missing [client].host".to_string())
+}
+
+/// 读取 `--flag value` 或 `--flag=value`。
+fn inference_flag_value<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    let eq = format!("{flag}=");
+    let mut idx = 0;
+    while idx < args.len() {
+        if args[idx] == flag {
+            return args.get(idx + 1).map(String::as_str);
+        }
+        if let Some(rest) = args[idx].strip_prefix(&eq) {
+            return Some(rest);
+        }
+        idx += 1;
+    }
+    None
 }
 
 /// 终止推理服务进程并回收（M9 · 关闭序第③段）。
@@ -827,13 +1042,13 @@ pub fn spawn_health_probe(t: Transport) -> tokio::sync::watch::Receiver<Health> 
         loop {
             ticker.tick().await;
             match t.health().await {
-                Ok(_) => {
+                Ok(health) if health.loaded => {
                     streak = 0;
                     if tx.send(Health::Ok).is_err() {
                         break;
                     }
                 }
-                Err(_) => {
+                Ok(_) | Err(_) => {
                     // 连续失败数在 `HEALTH_FAIL_STREAK` 处饱和：快照的最大连续失败数就是它，
                     // 第三次连续失败后读到的正是 `Unhealthy { consecutive: 3 }`。
                     //
@@ -906,9 +1121,72 @@ pub fn anxiety_from_score(score: f64) -> kernel::schema::material_pack::Anxiety 
     }
 }
 
+/// 落盘活钟日序（`entries["clock"].day`）；缺档或缺键即 `None`（不编造 `0`）。
+#[must_use]
+pub fn live_clock_day(run_dir: &Path) -> Option<u32> {
+    let store = kernel::store::state::Store::open_readonly(run_dir).ok()?;
+    clock_day_from_snapshot(store.state())
+}
+
+/// 从快照活钟条目读日序。
+fn clock_day_from_snapshot(snapshot: &kernel::schema::model::Snapshot) -> Option<u32> {
+    let entry = snapshot.entries.get("clock")?;
+    let day = entry.value.get("day")?;
+    if day.is_null() {
+        return None;
+    }
+    u32::try_from(day.as_u64()?).ok()
+}
+
+/// 把 `entries["clock"]` 的活 `turn` / `hour` / `tick` 盖到导出快照上。
+///
+/// 条目缺席时保持调用方快照。形状不合法时不在这里改写，交给 `pack_export` fail-closed。
+fn overlay_live_clock_for_export(snapshot: &mut kernel::schema::model::Snapshot) {
+    let Some(entry) = snapshot.entries.get("clock") else {
+        return;
+    };
+    let Some(map) = entry.value.as_object() else {
+        return;
+    };
+    let Some(turn) = map.get("turn").and_then(serde_json::Value::as_i64) else {
+        return;
+    };
+    if turn < 0 {
+        return;
+    }
+    let hour = match map.get("hour") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(value) => {
+            let Some(hour) = value.as_f64() else {
+                return;
+            };
+            if !(0.0..=kernel::schema::tuning::HOURS_PER_DAY).contains(&hour) {
+                return;
+            }
+            Some(hour)
+        }
+    };
+    let tick = match map.get("tick") {
+        None => 0,
+        Some(value) => {
+            let Some(tick) = value.as_i64() else {
+                return;
+            };
+            if tick < 0 {
+                return;
+            }
+            tick
+        }
+    };
+    snapshot.turn = turn;
+    snapshot.hour = hour;
+    snapshot.tick = tick;
+}
+
 /// Export `<run_dir>/material_pack.json` from the persisted streams and state store.
 ///
 /// Returns `Ok(None)` when `events.jsonl` has no events yet (so zero-event runs stay honest).
+/// 未显式给日序时，从落盘活钟条目取 `day`。
 ///
 /// # Errors
 ///
@@ -917,7 +1195,7 @@ pub fn export_material_pack(
     run_dir: &Path,
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<Option<PathBuf>, String> {
-    export_material_pack_with_day(run_dir, None, ledger)
+    export_material_pack_with_day(run_dir, live_clock_day(run_dir), ledger)
 }
 
 /// Export `<run_dir>/material_pack.json` with an explicit authoritative world `day`.
@@ -977,13 +1255,17 @@ pub fn export_material_pack_with_day(
         .map_err(|err| format!("open state: {err}"))?;
     let cards = load_cards(run_dir).map_err(|err| format!("load cards: {err}"))?;
     let agent_rows = build_agent_rows(&cards, &state_store);
-    let world_state = state_store.state();
+    // 即使 `pack_export` 会再盖一次 `entries["clock"]`，这里仍递活钟快照与活日序，
+    // 避免把开仓冻结的 `turn = 0` / `day = None` 当成导出权威面。
+    let mut world_state = state_store.state().clone();
+    overlay_live_clock_for_export(&mut world_state);
+    let day = day.or_else(|| clock_day_from_snapshot(&world_state));
     let inputs = kernel::store::pack_export::Inputs {
         run_dir,
         events: &events,
         atoms: &atoms,
         edges: &edges,
-        world_state,
+        world_state: &world_state,
         agent_rows: &agent_rows,
     };
     kernel::store::pack_export::export_pack_with_day(inputs, None, day, ledger)

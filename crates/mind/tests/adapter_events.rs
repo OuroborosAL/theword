@@ -241,3 +241,91 @@ fn unresolved_foreshadows_projects_only_live_threads() {
     let bare = load_material_pack(text.as_bytes()).unwrap();
     assert!(bare.unresolved_foreshadows().is_empty());
 }
+
+/// 生产冻结包：`clock.turn = 0` 而事件已走到更后回合，装载必须失败。
+#[test]
+fn load_rejects_event_turns_past_pack_clock() {
+    let mock = fixtures::mock_world::mock();
+    let text = fixtures::mock_world::pack_json(&mock);
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    value["clock"]["turn"] = serde_json::json!(0);
+    value["world_state"]["turn"] = serde_json::json!(0);
+    let err = load_material_pack(serde_json::to_string(&value).unwrap().as_bytes()).unwrap_err();
+    assert_matches!(
+        err,
+        mind::adapter::adapter_worldsim::Error::Schema(
+            kernel::schema::material_pack::Error::ClockStateMismatch { field: "turn" }
+        )
+    );
+}
+
+/// `load_world` 同样拒绝事件回合超前于装配钟的包（verify 走这条路径）。
+#[test]
+fn load_world_rejects_event_turns_past_pack_clock() {
+    let mock = fixtures::mock_world::mock();
+    let paths = fixtures::mock_world::write_mock_world("clock-span", &mock);
+    let text = std::fs::read_to_string(&paths.pack).unwrap();
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    value["clock"]["turn"] = serde_json::json!(0);
+    value["world_state"]["turn"] = serde_json::json!(0);
+    std::fs::write(&paths.pack, serde_json::to_string(&value).unwrap()).unwrap();
+
+    let err = load_world(Input {
+        pack: Some(&paths.pack),
+        events_path: None,
+        per_turn: None,
+        strict: true,
+    })
+    .unwrap_err();
+    assert_matches!(
+        err,
+        mind::adapter::adapter_worldsim::Error::Schema(
+            kernel::schema::material_pack::Error::ClockStateMismatch { field: "turn" }
+        )
+    );
+}
+
+/// 适配器不得丢掉 pack 上的 `clock.day`；pack 缺日序时从活钟条目补上。
+#[test]
+fn adapter_keeps_clock_day_from_pack_or_live_entry() {
+    let mock = fixtures::mock_world::mock();
+    let text = fixtures::mock_world::pack_json(&mock);
+
+    let mut with_day: serde_json::Value = serde_json::from_str(&text).unwrap();
+    with_day["clock"]["day"] = serde_json::json!(4);
+    let view = load_material_pack(serde_json::to_string(&with_day).unwrap().as_bytes()).unwrap();
+    assert_eq!(view.clock().day, Some(4));
+
+    let mut from_entry: serde_json::Value = serde_json::from_str(&text).unwrap();
+    from_entry["world_state"]["entries"]["clock"] = serde_json::json!({
+        "value": { "turn": 30, "hour": 22.75, "tick": 1, "day": 6 },
+        "etype": "map",
+        "rev": 1,
+        "last_aid": null
+    });
+    let filled =
+        load_material_pack(serde_json::to_string(&from_entry).unwrap().as_bytes()).unwrap();
+    assert_eq!(filled.clock().day, Some(6));
+    assert_eq!(filled.clock().turn, 30);
+}
+
+/// 活钟条目与 pack.clock 回合不一致时，装载 fail-closed。
+#[test]
+fn load_rejects_live_clock_entry_mismatch() {
+    let mock = fixtures::mock_world::mock();
+    let text = fixtures::mock_world::pack_json(&mock);
+    let mut value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    value["world_state"]["entries"]["clock"] = serde_json::json!({
+        "value": { "turn": 5, "hour": 22.75, "tick": 1, "day": 0 },
+        "etype": "map",
+        "rev": 1,
+        "last_aid": null
+    });
+    let err = load_material_pack(serde_json::to_string(&value).unwrap().as_bytes()).unwrap_err();
+    assert_matches!(
+        err,
+        mind::adapter::adapter_worldsim::Error::Schema(
+            kernel::schema::material_pack::Error::ClockStateMismatch { field: "turn" }
+        )
+    );
+}

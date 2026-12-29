@@ -284,6 +284,19 @@ fn snapshot() -> Snapshot {
     }
     values.insert("schedule.next_acting.mode".to_string(), Arc::from("fifo"));
     numbers.insert("schedule.next_acting.llm_select_threshold".to_string(), 0.5);
+    for tier in ["regular", "reaction", "boost", "director", "attendee"] {
+        numbers.insert(format!("budget.tiers.{tier}.max_calls"), 4.0);
+    }
+    values.insert("budget.default_class".to_string(), Arc::from("regular"));
+    for (index, name) in ["classify", "cause", "consequences", "agency"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(format!("judge.steps.{index}"), Arc::from(*name));
+    }
+    flags.insert("judge.votes_high_enabled".to_string(), false);
+    numbers.insert("judge.votes_high".to_string(), 1.0);
+    numbers.insert("judge.drive_delta_limit".to_string(), 1.0);
 
     // weather 段。
     flags.insert("weather.enabled".to_string(), true);
@@ -343,6 +356,27 @@ fn snapshot() -> Snapshot {
         ("agents.aggression_max", 1.0),
         ("agents.upkeep_safety_drop", 0.1),
         ("agents.upkeep_aggression_bump", 0.1),
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         numbers.insert(key.to_string(), value);
     }

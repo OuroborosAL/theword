@@ -225,7 +225,7 @@ impl Config {
 
     /// 凭据读取点（**本 crate 唯一**）：读 `api_key_env` 指向的环境变量**一次**，交出可用的
     /// `Authorization` 头值（`specs-merged.md:1939`）。
-    pub(crate) fn credential(&self) -> Result<Option<reqwest::header::HeaderValue>, Why> {
+    pub(crate) fn credential(&self) -> Result<Option<String>, Why> {
         // let-else 提前退出：没有声明凭据变量 ⇒ 不带 Authorization 头。
         let Some(name) = self.api_key_env.as_deref() else {
             return Ok(None);
@@ -244,17 +244,14 @@ impl Config {
     }
 }
 
-fn parse_credential(name: &str, raw: &str) -> Result<reqwest::header::HeaderValue, Why> {
+fn parse_credential(name: &str, raw: &str) -> Result<String, Why> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
+    if trimmed.is_empty() || trimmed.bytes().any(|byte| byte < 0x20 || byte == 0x7f) {
         return Err(Why::MissingEnv {
             name: name.to_string(),
         });
     }
-    let assembled = format!("Bearer {trimmed}");
-    reqwest::header::HeaderValue::from_str(&assembled).map_err(|_err| Why::MissingEnv {
-        name: name.to_string(),
-    })
+    Ok(format!("Bearer {trimmed}"))
 }
 
 #[cfg(test)]
@@ -281,11 +278,7 @@ mod credential_tests {
     #[test]
     fn valid_credential_is_trimmed_into_bearer_header() {
         let header = parse_credential("TEST_KEY", "  tok-123  ");
-        assert!(header.is_ok());
-        assert_eq!(
-            header.ok().and_then(|v| v.to_str().ok().map(str::to_owned)),
-            Some("Bearer tok-123".to_string())
-        );
+        assert_eq!(header.ok().as_deref(), Some("Bearer tok-123"));
     }
 }
 
@@ -329,6 +322,7 @@ struct Audit {
     /// 是否经抢救解析。
     salvaged: bool,
     /// 原始文本。
+    #[allow(dead_code)]
     text: String,
     /// 实发 usage。
     usage: Usage,
@@ -519,6 +513,19 @@ impl Client {
         self.model_override.as_deref().unwrap_or(requested)
     }
 
+    /// Wire identity that changes the completion: override model, reasoning_effort, seed.
+    #[must_use]
+    pub fn reply_identity<'a>(
+        &'a self,
+        requested: &'a str,
+    ) -> (&'a str, Option<&'a str>, Option<u64>) {
+        (
+            self.effective_model(requested),
+            self.reasoning_effort(),
+            self.seed(),
+        )
+    }
+
     fn apply_model_override<'a>(&self, req: &'a Request) -> std::borrow::Cow<'a, Request> {
         match &self.model_override {
             Some(model) => {
@@ -591,11 +598,8 @@ impl Client {
         if reply.state() == State::Failed {
             return Err(failed_loud(view.as_ref()));
         }
-        let text = match view.as_ref() {
-            Some(view) => view.text.clone(),
-            None => String::new(),
-        };
-        Ok((text, row))
+        // 非 Failed 必须交付结果体原文；Audit 投影失败不得变成空成功。
+        Ok((reply.text().to_string(), row))
     }
 
     /// 选择出口（带审计行）：无命中 ⇒ `Ok((None, ..))`，不与 `Some(0)` 混淆。
@@ -620,10 +624,8 @@ impl Client {
         if reply.state() == State::Failed {
             return Err(failed_loud(view.as_ref()));
         }
-        let picked = match view.as_ref() {
-            Some(view) => select_index(&view.text),
-            None => None,
-        };
+        // 与 chat_json 同一份已校验/已抢救载荷；不回读可能含围栏或思考段的原文。
+        let picked = reply.obj().and_then(|obj| select_index(obj.get()));
         Ok((picked, row))
     }
 }

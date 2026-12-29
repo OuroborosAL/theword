@@ -5,7 +5,7 @@
 //! 本文件是 crate 根，做三件事：
 //!
 //! 依赖面（`02-crate与目标文件.md:163`）：工作区 `kernel_schema` / `kernel_engine` /
-//! `kernel_store`；第三方 `serde` / `serde_json` / `serde_yaml` / `thiserror` / `tracing`。
+//! `kernel_store`；第三方 `serde` / `serde_json` / `yaml_serde` / `thiserror` / `tracing`。
 //! **禁用** `llm_client` / `narrative_*` / `novel` / `decon`：判定只经注入的
 //! `&dyn kernel::schema::port::Ask`，本 crate 的依赖表里没有 `llm_client`。
 

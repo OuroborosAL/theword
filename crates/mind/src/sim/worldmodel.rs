@@ -124,7 +124,7 @@ const DOMAINS: [(&str, &str); 6] = [
 ///
 /// 两档数值是**可选键**（不在 `required` 内）：缺失时取中性值并记 `AdapterMissingKey`。
 ///
-/// 本字面是**唯一**承载面：解析面从这份字面读出必填键表、每域条数上限与两档取值域
+/// 本字面是**唯一**承载面：解析面从这份字面读出必填键表、每域条数上限、行长上限与两档取值域
 /// （[`Contract`]），本模块不另写一份契约数字。
 const SCHEMA: &str = r#"{"type":"object","properties":{"domains":{"type":"object","additionalProperties":{"type":"array","maxItems":4,"items":{"type":"string","maxLength":120}}},"temperature":{"type":"number","minimum":0,"maximum":1},"crowd":{"type":"number","minimum":0,"maximum":1}},"required":["domains"]}"#;
 
@@ -140,15 +140,17 @@ struct Surface {
     crowd: f32,
 }
 
-/// schema 只读视图：解析面要用的三项（必填键表、每域条数上限、两档数值域）。
+/// schema 只读视图：解析面要用的四项（必填键表、每域条数上限、行长上限、两档数值域）。
 ///
-/// **不持第二份契约**：唯一承载是 [`SCHEMA`] 那份字面，解析面从它读出这三项
-/// （必填键表、每域条数上限、两档数值域），本模块不另写必填键名、也不另写契约数字。
+/// **不持第二份契约**：唯一承载是 [`SCHEMA`] 那份字面，解析面从它读出这四项
+/// （必填键表、每域条数上限、行长上限、两档数值域），本模块不另写必填键名、也不另写契约数字。
 struct Contract {
     /// 必填键名表。
     required: Vec<String>,
     /// 每域至多几条常识规则（`domains.additionalProperties.maxItems`）。
     domain_facts: usize,
+    /// 每条常识规则至多几个字（`domains.additionalProperties.items.maxLength`）。
+    domain_fact_chars: usize,
     /// 常态冷暖档的取值域（下界, 上界）。
     temperature: (f64, f64),
     /// 人群聚集档的取值域（下界, 上界）。
@@ -172,6 +174,13 @@ impl Contract {
             .get("maxItems")?
             .as_u64()?;
         let facts = usize::try_from(facts).ok()?;
+        let fact_chars = properties
+            .get("domains")?
+            .get("additionalProperties")?
+            .get("items")?
+            .get("maxLength")?
+            .as_u64()?;
+        let fact_chars = usize::try_from(fact_chars).ok()?;
         let range = |key: &str| -> Option<(f64, f64)> {
             let field = properties.get(key)?;
             Some((
@@ -182,6 +191,7 @@ impl Contract {
         Some(Contract {
             required,
             domain_facts: facts,
+            domain_fact_chars: fact_chars,
             temperature: range("temperature")?,
             crowd: range("crowd")?,
         })
@@ -306,7 +316,7 @@ enum Answer {
         crowd: Option<f64>,
     },
     /// 回包不可解析（不是合法 JSON / 顶层不是对象 / 域值不是行表 / 行不是字符串 /
-    /// 某域条数超出上限）。
+    /// 某域条数超出上限 / 某行字数超出上限）。
     Bad,
     /// 必填键缺失（`domains`）。
     MissingKey,
@@ -349,18 +359,19 @@ fn system() -> String {
     }
     let _ = writeln!(
         out,
-        "顶层只含结构化输出 schema 规定的那一个键; 该键下的每一项: 键是域名, 取值域为上面六行 \
-         所列的六个域名(不多不少); 其值是常识规则行表, 行表里的每一项是一句常识规则。"
+        "顶层必含 domains; temperature 与 crowd 为可选数值键。domains 下的每一项: 键是域名, \
+         取值域为上面六行所列的六个域名; 其值是常识规则行表, 行表里的每一项是一句常识规则。"
     );
     let _ = writeln!(
         out,
         "另给两档数值: 该时代该地点的常态冷暖程度、人群聚集程度; 取值域由出站 schema 给定; \
          冷暖档从严寒到酷热取, 聚集档从无人到满街取, 两档各取该取值域里的一个实数; \
-         判不出某档时该档给该取值域的中位值。"
+         判不出某档时该档给该取值域的中位值。两档可省略, 省略时由解析面取中性值。"
     );
     let _ = writeln!(
         out,
-        "某域没有可写的常识规则时整域省略, 不写空行表; 全部域都省略表示该时代该地点没有可写的常识。"
+        "某域没有可写的常识规则时整域省略, 不写空行表; 不必凑齐六个域名; \
+         全部域都省略表示该时代该地点没有可写的常识。"
     );
     let _ = writeln!(
         out,
@@ -409,10 +420,8 @@ fn strip_fence(text: &str) -> &str {
 /// 2. 必填键（`domains`）缺失 ⇒ [`Answer::MissingKey`]（`AdapterMissingKey`）；
 /// 3. 出现六域闭集之外的域名键 ⇒ [`Answer::UnknownKey`]（`AdapterUnknownKey`）；
 /// 4. 两档数值越出 schema 给定的取值域 ⇒ [`Answer::OutOfSet`]（`AdapterKindOutOfSet`）；
-/// 5. 某域的行数超出 `SCHEMA` 的 `maxItems` ⇒ [`Answer::Bad`]（`AdapterBadJson`）——客户端闭集
-///    复核只看**顶层键**的 `maxItems`（`llm_client/src/grammar.rs` 的 `check_closed` 按顶层键取
-///    数组长度），嵌套的 `domains.additionalProperties` 上限客户端**不查** ⇒ 该上限改由解析面
-///    自己判，**不截断、不丢行**。
+/// 5. 某域的行数超出 `SCHEMA` 的 `maxItems`，或某行字数超出 `maxLength` ⇒ [`Answer::Bad`]
+///    （`AdapterBadJson`）——嵌套上限由解析面按 [`SCHEMA`] 自己判，**不截断、不丢行**。
 fn parse_reply(text: &str) -> Answer {
     let stripped = strip_fence(text);
     let Ok(value) = serde_json::from_str::<serde_json::Value>(stripped) else {
@@ -446,8 +455,10 @@ fn parse_reply(text: &str) -> Answer {
         let mut collected: Vec<String> = Vec::with_capacity(rows.len());
         for row in rows {
             match row.as_str() {
-                Some(fact) => collected.push(String::from(fact)),
-                None => return Answer::Bad,
+                Some(fact) if fact.chars().count() <= contract.domain_fact_chars => {
+                    collected.push(String::from(fact));
+                }
+                Some(_) | None => return Answer::Bad,
             }
         }
         table.insert(domain.clone(), collected);

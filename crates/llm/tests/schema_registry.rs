@@ -1,4 +1,4 @@
-//! schema 注册表：每个位点的 schema 从只读注册表取；`schema_for` 对 41 个变体穷尽。
+//! schema 注册表：每个位点的 schema 从只读注册表取；`schema_for` 对全部变体穷尽。
 //!
 //! 全内存构造：不发网络、不起服务。
 
@@ -29,7 +29,7 @@ fn registry() -> Registry {
 
 #[test]
 fn every_site_serves_its_schema_from_the_registry() {
-    assert_eq!(Model::ALL.len(), 41);
+    assert_eq!(Model::ALL.len(), 42);
     let reg = registry();
     for (i, kind) in Model::ALL.iter().enumerate() {
         assert_eq!(

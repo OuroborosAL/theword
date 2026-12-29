@@ -126,6 +126,7 @@ fn derive_seed_checked(seed: i64, name: &str) -> Result<u64, Error> {
     hasher.update(preimage(seed, name));
     let digest = hasher.finalize();
     let Some(head) = digest
+        .as_slice()
         .get(..8)
         .and_then(|head| <[u8; 8]>::try_from(head).ok())
     else {

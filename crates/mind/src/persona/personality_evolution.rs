@@ -18,7 +18,7 @@ use kernel::schema::port::{Ask, Ctx, Kind, Request, Sink};
 use kernel::schema::tuning::NARRATIVE_AGENT_PERSONALITY_EVOLUTION_TEMPERATURE;
 use serde::Deserialize;
 
-use crate::persona::error::Error;
+use crate::persona::error::{Cause, Error};
 use crate::persona::persona::Persona;
 use crate::persona::persona_templates::Axis;
 
@@ -88,12 +88,26 @@ pub async fn evolve(
     let req = request(persona, trigger);
     let judged = crate::persona::construction::judge::<Change>(port, &req).await;
     match judged {
+        Ok(change) if change_is_vacant(&change) => {
+            // `{}` 与三键皆空串都能过 `required: []` 的 schema 与全可选 `Change`，
+            // 但没有任何可落地的 jung 变更：按空载荷降级，不当成一次成功的空演化。
+            degrade(sink, &Error::Judge { why: Cause::Empty });
+            Shift::unchanged(persona)
+        }
         Ok(change) => apply(persona, &change),
         Err(error) => {
             degrade(sink, &error);
             Shift::unchanged(persona)
         }
     }
+}
+
+/// 载荷是否没有任何可落地的 `jung.*` 变更（缺键或空白串都算空）。
+fn change_is_vacant(change: &Change) -> bool {
+    fn vacant(value: &Option<String>) -> bool {
+        value.as_deref().map(str::trim).is_none_or(str::is_empty)
+    }
+    vacant(&change.archetype) && vacant(&change.stage) && vacant(&change.shadow)
 }
 
 /// 把载荷合进画像：只动 `jung.*` 三键，空串按「不变」处理。
@@ -358,6 +372,20 @@ mod tests {
         let before = persona();
         let shift = block_on(evolve(&port, &mut sink, &before, "触发"));
         // 载荷带画像面上的其它键 ⇒ 反序列化拒收 ⇒ 降级 + 画像不变。
+        assert_eq!(
+            serde_json::to_value(&shift.persona).unwrap(),
+            serde_json::to_value(&before).unwrap()
+        );
+        assert!(shift.changed.is_empty());
+        assert_eq!(sink.kinds, vec![Kind::MaterialPackPsycheUnavailable]);
+    }
+
+    #[test]
+    fn evolve_empty_object_degrades_instead_of_succeeding() {
+        let port = Fake::answering("{}");
+        let mut sink = Recorder::default();
+        let before = persona();
+        let shift = block_on(evolve(&port, &mut sink, &before, "触发"));
         assert_eq!(
             serde_json::to_value(&shift.persona).unwrap(),
             serde_json::to_value(&before).unwrap()

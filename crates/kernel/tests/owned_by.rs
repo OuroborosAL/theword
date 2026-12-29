@@ -1,4 +1,4 @@
-//! 位点归属分区表的完备性判据：六片互不相交、并集恰为 `Model::ALL`。
+//! 位点归属分区表的完备性判据：各片互不相交、并集恰为 `Model::ALL`。
 //!
 //! 这张表是「一位点一套提示词与回包契约」的**全局不变式**的载体：
 //! 同一位点只有一个归属 ⇒ 不可能两个 crate 同时为同一位点写互斥契约。
@@ -7,23 +7,24 @@
 use std::collections::BTreeSet;
 
 use kernel::schema::consts::{
-    Model, OWNED_BY_AGENT, OWNED_BY_CORE, OWNED_BY_NONE, OWNED_BY_NOVEL, OWNED_BY_SIM,
-    OWNED_BY_WORLD_MECH,
+    Model, OWNED_BY_AGENT, OWNED_BY_APP, OWNED_BY_CORE, OWNED_BY_NONE, OWNED_BY_NOVEL,
+    OWNED_BY_SIM, OWNED_BY_WORLD_MECH,
 };
 
-/// 六片分区表全集。
-const ALL_SLICES: [(&str, &[Model]); 6] = [
+/// 分区表全集。
+const ALL_SLICES: [(&str, &[Model]); 7] = [
     ("OWNED_BY_CORE", OWNED_BY_CORE),
     ("OWNED_BY_AGENT", OWNED_BY_AGENT),
     ("OWNED_BY_SIM", OWNED_BY_SIM),
     ("OWNED_BY_NOVEL", OWNED_BY_NOVEL),
     ("OWNED_BY_WORLD_MECH", OWNED_BY_WORLD_MECH),
+    ("OWNED_BY_APP", OWNED_BY_APP),
     ("OWNED_BY_NONE", OWNED_BY_NONE),
 ];
 
 #[test]
-fn model_closed_set_has_forty_one_variants() {
-    assert_eq!(Model::ALL.len(), 41);
+fn model_closed_set_has_forty_two_variants() {
+    assert_eq!(Model::ALL.len(), 42);
     // 位点表与闭集同源展开：逐行 `as_str()` 相等。
     for (kind, wire) in Model::ALL.iter().zip(Model::WIRE) {
         assert_eq!(kind.as_str(), *wire);
@@ -31,7 +32,7 @@ fn model_closed_set_has_forty_one_variants() {
 }
 
 #[test]
-fn six_slices_are_pairwise_disjoint() {
+fn slices_are_pairwise_disjoint() {
     for (i, (name_a, slice_a)) in ALL_SLICES.iter().enumerate() {
         for (name_b, slice_b) in ALL_SLICES.iter().skip(i + 1) {
             let set_a: BTreeSet<Model> = slice_a.iter().copied().collect();
@@ -46,7 +47,7 @@ fn six_slices_are_pairwise_disjoint() {
 }
 
 #[test]
-fn six_slices_cover_model_all_exactly() {
+fn slices_cover_model_all_exactly() {
     let mut union: BTreeSet<Model> = BTreeSet::new();
     for (_, slice) in ALL_SLICES {
         for kind in slice {
@@ -88,4 +89,5 @@ fn new_variants_are_registered() {
     // 无 LLM 调用方的两个位点归 NONE。
     assert!(OWNED_BY_NONE.contains(&Model::KnowledgeCompress));
     assert!(OWNED_BY_NONE.contains(&Model::LacanPrimaryImage));
+    assert!(OWNED_BY_APP.contains(&Model::PlannerPropose));
 }

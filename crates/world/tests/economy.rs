@@ -306,6 +306,133 @@ fn settled_row_writes_ledger_then_accounts() {
     assert_eq!(mirror.value.as_i64(), Some(10));
 }
 
+/// 正的小数口粮/维持费按计数至少扣 1；交不起维持费时先扣光现金再记差额。
+#[test]
+fn settle_positive_fractional_counts_charge_and_partial_upkeep_takes_cash() {
+    let mut fx = common::Fixture::open("eco-settle-count").unwrap();
+    let mut ledger = Ledger::new();
+    let mut economy_cfg = cfg();
+    economy_cfg.consume_per_agent = 0.1;
+    economy_cfg.upkeep_fee = 0.2;
+    economy_cfg.deposit_rate = 0.0;
+    economy_cfg.loan_rate = 0.0;
+    let mut economy = Economy::new(economy_cfg);
+    {
+        let mut deps = Deps {
+            sink: &mut ledger,
+            store: &mut fx.store,
+            economy: &mut economy,
+            space: None,
+            worldview: None,
+        };
+        deps.transact("import", "", "a", "粮食", 5, &when())
+            .unwrap();
+        deps.transact("import", "", "a", "钱", 5, &when()).unwrap();
+        deps.settle_detailed(&when()).unwrap();
+    }
+    assert_eq!(
+        economy.balances_of("a").get("粮食").copied(),
+        Some(4),
+        "0.1 口粮应按计数扣 1"
+    );
+    assert_eq!(
+        economy.balances_of("a").get("钱").copied(),
+        Some(4),
+        "0.2 维持费应按计数扣 1"
+    );
+
+    let mut short_cfg = cfg();
+    short_cfg.consume_per_agent = 0.0;
+    short_cfg.upkeep_fee = 5.0;
+    short_cfg.deposit_rate = 0.0;
+    short_cfg.loan_rate = 0.0;
+    let mut short_econ = Economy::new(short_cfg);
+    let report = {
+        let mut deps = Deps {
+            sink: &mut ledger,
+            store: &mut fx.store,
+            economy: &mut short_econ,
+            space: None,
+            worldview: None,
+        };
+        deps.transact("import", "", "b", "钱", 1, &when()).unwrap();
+        deps.settle_detailed(&when()).unwrap()
+    };
+    assert_eq!(
+        short_econ.balances_of("b").get("钱").copied(),
+        Some(0),
+        "交不起维持费时应扣光现有现金"
+    );
+    assert_eq!(report.upkeep_short, vec![("b".to_string(), 4)]);
+}
+
+/// RC11：非 bank 端点的 `borrow` 不得跳过余额门，也不得伪装成转移。
+#[test]
+fn borrow_on_non_bank_endpoint_is_refused() {
+    let (result, _) = bench("eco-borrow-agent", |deps| {
+        deps.transact("import", "", "a", "钱", 10, &when()).unwrap();
+        deps.transact("borrow", "a", "b", "钱", 3, &when())
+    });
+    assert_matches!(
+        result,
+        Err(Error::Economy {
+            why: Trade::BadDeal
+        })
+    );
+}
+
+/// RC11：同格 steal 以共处为见证；见证集合覆盖在册存活角色，并使用真实光场。
+#[test]
+fn same_cell_steal_is_witnessed_when_lit() {
+    let mut fx = common::Fixture::open("eco-steal-same").unwrap();
+    let mut ledger = Ledger::new();
+    let mut economy = Economy::new(cfg());
+    let space = common::scene(4, 4);
+    fx.store
+        .write_entry("agents", &serde_json::json!(["thief", "victim"]), "test")
+        .unwrap();
+    for name in ["thief", "victim"] {
+        fx.store
+            .write_entry(
+                &format!("agent/{name}/alive"),
+                &serde_json::json!(true),
+                name,
+            )
+            .unwrap();
+        fx.store
+            .write_entry(
+                &format!("agent/{name}/cell"),
+                &serde_json::json!([0, 0, 0]),
+                name,
+            )
+            .unwrap();
+    }
+    let when_noon = When {
+        turn: 1,
+        hour: Some(12.0),
+        tick: 0,
+        day: None,
+    };
+    let stolen = {
+        let mut deps = Deps {
+            sink: &mut ledger,
+            store: &mut fx.store,
+            economy: &mut economy,
+            space: Some(&space),
+            worldview: None,
+        };
+        deps.transact("import", "", "victim", "粮食", 4, &when_noon)
+            .unwrap();
+        deps.transact("steal", "thief", "victim", "粮食", 1, &when_noon)
+    };
+    assert!(
+        stolen.is_ok(),
+        "lit same-cell steal must settle: {stolen:?}"
+    );
+    assert_eq!(economy.balances_of("thief").get("粮食").copied(), Some(1));
+    assert_eq!(economy.balances_of("victim").get("粮食").copied(), Some(3));
+}
+
 /// 降级 ctx 面用得到（`Ctx` 的构造面在本测试里取一处样例，保证替身账口签名与 L1 一致）。
 #[test]
 fn sink_context_is_constructible() {

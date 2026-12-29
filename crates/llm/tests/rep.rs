@@ -99,3 +99,9 @@ fn strip_think_before_json_preserves_clean_payload() {
     let raw = "<think>考虑 {\"fake\": 999} 后决定输出</think>\n{\"choice\": 2}";
     assert_eq!(strip_think(raw), "{\"choice\": 2}");
 }
+
+#[test]
+fn strip_think_skips_already_valid_json_with_think_tags_in_strings() {
+    let raw = "{\"why\":\"saw <think>secret</think> tracks\"}";
+    assert_eq!(strip_think(raw), raw);
+}

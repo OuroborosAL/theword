@@ -164,6 +164,27 @@ fn snapshot() -> Snapshot {
         ("agents.aggression_max", 1.0),
         ("agents.upkeep_safety_drop", 0.1),
         ("agents.upkeep_aggression_bump", 0.1),
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         numbers.insert(key.to_string(), value);
     }
@@ -306,12 +327,120 @@ fn main_shutdown_sequence_stops_the_process() {
     );
 }
 
+#[test]
+fn online_start_takes_lease_before_spawning_inference() {
+    // RC09：在线启动必须先取 `.world-lease`，再拉起推理进程。
+    let src = main_source();
+    let lease = src
+        .find("acquire_lease(&cli.cmd)")
+        .expect("在线路径必须取得运行目录租约");
+    let spawn = src
+        .find("app::wiring::spawn_inference")
+        .expect("在线路径必须拉起推理服务");
+    assert!(
+        lease < spawn,
+        "租约取得必须早于 spawn_inference，避免未持锁进程先动推理端点"
+    );
+    assert!(
+        src.contains("await_inference_ready"),
+        "就绪等待必须走带 loaded/model 与子进程监视的入口"
+    );
+    assert!(
+        src.contains("cross_check_strata_and_inference"),
+        "启动必须核对 strata 与 inference 端点"
+    );
+}
+
 /// 取 `main.rs` 源码。
 fn main_source() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src")
         .join("main.rs");
     fs::read_to_string(path).expect("main.rs 可读")
+}
+
+fn runner_source() -> String {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("runner.rs");
+    fs::read_to_string(path).expect("runner.rs 可读")
+}
+
+#[test]
+fn rc10_process_cancel_reaches_world_and_survives_ready_gap() {
+    let main = main_source();
+    let runner = runner_source();
+    assert!(
+        main.contains("shutdown_cancel: shutdown_cancel.clone()"),
+        "RunContext must carry the process shutdown token"
+    );
+    assert!(
+        runner.contains("spawn_cancel_bridge"),
+        "process cancel must be forwarded onto the world token"
+    );
+    assert!(
+        runner.contains("attach_world_cancel"),
+        "world bind must sync an already-cancelled process token"
+    );
+    let bootstrap = runner
+        .find("derive_world_baseline")
+        .expect("chain bootstrap still derives baseline");
+    let boot_wait = runner[bootstrap..]
+        .find("wait_cancelled(ctx.shutdown_cancel.clone())")
+        .expect("bootstrap must race the process cancel token");
+    assert!(boot_wait > 0);
+    assert!(
+        !runner.contains("spawn_stop(world.cancel_handle())"),
+        "world must not install a second one-shot ctrl_c listener after bootstrap"
+    );
+}
+
+#[test]
+fn rc10_second_ctrl_c_keeps_listener_and_renews_through_unload() {
+    let main = main_source();
+    let runner = runner_source();
+    assert!(
+        runner.contains("if cancel.is_cancelled()"),
+        "spawn_stop must keep listening after the first Ctrl-C"
+    );
+    assert!(
+        runner.contains("std::process::exit"),
+        "second Ctrl-C must force exit"
+    );
+    let unload = main
+        .find("app::wiring::unload_models")
+        .expect("shutdown still unloads");
+    let abort_renew = main[unload..]
+        .find("renew_task.abort()")
+        .expect("renewer is aborted after unload");
+    assert!(
+        abort_renew > 0,
+        "lease renewal must continue until unload finishes"
+    );
+    let abort_stop = main[unload..]
+        .find("global_stop.abort()")
+        .expect("ctrl_c listener stays up through unload");
+    assert!(abort_stop > 0);
+    assert!(
+        main.contains("transport.bind_cancel(force_cancel.clone())"),
+        "unload must observe the second-signal force token"
+    );
+}
+
+#[test]
+fn rc10_failed_turn_rolls_back_pre_round_move() {
+    let runner = runner_source();
+    assert!(
+        runner.contains("rollback_pre_round_move"),
+        "failed or cancelled turns must revert the pre-round move"
+    );
+    let post_move_cancel = runner
+        .find("移动后规划收到取消信号")
+        .expect("post-move planner cancel path");
+    assert!(
+        runner[post_move_cancel..post_move_cancel + 240].contains("rollback_pre_round_move"),
+        "cancel after the pre-round move must roll that move back"
+    );
 }
 
 #[test]
@@ -330,7 +459,11 @@ async fn cancel_stops_further_turns() {
     // `rewrite/crates/world_asm/src/turn.rs:35-36`；中止原子 `reason:Interrupted` 由回合面写）。
     let base = fixture("app-shutdown-cancel");
     let af_world = base.join("af_world.json");
-    fs::write(&af_world, "{}").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"app.shutdown.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     let run_dir = base.join("run");
     let fake = Fake;
     let mut world = world(&run_dir, &af_world, &fake);

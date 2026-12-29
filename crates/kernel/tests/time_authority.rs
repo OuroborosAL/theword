@@ -221,9 +221,52 @@ fn advance_multi_day_step_counts_crossings() {
 
 #[test]
 fn advance_none_hour_never_rolls_day() {
+    // 未知小时先落到 DEFAULT_HOUR（8.0），再加 3h → 11.0，当日未跨午夜。
     let mut c = Clock::new(None, 0).expect("夹具的构造必须合法");
     c.advance(Some(3.0)).expect("夹具的推进必须合法");
+    assert_eq!(c.hour(), Some(daylight::DEFAULT_HOUR + 3.0));
     assert_eq!(c.day(), 0);
+}
+
+#[test]
+fn advance_starts_unknown_hour_and_can_roll_day() {
+    let mut c = Clock::new(None, 0).expect("夹具的构造必须合法");
+    let frame = c.advance(None).expect("未知小时的首拍必须能起步");
+    let started = daylight::DEFAULT_HOUR + HOURS_PER_ROUND;
+    assert_eq!(c.hour(), Some(started));
+    assert_eq!(c.day(), 0);
+    assert_eq!(c.turn(), 0);
+    assert_eq!(frame.as_ref().unwrap().hour, started);
+
+    // 11 + 16 = 27 → 次日 3 点，日序进一。
+    c.advance(Some(16.0)).expect("已知小时的推进必须合法");
+    assert_eq!(c.day(), 1);
+    assert_eq!(c.hour(), Some(3.0));
+}
+
+#[test]
+fn advance_unknown_hour_still_rejects_non_finite_and_negative() {
+    let mut c = Clock::new(None, 0).expect("夹具的构造必须合法");
+    assert_matches!(c.advance(Some(-5.0)), Err(Error::NotFinite { hours }) if hours == -5.0);
+    assert_matches!(c.advance(Some(f64::NAN)), Err(Error::NotFinite { .. }));
+    assert_matches!(c.advance(Some(f64::INFINITY)), Err(Error::NotFinite { .. }));
+    // 失败的推进不落状态：未知小时仍未知。
+    assert_eq!(c.hour(), None);
+    assert_eq!(c.day(), 0);
+    assert_eq!(c.turn(), 0);
+}
+
+#[test]
+fn apply_dict_keeps_checkpoint_hour_across_advance() {
+    let mut c = Clock::new(None, 0).expect("夹具的构造必须合法");
+    c.apply_dict(&serde_json::json!({ "hour": 12.5, "turn": 9, "day": 2 }))
+        .expect("档内已知小时必须可恢复");
+    assert_eq!(c.hour(), Some(12.5));
+    c.advance(None).expect("恢复后的推进必须合法");
+    // 恢复面已有 Some(hour)，不得改写为 DEFAULT_HOUR。
+    assert_eq!(c.hour(), Some(12.5 + HOURS_PER_ROUND));
+    assert_eq!(c.day(), 2);
+    assert_eq!(c.turn(), 9);
 }
 
 #[test]

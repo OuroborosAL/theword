@@ -12,10 +12,10 @@ use app::config::Config;
 use app::metrics::{RUN_REPORT_REL_PATH, RunMetrics, TurnSample, parse_settle_emergence};
 use app::wiring::{Asker, CassetteAsk};
 use kernel::schema::consts::{Domain, Model};
-use kernel::schema::port::{Ask, Cancel, Ctx, Kind as SinkKind, Ledger};
+use kernel::schema::port::{Ask, Cancel, Ctx, Kind as SinkKind, Ledger, Loud, Pending, Request};
 use llm::cassette::{Cassette, CassetteMode};
 use llm::client::Health;
-use mind::sim::bdi::{BdiSnapshot, BdiTransition};
+use mind::sim::bdi::BdiTransition;
 use world::asm::engine::Refuse;
 
 use crate::commands::{LEASE_FILE, OfflineAsk, finish, report_ledger};
@@ -147,12 +147,53 @@ impl RunOptions {
     }
 }
 
-/// 运行期共享上下文（健康探针 + 显存探针 + 租约失守标志 + 活跃取消句柄槽位）。
+/// 运行期共享上下文（健康探针 + 显存探针 + 租约失守标志 + 活跃取消句柄槽位 + 进程取消令牌）。
 pub(crate) struct RunContext<'a> {
     pub(crate) health_rx: &'a tokio::sync::watch::Receiver<Health>,
     pub(crate) vram_rx: &'a tokio::sync::watch::Receiver<Option<u64>>,
     pub(crate) lease_lost: &'a AtomicBool,
     pub(crate) cancel_slot: &'a Mutex<Option<Cancel>>,
+    pub(crate) shutdown_cancel: Cancel,
+}
+
+/// 把判定端口包成取消可观察：置位后不再出站，进行中的 Ask 与令牌竞速。
+struct CancelAsk<'a> {
+    inner: &'a dyn Ask,
+    cancel: Cancel,
+}
+
+impl Ask for CancelAsk<'_> {
+    fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+        let inner = self.inner;
+        let cancel = self.cancel.clone();
+        Box::pin(async move {
+            if cancel.is_cancelled() {
+                return Err(cancelled_loud());
+            }
+            tokio::select! {
+                biased;
+                () = wait_cancelled(cancel.clone()) => Err(cancelled_loud()),
+                reply = inner.ask(req) => reply,
+            }
+        })
+    }
+}
+
+fn cancelled_loud() -> Loud {
+    Loud {
+        kind: SinkKind::JsonCallError,
+        note: "cancelled".to_string(),
+    }
+}
+
+fn run_cancelled(ctx: &RunContext<'_>, world: &Cancel) -> bool {
+    ctx.shutdown_cancel.is_cancelled() || world.is_cancelled()
+}
+
+fn sync_world_cancel(ctx: &RunContext<'_>, world: &Cancel) {
+    if ctx.shutdown_cancel.is_cancelled() {
+        world.cancel();
+    }
 }
 
 /// 进程级租约续租句柄的 RAII 守卫：在作用域结束前清空活跃取消槽位。
@@ -168,19 +209,30 @@ impl Drop for CancelSlotGuard<'_> {
     }
 }
 
-/// 优雅停机：`tokio::signal::ctrl_c().await` ⇒ `Cancel::cancel()`。
-pub(crate) fn spawn_stop(cancel: Cancel) -> tokio::task::JoinHandle<()> {
+/// 优雅停机：第一次 Ctrl-C 置位 `cancel`；第二次置位 `force` 并强制退出。
+pub(crate) fn spawn_stop(cancel: Cancel, force: Cancel) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
-        if let Err(err) = tokio::signal::ctrl_c().await {
-            eprintln!("app: wiring: ctrl_c 监听失败：{err}");
-            return;
+        loop {
+            if let Err(err) = tokio::signal::ctrl_c().await {
+                eprintln!("app: wiring: ctrl_c 监听失败：{err}");
+                return;
+            }
+            if cancel.is_cancelled() {
+                eprintln!("app: wiring: 再次收到取消信号，强制退出");
+                force.cancel();
+                std::process::exit(i32::from(Exit::Failure.code()));
+            }
+            eprintln!("app: wiring: 收到取消信号，开始优雅停机");
+            cancel.cancel();
         }
-        cancel.cancel();
     })
 }
 
 /// 轮询等待 `Cancel` 置位（供 `tokio::select!` 包裹异步等待阶段）。
 pub(crate) async fn wait_cancelled(cancel: Cancel) {
+    if cancel.is_cancelled() {
+        return;
+    }
     let mut ticker = tokio::time::interval(Duration::from_millis(100));
     loop {
         ticker.tick().await;
@@ -188,6 +240,14 @@ pub(crate) async fn wait_cancelled(cancel: Cancel) {
             return;
         }
     }
+}
+
+/// 进程令牌置位后同步到当前世界令牌，避免两套 Cancel 分裂。
+fn spawn_cancel_bridge(process: Cancel, world: Cancel) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        wait_cancelled(process).await;
+        world.cancel();
+    })
 }
 
 /// 取 `run_dir` 级租约：`Chain` / `Resume` 取，其余只读/离线子命令不取。
@@ -232,6 +292,7 @@ pub(crate) fn spawn_lease_renewer(
     ttl_ms: u64,
     cancel_slot: Arc<Mutex<Option<Cancel>>>,
     lease_lost: Arc<AtomicBool>,
+    process_cancel: Cancel,
 ) -> tokio::task::JoinHandle<()> {
     let period_ms = (ttl_ms / 3).max(LEASE_RENEW_FLOOR_MS);
     tokio::spawn(async move {
@@ -249,6 +310,7 @@ pub(crate) fn spawn_lease_renewer(
             if let Err(err) = result {
                 eprintln!("app: wiring: 运行目录租约续租失败（中止运行）：{err}");
                 lease_lost.store(true, Ordering::SeqCst);
+                process_cancel.cancel();
                 let active = {
                     let slot = match cancel_slot.lock() {
                         Ok(guard) => guard,
@@ -360,11 +422,15 @@ pub(crate) async fn run_replay_command(
     let lease_arc = Arc::new(Mutex::new(lease));
     let lease_lost = Arc::new(AtomicBool::new(false));
     let cancel_slot: Arc<Mutex<Option<Cancel>>> = Arc::new(Mutex::new(None));
+    let shutdown_cancel = Cancel::new();
+    let force_cancel = Cancel::new();
+    let stop = spawn_stop(shutdown_cancel.clone(), force_cancel);
     let renew_task = spawn_lease_renewer(
         Arc::clone(&lease_arc),
         lease_ttl_ms,
         Arc::clone(&cancel_slot),
         Arc::clone(&lease_lost),
+        shutdown_cancel.clone(),
     );
     let (_health_tx, health_rx) = tokio::sync::watch::channel(Health::Ok);
     let (_vram_tx, vram_rx) = tokio::sync::watch::channel(None);
@@ -373,6 +439,7 @@ pub(crate) async fn run_replay_command(
         vram_rx: &vram_rx,
         lease_lost: &lease_lost,
         cancel_slot: &cancel_slot,
+        shutdown_cancel,
     };
     let gate = app::wiring::Gate::new(app::config::degrade_strict());
     let mut ledger = app::wiring::decon_ledger();
@@ -393,6 +460,7 @@ pub(crate) async fn run_replay_command(
     )
     .await;
 
+    stop.abort();
     renew_task.abort();
     let _ = renew_task.await;
     report_ledger(&ledger);
@@ -440,7 +508,7 @@ async fn dispatch_run(
         run_resume(
             run_dir,
             opts,
-            &cfg.model_name,
+            cfg,
             port,
             usage_asker,
             gate,
@@ -458,7 +526,7 @@ fn ensure_runtime_healthy(ctx: &RunContext<'_>, cancel: &Cancel) -> Result<(), E
         eprintln!("app: wiring: 运行目录租约已失守，中止后续回合");
         return Err(finish(Exit::Failure));
     }
-    if cancel.is_cancelled() {
+    if cancel.is_cancelled() || ctx.shutdown_cancel.is_cancelled() {
         eprintln!("app: wiring: 收到取消信号，中止后续回合");
         return Err(finish(Exit::Failure));
     }
@@ -486,16 +554,25 @@ fn observe_vram(ctx: &RunContext<'_>, metrics: &mut RunMetrics) {
     }
 }
 
-/// 可选触发角色荣格人格演化闭环（仅在重大事件且冷却期满足时调用 LLM）。
+/// 可选触发角色荣格人格演化闭环（仅在角色仍存活、重大事件且冷却期满足时调用 LLM）。
+#[expect(
+    clippy::too_many_arguments,
+    reason = "演化闭环统一接收世界、运行目录、冷却表、端口与账本"
+)]
 async fn maybe_evolve_persona(
     world: &mut world::World,
+    run_dir: &Path,
     actor: &str,
     turn: i64,
     trigger: &str,
     port: &dyn Ask,
     ledger: &mut Ledger,
     last_evolved: &mut BTreeMap<String, i64>,
+    cancel: &Cancel,
 ) {
+    if cancel.is_cancelled() || !app::pipeline::agent_alive(run_dir, actor) {
+        return;
+    }
     if let Some(&prev_turn) = last_evolved.get(actor)
         && turn.saturating_sub(prev_turn) < PERSONA_EVOLVE_COOLDOWN_TURNS
     {
@@ -522,7 +599,19 @@ async fn maybe_evolve_persona(
             self.0.ask(req)
         }
     }
-    let shift = app::pipeline::evolve_persona_jung(&DynAsk(port), ledger, &persona, trigger).await;
+    let Some(shift) = app::pipeline::evolve_persona_jung_if_alive_until(
+        run_dir,
+        actor,
+        &DynAsk(port),
+        ledger,
+        &persona,
+        trigger,
+        cancel,
+    )
+    .await
+    else {
+        return;
+    };
     last_evolved.insert(actor.to_string(), turn);
     if !shift.changed.is_empty()
         && let Ok(updated) = serde_json::to_value(&shift.persona)
@@ -576,8 +665,14 @@ async fn step_turn(
 ) -> Result<TurnSample, ExitCode> {
     let turn_started = Instant::now();
     let cancel = world.cancel_handle();
+    sync_world_cancel(ctx, &cancel);
     ensure_runtime_healthy(ctx, &cancel)?;
     observe_vram(ctx, metrics);
+    let port = CancelAsk {
+        inner: port,
+        cancel: cancel.clone(),
+    };
+    let port: &dyn Ask = &port;
 
     let scheduled = world.next_scheduled_turn();
     let (actor, turn_class, cause_eid) = match scheduled {
@@ -597,39 +692,30 @@ async fn step_turn(
         .map(|e| e.spawned_goals.clone())
         .unwrap_or_default();
     let mut perception = world.perceive_snapshot(&actor, PLANNER_MEM_LIMIT);
-    let brief = world.actor_brief(&actor);
+    let mut brief = world.actor_brief(&actor);
     perception.memories =
         app::planner::rank_planner_memories(world, &actor, &brief, &goals, PLANNER_MEM_LIMIT);
 
-    // 零 LLM 跨回合 BDI 状态机：加载既有快照并透传活跃计划/停滞提示。
-    let mut bdi = world
-        .agent_bdi_json(&actor)
-        .as_ref()
-        .and_then(BdiSnapshot::from_json)
-        .unwrap_or_else(|| BdiSnapshot::new(goals.first().map_or("", String::as_str)));
-    let mut planner_goals = goals.clone();
-    let bdi_plan_text = bdi.plan.text.trim();
-    if !bdi_plan_text.is_empty() {
-        let hint = if bdi.plan.stall {
-            format!("[停滞-需调整] {bdi_plan_text}")
-        } else {
-            bdi_plan_text.to_string()
-        };
-        if planner_goals.first().map(String::as_str) != Some(hint.as_str()) {
-            planner_goals.insert(0, hint);
-        }
-    }
+    // 零 LLM 跨回合 BDI：损坏落盘走 restore，失败即停，不静默重置。
+    let persisted_bdi = world.agent_bdi_json(&actor);
+    let bootstrap_goal = goals.first().map_or("", String::as_str);
+    let Some(mut bdi) =
+        app::pipeline::restore_agent_bdi(persisted_bdi.as_ref(), None, bootstrap_goal)
+    else {
+        eprintln!("app: wiring: 角色 {actor} 的 BDI 落盘损坏，中止本回合");
+        return Err(finish(Exit::Failure));
+    };
+    let active_goal = app::pipeline::active_bdi_goal(&bdi.plan.text, &goals, &bdi.plan.tried);
+    let planner_goals = app::pipeline::planner_goals_for_bdi(&active_goal, &goals, bdi.plan.stall);
 
     let propose_started = Instant::now();
-    let (proposal, source) = tokio::select! {
+    let (mut proposal, mut source) = tokio::select! {
         res = app::planner::propose_action_with_brief(&perception, &brief, &planner_goals, port, model_name) => res,
         _ = wait_cancelled(cancel.clone()) => {
             eprintln!("app: wiring: 规划阶段收到取消信号，中止本回合");
             return Err(finish(Exit::Failure));
         }
     };
-    let propose_ms = propose_started.elapsed().as_secs_f64() * 1000.0;
-    let llm_ok = source == app::planner::ProposalSource::Llm;
 
     ensure_runtime_healthy(ctx, &cancel)?;
 
@@ -659,6 +745,36 @@ async fn step_turn(
             }
         }
     }
+    if moved {
+        // 移动后重感知并重规划，使规划格与随后见证/事件格对齐。
+        perception = world.perceive_snapshot(&actor, PLANNER_MEM_LIMIT);
+        brief = world.actor_brief(&actor);
+        perception.memories = app::planner::rank_planner_memories(
+            world,
+            &actor,
+            &brief,
+            &planner_goals,
+            PLANNER_MEM_LIMIT,
+        );
+        let (dest_proposal, dest_source) = tokio::select! {
+            res = app::planner::propose_action_with_brief(&perception, &brief, &planner_goals, port, model_name) => res,
+            _ = wait_cancelled(cancel.clone()) => {
+                eprintln!("app: wiring: 移动后规划收到取消信号，中止本回合");
+                rollback_pre_round_move(world, &actor, moved_from.as_deref(), saved_clock);
+                return Err(finish(Exit::Failure));
+            }
+        };
+        proposal = dest_proposal;
+        source = dest_source;
+        proposal.target_location = None;
+        if let Err(code) = ensure_runtime_healthy(ctx, &cancel) {
+            rollback_pre_round_move(world, &actor, moved_from.as_deref(), saved_clock);
+            return Err(code);
+        }
+    }
+    app::pipeline::retain_colocated_others(&mut proposal.others, &brief.co_located_agents);
+    let propose_ms = propose_started.elapsed().as_secs_f64() * 1000.0;
+    let llm_ok = source == app::planner::ProposalSource::Llm;
     let plan = app::planner::to_plan(&actor, &proposal, cause_eid);
     tracing::debug!(?source, actor, "planned turn");
     let round_started = Instant::now();
@@ -666,8 +782,10 @@ async fn step_turn(
         Ok(summary) => {
             let round_ms = round_started.elapsed().as_secs_f64() * 1000.0;
             let mut traded = false;
+            let action_won = summary.judge_state == world::mech::judge::Voted::Ok
+                && !world.last_turn_metrics().major_event;
             if let Some(trade) = proposal.trade.as_ref()
-                && summary.judge_state == world::mech::judge::Voted::Ok
+                && action_won
             {
                 if world
                     .apply_trade(&trade.mode, &actor, &trade.dst, &trade.good, trade.qty)
@@ -686,15 +804,20 @@ async fn step_turn(
                 }
             }
             let tm = world.take_turn_metrics();
-            let progressed = summary.judge_state == world::mech::judge::Voted::Ok
-                && (moved || tm.moved || traded || tm.traded || tm.major_event);
-            let blocked = summary.judge_state != world::mech::judge::Voted::Ok;
-            let active_goal = goals
-                .first()
-                .map_or(proposal.action.as_str(), String::as_str);
-            let transition = bdi.step(active_goal, progressed, blocked);
+            let (progressed, blocked) = app::pipeline::bdi_round_outcome(
+                summary.judge_state == world::mech::judge::Voted::Ok,
+                tm.major_event,
+            );
+            let transition = bdi.step(&active_goal, progressed, blocked);
             if transition == BdiTransition::ReplanRequired {
                 tracing::info!(actor, turn = summary.turn, "bdi requested replan");
+            } else if app::pipeline::bdi_goal_completed(
+                &active_goal,
+                &goals,
+                progressed && !blocked,
+            ) {
+                let _ = bdi.mark_completed(&active_goal);
+                tracing::info!(actor, turn = summary.turn, "bdi marked goal completed");
             }
             if world.set_agent_bdi_json(&actor, &bdi.to_json()).is_err() {
                 tracing::warn!(actor, turn = summary.turn, "failed to persist BdiSnapshot");
@@ -702,14 +825,20 @@ async fn step_turn(
             if evolve_persona && tm.major_event {
                 maybe_evolve_persona(
                     world,
+                    run_dir,
                     &actor,
                     summary.turn,
                     &proposal.action,
                     port,
                     ledger,
                     last_evolved,
+                    &cancel,
                 )
                 .await;
+                if run_cancelled(ctx, &cancel) {
+                    eprintln!("app: wiring: 人格演化期间收到取消信号，中止后续回合");
+                    return Err(finish(Exit::Failure));
+                }
             }
             flush_llm_usage(run_dir, summary.turn, usage_asker, metrics);
             let checkpoint_ms = if save_checkpoint_now {
@@ -770,24 +899,8 @@ async fn step_turn(
             })
         }
         Err(err) => {
-            if let Some(prev) = moved_from.as_deref()
-                && world.move_agent(&actor, prev).is_err()
-            {
-                tracing::warn!(
-                    actor,
-                    prev,
-                    "planner: failed to roll back move_agent after turn failure"
-                );
-            }
-            if world
-                .restore_clock(saved_clock.0, saved_clock.1, saved_clock.2)
-                .is_err()
-            {
-                tracing::warn!(
-                    actor,
-                    "planner: failed to roll back clock after turn failure"
-                );
-            }
+            // 库中止已恢复回合内钟面；回合前跨格移动仍发生在 `run_round` 之前，必须回滚。
+            rollback_pre_round_move(world, &actor, moved_from.as_deref(), saved_clock);
             flush_llm_usage(run_dir, saved_clock.2, usage_asker, metrics);
             match err {
                 Refuse::State(fault) => {
@@ -822,6 +935,66 @@ fn flush_metrics(run_dir: &Path, opts: &RunOptions, metrics: &mut RunMetrics, le
             path.display()
         );
     }
+}
+
+/// 中途刷新角色评估：`load_world` / 导出失败即停，不沿用旧 `spawned_goals`。
+fn refresh_prior_evals(
+    run_dir: &Path,
+    strict: bool,
+    ledger: &mut Ledger,
+) -> Result<Vec<app::pipeline::AgentEval>, ExitCode> {
+    match app::pipeline::refresh_agent_eval(run_dir, strict, ledger) {
+        Ok((_, evals)) => Ok(evals),
+        Err(err) => {
+            eprintln!("app: wiring: 中途评估刷新失败（不沿用旧目标）：{err}");
+            ledger.degrade(
+                SinkKind::AdapterBadJson,
+                Ctx {
+                    kind: Model::JudgeAgency,
+                    domain: Domain::Storygen,
+                    run_dir: Some(run_dir),
+                },
+                &err,
+            );
+            Err(finish(Exit::Failure))
+        }
+    }
+}
+
+/// 回合前跨格移动发生在 `run_round` 之前；失败或取消时把位置与旅行钟面滚回。
+fn rollback_pre_round_move(
+    world: &mut world::World,
+    actor: &str,
+    moved_from: Option<&str>,
+    saved_clock: (u32, Option<f64>, i64),
+) {
+    if let Some(prev) = moved_from
+        && world.move_agent(actor, prev).is_err()
+    {
+        tracing::warn!(
+            actor,
+            prev,
+            "planner: failed to roll back move_agent after turn failure"
+        );
+    }
+    if world
+        .restore_clock(saved_clock.0, saved_clock.1, saved_clock.2)
+        .is_err()
+    {
+        tracing::warn!(
+            actor,
+            "planner: failed to roll back clock after turn failure"
+        );
+    }
+}
+
+/// 绑定世界令牌，并把已置位的进程取消同步过去。
+fn attach_world_cancel(ctx: &RunContext<'_>, world: &mut world::World) -> tokio::task::JoinHandle<()> {
+    world.adopt_cancel(ctx.shutdown_cancel.clone());
+    let world_cancel = world.cancel_handle();
+    bind_cancel_slot(ctx.cancel_slot, world_cancel.clone());
+    sync_world_cancel(ctx, &world_cancel);
+    spawn_cancel_bridge(ctx.shutdown_cancel.clone(), world_cancel)
 }
 
 /// 绑定活跃世界的取消句柄至租约续租槽位。
@@ -871,18 +1044,37 @@ async fn run_chain(
         );
         return finish(Exit::Failure);
     }
-    bind_cancel_slot(ctx.cancel_slot, world.cancel_handle());
+    let stop = attach_world_cancel(ctx, &mut world);
     let _slot_guard = CancelSlotGuard(ctx.cancel_slot);
+    if ctx.shutdown_cancel.is_cancelled() {
+        stop.abort();
+        drop(world);
+        flush_metrics(run_dir, opts, metrics, ledger);
+        eprintln!("app: wiring: 收到取消信号，中止 chain 装配后启动");
+        return finish(Exit::Failure);
+    }
     if opts.bootstrap_baseline {
         let era = app::pipeline::read_world_era(run_dir);
-        let baseline = app::wiring::derive_world_baseline(port, &era, ledger).await;
+        let boot_port = CancelAsk {
+            inner: port,
+            cancel: ctx.shutdown_cancel.clone(),
+        };
+        let baseline = tokio::select! {
+            baseline = app::wiring::derive_world_baseline(&boot_port, &era, ledger) => baseline,
+            () = wait_cancelled(ctx.shutdown_cancel.clone()) => {
+                stop.abort();
+                drop(world);
+                flush_metrics(run_dir, opts, metrics, ledger);
+                eprintln!("app: wiring: bootstrap 期间收到取消信号，中止 chain");
+                return finish(Exit::Failure);
+            }
+        };
         if let Err(err) = app::pipeline::save_world_baseline(run_dir, &baseline, ledger) {
             tracing::warn!(error = %err, "bootstrap baseline save failed (continuing)");
         } else {
             tracing::info!(era = %era, "bootstrapped world_baseline.json before turn 0");
         }
     }
-    let stop = spawn_stop(world.cancel_handle());
     let mut last_evolved: BTreeMap<String, i64> = BTreeMap::new();
     let mut conservation_err = false;
     for turn in 0..opts.turns {
@@ -931,11 +1123,13 @@ async fn run_chain(
         }
         if turn + 1 < opts.turns && should_run_cadence(turn, opts.turns, opts.eval_every) {
             let eval_started = Instant::now();
-            match app::pipeline::refresh_agent_eval(run_dir, gate.strict(), ledger) {
-                Ok((_, evals)) if !evals.is_empty() => prior_evals = evals,
-                Ok(_) => {}
-                Err(err) => {
-                    tracing::warn!(turn = idx, error = %err, "failed to refresh agent_eval mid-chain");
+            match refresh_prior_evals(run_dir, gate.strict(), ledger) {
+                Ok(evals) => prior_evals = evals,
+                Err(code) => {
+                    stop.abort();
+                    drop(world);
+                    flush_metrics(run_dir, opts, metrics, ledger);
+                    return code;
                 }
             }
             sample.eval_ms = eval_started.elapsed().as_secs_f64() * 1000.0;
@@ -955,12 +1149,13 @@ async fn run_chain(
     }
     let final_day = world.day();
     drop(world);
-    match app::pipeline::finalize_worldsim_artifacts_with_day(
+    match app::pipeline::finalize_worldsim_artifacts_until(
         run_dir,
         Some(final_day),
         port,
         gate.strict(),
         ledger,
+        &ctx.shutdown_cancel,
     )
     .await
     {
@@ -993,7 +1188,7 @@ async fn run_chain(
 async fn run_resume(
     run_dir: &Path,
     opts: &RunOptions,
-    model_name: &str,
+    cfg: &Config,
     port: &dyn Ask,
     usage_asker: Option<&Asker>,
     gate: &app::wiring::Gate,
@@ -1001,22 +1196,41 @@ async fn run_resume(
     metrics: &mut RunMetrics,
     ctx: &RunContext<'_>,
 ) -> ExitCode {
-    let mut world = match world::asm::engine::resume(run_dir, port).await {
-        Ok(world) => world,
-        Err(err) => {
-            eprintln!(
-                "app: wiring: checkpoint 恢复失败（{}）：{err}",
-                run_dir.display()
-            );
+    let mut world = tokio::select! {
+        resumed = world::asm::engine::resume(run_dir, port) => match resumed {
+            Ok(world) => world,
+            Err(err) => {
+                eprintln!(
+                    "app: wiring: checkpoint 恢复失败（{}）：{err}",
+                    run_dir.display()
+                );
+                return finish(Exit::Failure);
+            }
+        },
+        () = wait_cancelled(ctx.shutdown_cancel.clone()) => {
+            eprintln!("app: wiring: checkpoint 恢复期间收到取消信号");
             return finish(Exit::Failure);
         }
     };
+    if let Err(err) = world.adopt_worldsim(cfg.worldsim.clone()) {
+        eprintln!(
+            "app: wiring: 续跑采用 worldsim 失败（{}）：{err}",
+            run_dir.display()
+        );
+        return finish(Exit::Config);
+    }
     let actor_names = app::pipeline::load_actor_names(run_dir);
     let start_turn = usize::try_from(world.turn()).unwrap_or(0);
     let mut prior_evals = app::pipeline::load_agent_eval(run_dir);
-    bind_cancel_slot(ctx.cancel_slot, world.cancel_handle());
+    let stop = attach_world_cancel(ctx, &mut world);
     let _slot_guard = CancelSlotGuard(ctx.cancel_slot);
-    let stop = spawn_stop(world.cancel_handle());
+    if ctx.shutdown_cancel.is_cancelled() {
+        stop.abort();
+        drop(world);
+        flush_metrics(run_dir, opts, metrics, ledger);
+        eprintln!("app: wiring: 收到取消信号，中止 resume 启动");
+        return finish(Exit::Failure);
+    }
     let mut last_evolved: BTreeMap<String, i64> = BTreeMap::new();
     let mut conservation_err = false;
     for offset in 0..opts.turns {
@@ -1028,7 +1242,7 @@ async fn run_resume(
             &actor_names,
             turn_idx,
             &prior_evals,
-            model_name,
+            &cfg.model_name,
             port,
             usage_asker,
             save_ckpt,
@@ -1065,11 +1279,13 @@ async fn run_resume(
         }
         if offset + 1 < opts.turns && should_run_cadence(offset, opts.turns, opts.eval_every) {
             let eval_started = Instant::now();
-            match app::pipeline::refresh_agent_eval(run_dir, gate.strict(), ledger) {
-                Ok((_, evals)) if !evals.is_empty() => prior_evals = evals,
-                Ok(_) => {}
-                Err(err) => {
-                    tracing::warn!(turn = turn_idx, error = %err, "failed to refresh agent_eval mid-resume");
+            match refresh_prior_evals(run_dir, gate.strict(), ledger) {
+                Ok(evals) => prior_evals = evals,
+                Err(code) => {
+                    stop.abort();
+                    drop(world);
+                    flush_metrics(run_dir, opts, metrics, ledger);
+                    return code;
                 }
             }
             sample.eval_ms = eval_started.elapsed().as_secs_f64() * 1000.0;
@@ -1089,12 +1305,13 @@ async fn run_resume(
     }
     let final_day = world.day();
     drop(world);
-    if let Err(err) = app::pipeline::finalize_worldsim_artifacts_with_day(
+    if let Err(err) = app::pipeline::finalize_worldsim_artifacts_until(
         run_dir,
         Some(final_day),
         port,
         gate.strict(),
         ledger,
+        &ctx.shutdown_cancel,
     )
     .await
     {

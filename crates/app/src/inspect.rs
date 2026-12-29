@@ -100,7 +100,7 @@ pub fn inspect_run_dir(run_dir: &Path, filter: &InspectFilter) -> Result<Inspect
     let era = crate::pipeline::read_world_era(run_dir);
     let has_material_pack = run_dir.join("material_pack.json").is_file();
 
-    let (timeline, total_events, corrupt_event_rows) = read_timeline(run_dir, filter);
+    let (timeline, total_events, corrupt_event_rows) = read_timeline(run_dir, filter)?;
     let actors = read_actors(run_dir, filter);
     let (degrade_rows, recent_degrades) = read_degrades(run_dir, 10);
     let cost_rows = count_jsonl_rows(&run_dir.join("audit").join("cost.jsonl"));
@@ -202,10 +202,15 @@ fn render_text(report: &InspectReport) -> String {
 }
 
 /// 只读扫描 `events.jsonl`（尾部截断/坏行时不依赖严格的 `Log::open`，确保有效事件与坏行计数均真实可见）。
-fn read_timeline(run_dir: &Path, filter: &InspectFilter) -> (Vec<TimelineEntry>, usize, u64) {
+///
+/// `events.jsonl` 在档但读失败 ⇒ `Err`，不得装成空时间线。
+fn read_timeline(
+    run_dir: &Path,
+    filter: &InspectFilter,
+) -> Result<(Vec<TimelineEntry>, usize, u64), String> {
     let path = run_dir.join("events.jsonl");
-    if !path.is_file() {
-        return (Vec::new(), 0, 0);
+    if !path.exists() {
+        return Ok((Vec::new(), 0, 0));
     }
     let diag_corrupt = kernel::store::diagnostics::scan_run_dir(run_dir)
         .ok()
@@ -215,13 +220,16 @@ fn read_timeline(run_dir: &Path, filter: &InspectFilter) -> (Vec<TimelineEntry>,
                 .find(|(name, _)| *name == "events")
                 .map(|(_, rep)| rep.corrupt)
         });
-    let Ok(bytes) = std::fs::read(&path) else {
-        return (Vec::new(), 0, diag_corrupt.unwrap_or(0));
-    };
+    let bytes = std::fs::read(&path).map_err(|err| {
+        format!(
+            "events.jsonl exists but cannot be read ({}): {err}",
+            path.display()
+        )
+    })?;
     let mut events = Vec::new();
     let mut local_corrupt = 0u64;
     let mut last_eid: Option<i64> = None;
-    for (idx, raw_line) in bytes.split(|b| *b == b'\n').enumerate() {
+    for raw_line in bytes.split(|b| *b == b'\n') {
         let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
         if line.is_empty() {
             continue;
@@ -229,15 +237,6 @@ fn read_timeline(run_dir: &Path, filter: &InspectFilter) -> (Vec<TimelineEntry>,
         let parsed_event = serde_json::from_slice::<kernel::schema::model::Event>(line)
             .ok()
             .filter(|ev| ev.validate().is_ok());
-        if idx == 0 && parsed_event.is_none() {
-            // 首行是合法 JSON 对象但非事件行 ⇒ 视作头行跳过。
-            if serde_json::from_slice::<serde_json::Value>(line)
-                .ok()
-                .is_some_and(|v| v.is_object())
-            {
-                continue;
-            }
-        }
         match parsed_event {
             Some(ev) => {
                 if let Some(prev) = last_eid
@@ -280,7 +279,7 @@ fn read_timeline(run_dir: &Path, filter: &InspectFilter) -> (Vec<TimelineEntry>,
             text: ev.text,
         })
         .collect();
-    (entries, total, corrupt)
+    Ok((entries, total, corrupt))
 }
 
 /// 聚合角色状态摘要（优先读 `state.json`，辅以 `cards.yaml` / `material_pack.json`）。
@@ -361,6 +360,8 @@ fn read_actors(run_dir: &Path, filter: &InspectFilter) -> Vec<ActorSummary> {
 }
 
 /// 读取 `audit/degrade.jsonl` 的总行数与最近 `limit` 条摘要。
+///
+/// 生产镜像是 `ns|kind|ctx|note` 管道行；仍接受旧 JSON 行，便于读历史目录。
 fn read_degrades(run_dir: &Path, limit: usize) -> (usize, Vec<String>) {
     let path = run_dir.join("audit").join("degrade.jsonl");
     let Ok(raw) = std::fs::read_to_string(path) else {
@@ -373,27 +374,41 @@ fn read_degrades(run_dir: &Path, limit: usize) -> (usize, Vec<String>) {
         .rev()
         .take(limit)
         .rev()
-        .map(|line| {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
-                let kind = val
-                    .get("kind")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("?");
-                let note = val
-                    .get("note")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or("");
-                if note.is_empty() {
-                    kind.to_string()
-                } else {
-                    format!("{kind}: {note}")
-                }
-            } else {
-                (*line).to_string()
-            }
-        })
+        .map(|line| summarize_degrade_line(line))
         .collect();
     (total, recent)
+}
+
+fn summarize_degrade_line(line: &str) -> String {
+    if let Ok(val) = serde_json::from_str::<serde_json::Value>(line) {
+        let kind = val
+            .get("kind")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("?");
+        let note = val
+            .get("note")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        return if note.is_empty() {
+            kind.to_string()
+        } else {
+            format!("{kind}: {note}")
+        };
+    }
+    let mut parts = line.splitn(4, '|');
+    let _ns = parts.next();
+    let kind = parts.next().unwrap_or("?");
+    let _ctx = parts.next();
+    let note = parts.next().unwrap_or("");
+    if parts.next().is_none() && line.contains('|') {
+        if note.is_empty() {
+            kind.to_string()
+        } else {
+            format!("{kind}: {note}")
+        }
+    } else {
+        line.to_string()
+    }
 }
 
 /// 统计 JSONL 非空行数。
@@ -428,7 +443,7 @@ mod tests {
         let _ = std::fs::write(dir.join("state.json"), state);
         let _ = std::fs::write(
             dir.join("audit").join("degrade.jsonl"),
-            r#"{"kind":"judge_vote_failed","note":"offline"}"#,
+            "world|judge_vote_failed|offline|offline\n",
         );
 
         let all = inspect_run_dir(&dir, &InspectFilter::default());
@@ -463,6 +478,47 @@ mod tests {
             assert!(json.contains("\"event_count\": 1"));
         }
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inspect_reads_pipe_delimited_degrade_mirror() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("app-inspect-pipe-{}-{nanos}", std::process::id()));
+        let _ = std::fs::create_dir_all(dir.join("audit"));
+        let _ = std::fs::write(
+            dir.join("audit").join("degrade.jsonl"),
+            "world|worldview_af_reject|assemble|af_world rejected\n",
+        );
+        let report = inspect_run_dir(&dir, &InspectFilter::default()).expect("inspect");
+        assert_eq!(report.degrade_rows, 1);
+        assert_eq!(
+            report.recent_degrades,
+            vec!["worldview_af_reject: af_world rejected".to_string()]
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn inspect_fails_when_events_file_cannot_be_read() {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir =
+            std::env::temp_dir().join(format!("app-inspect-unread-{}-{nanos}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let events = dir.join("events.jsonl");
+        let _ = std::fs::create_dir_all(&events);
+        let result = inspect_run_dir(&dir, &InspectFilter::default());
+        assert!(
+            result.is_err(),
+            "unreadable events.jsonl must fail closed: {result:?}"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -194,6 +194,19 @@ fn conservation_reports_not_conserved() {
     );
 }
 
+/// 缺 `events.jsonl` 时守恒对账 fail-closed，不得当成空账成功。
+#[test]
+fn conservation_missing_events_is_rejected() {
+    let tmp = common::Tmp::new("audit-missing-events").expect("建临时目录");
+    let audit = Audit::new(tmp.path());
+    assert_matches!(
+        audit.check_conservation(0, 1),
+        Err(Error::Audit {
+            why: Reconcile::BadRow { field }
+        }) if field == "events.jsonl"
+    );
+}
+
 /// 守恒不平的错误面只由审计模块产出（经济侧 / 一致性侧零命中）。
 #[test]
 fn conservation_error_face_is_unique() {

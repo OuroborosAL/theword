@@ -50,7 +50,11 @@ fn temp_dir(tag: &str) -> PathBuf {
 /// 最小世界背景文件（`af_world`）。
 fn background(dir: &Path) -> PathBuf {
     let path = dir.join("af_world.json");
-    fs::write(&path, "{\"version\":1,\"producer\":\"world_asm.test\"}").expect("背景文件可写");
+    fs::write(
+        &path,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .expect("背景文件可写");
     path
 }
 
@@ -144,10 +148,57 @@ fn snapshot(bad_weather_bounds: bool) -> Snapshot {
     ] {
         numbers.insert(key.to_string(), value);
     }
+    fill_remaining_sections(&mut values, &mut numbers, &mut flags);
     Snapshot {
         values,
         numbers,
         flags,
+    }
+}
+
+/// 补齐 `World::new` 现已强制重跑的 budget / judge / consistency / limits 四段。
+fn fill_remaining_sections(
+    values: &mut HashMap<String, Arc<str>>,
+    numbers: &mut HashMap<String, f64>,
+    flags: &mut HashMap<String, bool>,
+) {
+    for tier in ["regular", "reaction", "boost", "director", "attendee"] {
+        numbers.insert(format!("budget.tiers.{tier}.max_calls"), 4.0);
+    }
+    values.insert("budget.default_class".to_string(), Arc::from("regular"));
+    for (index, name) in ["classify", "cause", "consequences", "agency"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(format!("judge.steps.{index}"), Arc::from(*name));
+    }
+    flags.insert("judge.votes_high_enabled".to_string(), false);
+    numbers.insert("judge.votes_high".to_string(), 3.0);
+    numbers.insert("judge.drive_delta_limit".to_string(), 20.0);
+    for (key, value) in [
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
+    ] {
+        numbers.insert(key.to_string(), value);
     }
 }
 
@@ -346,6 +397,38 @@ fn failed_step_leaves_no_half_built_world() {
         cfg: snapshot(true),
     };
     let err = World::new(&spec).expect_err("第 ⑤ 步失败即整体失败");
+    assert_matches!(err, Error::Config);
+    for name in STREAM_FILES {
+        assert!(
+            !run.join(name).exists(),
+            "失败后运行目录里不得留半截产物：{name}"
+        );
+    }
+}
+
+#[test]
+fn missing_consistency_section_fails_closed() {
+    let dir = temp_dir("consistency");
+    let bg = background(&dir);
+    let fake = Fake {
+        reply: "ok".to_string(),
+    };
+    let places = places();
+    let cards = vec![card("阿澜")];
+    let run = dir.join("run");
+    let mut cfg = snapshot(false);
+    cfg.numbers.remove("consistency.digest_cap");
+    let spec = Spec {
+        af_world_path: &bg,
+        run_dir: &run,
+        seed: 7,
+        llm: &fake,
+        places: &places,
+        cards: &cards,
+        light_obs: None,
+        cfg,
+    };
+    let err = World::new(&spec).expect_err("缺 consistency 段必须拒装");
     assert_matches!(err, Error::Config);
     for name in STREAM_FILES {
         assert!(

@@ -167,6 +167,34 @@ fn spawn_goals_only_from_nonzero_strength() {
     assert!(spawn_goals_if_threshold(&mut d, 1.0).is_empty());
 }
 
+/// 非有限供给或阈值不得生成目标：强度按 0 处理。
+#[test]
+fn spawn_goals_rejects_non_finite_supply_or_threshold() {
+    let mut nan_food = drive();
+    nan_food.needs.food = f32::NAN;
+    let spawned = spawn_goals_if_threshold(&mut nan_food, 0.5);
+    assert!(
+        spawned.iter().all(|goal| goal != Aim::Food.as_str()),
+        "NaN 供给不得生成对应目标: {spawned:?}"
+    );
+    assert_eq!(spawned.len(), 3, "其余有限匮乏仍应生成");
+
+    let mut inf_rest = drive();
+    inf_rest.needs.rest = f32::NEG_INFINITY;
+    let spawned = spawn_goals_if_threshold(&mut inf_rest, 0.5);
+    assert!(
+        spawned.iter().all(|goal| goal != Aim::Rest.as_str()),
+        "非有限供给不得生成对应目标: {spawned:?}"
+    );
+
+    let mut d = drive();
+    assert!(
+        spawn_goals_if_threshold(&mut d, f32::NAN).is_empty(),
+        "NaN 阈值不得生成目标"
+    );
+    assert!(d.plan.steps.is_empty());
+}
+
 /// ④ 停滞双源分别记录且可比对：机械通道看 `Plan::stall`，自报通道看模型答复，两通道不合并。
 #[test]
 fn stall_has_two_sources() {

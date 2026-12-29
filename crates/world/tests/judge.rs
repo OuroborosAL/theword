@@ -13,7 +13,7 @@ use std::task::{Context, Poll, Waker};
 
 use kernel::engine::schedule::Config as ScheduleConfig;
 use kernel::schema::model::{Class, Digest, Why as ModelWhy};
-use kernel::schema::port::Cancel;
+use kernel::schema::port::{Ask, Cancel, Pending, Reply, Request};
 use support::assert_matches;
 use world::mech::config::Snapshot;
 use world::mech::judge::{Ctx, Judge, Kind, Plan, State, Voted, Why, tally};
@@ -308,6 +308,70 @@ fn 预算耗尽即失败票() {
     );
 }
 
+/// 判定 schema 不得宽于解析面：额外键必须让本票失败。
+#[test]
+fn extra_keys_fail_closed_and_schema_is_closed() {
+    struct CaptureAsk {
+        schemas: std::sync::Mutex<Vec<String>>,
+        replies: std::sync::Mutex<Vec<String>>,
+    }
+    impl Ask for CaptureAsk {
+        fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+            if let Some(schema) = req.schema_json.clone() {
+                self.schemas
+                    .lock()
+                    .unwrap_or_else(|err| err.into_inner())
+                    .push(schema);
+            }
+            let text = self
+                .replies
+                .lock()
+                .unwrap_or_else(|err| err.into_inner())
+                .remove(0);
+            Box::pin(async move { Ok(Reply { text }) })
+        }
+    }
+
+    let cfg = snapshot();
+    let schedule = schedule_config(4);
+    let ctx = turn_ctx(&cfg, &schedule);
+    let plan = plan();
+    let extra = concat!(
+        r#"{"result":"成","why":"顺","defense":"","drive_delta":{},"#,
+        r#""superego_violation":false,"confidence":0.8,"evidence":[],"extra":1}"#,
+    );
+    let fake = CaptureAsk {
+        schemas: std::sync::Mutex::new(Vec::new()),
+        replies: std::sync::Mutex::new(vec![extra.to_string()]),
+    };
+    let ticket = block_on(Judge.vote(&ctx, &plan, &fake, 0)).expect("extra key is a failed ticket");
+    assert_matches!(ticket.state, State::Failed);
+
+    let schema_fake = CaptureAsk {
+        schemas: std::sync::Mutex::new(Vec::new()),
+        replies: std::sync::Mutex::new(vec![
+            CLASSIFY_OK.to_string(),
+            CAUSE_OK.to_string(),
+            CONSEQUENCES_OK.to_string(),
+            AGENCY_OK.to_string(),
+        ]),
+    };
+    let ok = block_on(Judge.vote(&ctx, &plan, &schema_fake, 1)).expect("closed replies");
+    assert_matches!(ok.state, State::Ok);
+    let schemas = schema_fake
+        .schemas
+        .lock()
+        .unwrap_or_else(|err| err.into_inner())
+        .clone();
+    assert_eq!(schemas.len(), 4);
+    for schema in &schemas {
+        assert!(
+            schema.contains("\"additionalProperties\":false"),
+            "judge schema must reject extra keys: {schema}"
+        );
+    }
+}
+
 /// 取消句柄：字段存在、可克隆、置位可观测（取消检查点在 `world_asm` 侧断言）。
 #[test]
 fn 取消句柄可克隆可置位() {
@@ -319,4 +383,47 @@ fn 取消句柄可克隆可置位() {
     handle.cancel();
     assert!(handle.is_cancelled());
     assert!(ctx.cancel.is_cancelled());
+}
+
+/// RC10：判定链必须观察取消，且不得把取消折成失败票。
+#[test]
+fn cancelled_judge_aborts_before_outbound() {
+    let cfg = snapshot();
+    let schedule = schedule_config(4);
+    let ctx = turn_ctx(&cfg, &schedule);
+    ctx.cancel.cancel();
+    let plan = plan();
+    let fake = common::Fake::new(vec![Ok(common::reply(CLASSIFY_OK))]);
+    let err = block_on(Judge.resolve(&ctx, &plan, &fake)).expect_err("cancelled judge must abort");
+    assert_matches!(
+        err,
+        Error::Config {
+            why: Config::MissingKey { key: "cancel" },
+            ..
+        }
+    );
+    assert_eq!(
+        fake.outbound(),
+        0,
+        "cancel must stop judge before LLM outbound"
+    );
+}
+
+/// RC03：配置错仍上抛 Config，不被取消口径吞掉。
+#[test]
+fn rc03_config_abort_still_precedes_votes() {
+    let (cfg, schedule) = snapshot_votes_high(2.5, 12);
+    let ctx = turn_ctx(&cfg, &schedule);
+    let plan = plan();
+    let fake = common::Fake::new(vec![Ok(common::reply(CLASSIFY_OK))]);
+    let err = block_on(Judge.resolve(&ctx, &plan, &fake)).expect_err("config must abort");
+    assert_matches!(
+        err,
+        Error::Config {
+            why: Config::OutOfRange {
+                key: "judge.votes_high"
+            },
+            ..
+        }
+    );
 }

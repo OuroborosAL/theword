@@ -12,6 +12,15 @@ const MAX_RUMOR_META_PER_AGENT: usize = 32;
 /// 谣言单跳置信度衰减因子。
 const RUMOR_CONF_DECAY: f64 = 0.7;
 
+/// 状态仓拒收 `0 < |x| < 1e-4`。信任加减后的近零残差必须归零，否则落盘失败。
+fn snap_store_float(value: f64) -> f64 {
+    if value.abs() < kernel::schema::tuning::KERNEL_SCHEMA_VALUE_EPS {
+        0.0
+    } else {
+        value
+    }
+}
+
 impl World {
     /// 写入角色演化后的画像 JSON（并同步 `consistency_rules` 字符串列表若存在）。
     pub fn set_agent_persona(
@@ -515,11 +524,16 @@ impl World {
                 (Some(_), Some(_)) => -0.02,
                 _ => 0.0,
             };
-            let delta = base_trust_delta + faction_bonus;
+            let mut delta = base_trust_delta + faction_bonus;
+            // 败判 / 判定缺席不得因同阵营加成抬升信任；`snap_store_float` 仍用于近零落盘。
+            if !verdict_ok && delta > 0.0 {
+                delta = 0.0;
+            }
             if delta == 0.0 {
                 continue;
             }
-            let next_trust = (self.agent_trust(other, actor) + delta).clamp(-1.0, 1.0);
+            let next_trust =
+                snap_store_float((self.agent_trust(other, actor) + delta).clamp(-1.0, 1.0));
             if self
                 .store
                 .write_entry(

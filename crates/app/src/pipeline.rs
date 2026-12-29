@@ -6,12 +6,19 @@
 //! 注意：`mind::sim::agent_state::States` 在本管线中仅作**只读瞬态快照**，
 //! 唯一角色状态写源仍为 `world::asm::world::World` + `kernel::store::state`。
 
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use kernel::schema::material_pack::Persona;
-use kernel::schema::port::{Ask, Sink};
+use kernel::schema::port::{Ask, Cancel, Sink};
+use mind::sim::bdi::BdiSnapshot;
+use serde_json::Value;
 
-pub use crate::wiring::{Args, build_world, derive_world_baseline, export_material_pack};
+pub use crate::wiring::{
+    Args, build_world, derive_world_baseline, export_material_pack, export_material_pack_with_day,
+    live_clock_day,
+};
 
 /// 本项目标识。
 pub const PROJECT_NAME: &str = "worldsim";
@@ -159,6 +166,55 @@ pub async fn evolve_persona_jung(
     mind::persona::personality_evolution::evolve(port, sink, persona, trigger).await
 }
 
+/// 角色是否仍存活：`agent/<name>/alive` 显式为 `false` 即死亡；缺键或其它形状视为存活
+/// （与世界侧 `agent_alive` 同口径：建档必写 `alive=true`，旧档缺键没有死亡概念）。
+///
+/// 读 `<run_dir>/state.json` 落盘面，不打开第二份状态仓，避免与活跃 `World` 抢句柄。
+#[must_use]
+pub fn agent_alive(run_dir: &Path, name: &str) -> bool {
+    let Ok(raw) = std::fs::read_to_string(run_dir.join("state.json")) else {
+        return true;
+    };
+    let Ok(snapshot) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return true;
+    };
+    snapshot
+        .get("entries")
+        .and_then(|entries| entries.get(&format!("agent/{name}/alive")))
+        .and_then(|entry| entry.get("value"))
+        .and_then(serde_json::Value::as_bool)
+        != Some(false)
+}
+
+/// 仅在角色仍存活时做荣格演化；死者直接跳过，不派发 LLM。
+pub async fn evolve_persona_jung_if_alive(
+    run_dir: &Path,
+    actor: &str,
+    port: &impl Ask,
+    sink: &mut dyn Sink,
+    persona: &Persona,
+    trigger: &str,
+) -> Option<mind::persona::Shift> {
+    evolve_persona_jung_if_alive_until(run_dir, actor, port, sink, persona, trigger, &Cancel::new())
+        .await
+}
+
+/// 与 [`evolve_persona_jung_if_alive`] 同口径，但 Ask 与取消令牌竞速。
+pub async fn evolve_persona_jung_if_alive_until(
+    run_dir: &Path,
+    actor: &str,
+    port: &impl Ask,
+    sink: &mut dyn Sink,
+    persona: &Persona,
+    trigger: &str,
+    cancel: &Cancel,
+) -> Option<mind::persona::Shift> {
+    if cancel.is_cancelled() || !agent_alive(run_dir, actor) {
+        return None;
+    }
+    race_cancel(cancel, evolve_persona_jung(port, sink, persona, trigger)).await
+}
+
 /// 使用心理配置补齐画像既有八键（`mind::persona::psyche_conf::{from_psyche, augment}`）。
 pub async fn augment_persona_from_psyche(
     port: &impl Ask,
@@ -261,11 +317,11 @@ pub fn load_actor_names(run_dir: &Path) -> Vec<String> {
     let Ok(text) = std::fs::read_to_string(run_dir.join(crate::wiring::CARDS_FILE)) else {
         return Vec::new();
     };
-    let Ok(rows) = serde_yaml::from_str::<Vec<serde_yaml::Value>>(&text) else {
+    let Ok(rows) = yaml_serde::from_str::<Vec<yaml_serde::Value>>(&text) else {
         return Vec::new();
     };
     rows.iter()
-        .filter_map(|row| row.get("name").and_then(serde_yaml::Value::as_str))
+        .filter_map(|row| row.get("name").and_then(yaml_serde::Value::as_str))
         .map(str::to_string)
         .collect()
 }
@@ -325,12 +381,12 @@ pub fn read_world_era(run_dir: &Path) -> String {
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
         } else {
-            let Ok(val) = serde_yaml::from_str::<serde_yaml::Value>(&raw) else {
+            let Ok(val) = yaml_serde::from_str::<yaml_serde::Value>(&raw) else {
                 continue;
             };
             val.get("world_class")
                 .and_then(|wc| wc.get("era"))
-                .and_then(serde_yaml::Value::as_str)
+                .and_then(yaml_serde::Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string)
@@ -342,18 +398,96 @@ pub fn read_world_era(run_dir: &Path) -> String {
     String::new()
 }
 
+/// 本回合 BDI 进展 / 受阻判定。
+///
+/// `Voted::Ok` 只表示判定在场。Defeat / `major_event` 不算进展；判定通过且非重大失败时，
+/// 未移动的交谈或观察也算推进。
+#[must_use]
+pub fn bdi_round_outcome(judge_ok: bool, major_event: bool) -> (bool, bool) {
+    let blocked = !judge_ok || major_event;
+    let progressed = judge_ok && !major_event;
+    (progressed, blocked)
+}
+
+/// 规划器与 [`BdiSnapshot::step`] 共用的活跃目标串。
+///
+/// 已有计划文本优先；否则取首个尚未进入 `tried` 的涌现目标。
+#[must_use]
+pub fn active_bdi_goal(plan_text: &str, spawned_goals: &[String], tried: &[String]) -> String {
+    let plan = plan_text.trim();
+    if !plan.is_empty() {
+        return plan.to_string();
+    }
+    spawned_goals
+        .iter()
+        .map(|goal| goal.trim())
+        .find(|goal| !goal.is_empty() && !tried.iter().any(|item| item.trim() == *goal))
+        .unwrap_or("")
+        .to_string()
+}
+
+/// 规划器目标列表：活跃目标在首位；停滞提示附在其后，避免 fallback 把控制串写成行动。
+#[must_use]
+pub fn planner_goals_for_bdi(
+    active_goal: &str,
+    spawned_goals: &[String],
+    stall: bool,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    let active = active_goal.trim();
+    if !active.is_empty() {
+        out.push(active.to_string());
+    }
+    for goal in spawned_goals {
+        if out.iter().all(|item| item != goal) {
+            out.push(goal.clone());
+        }
+    }
+    if stall && !active.is_empty() {
+        out.push(format!("[停滞-需调整] {active}"));
+    }
+    out
+}
+
+/// 从落盘 JSON 恢复 BDI。损坏且无上一份完好快照时返回 `None`（失败即停）。
+#[must_use]
+pub fn restore_agent_bdi(
+    persisted: Option<&Value>,
+    last_good: Option<&BdiSnapshot>,
+    goal: &str,
+) -> Option<BdiSnapshot> {
+    BdiSnapshot::restore(persisted, last_good, goal)
+}
+
+/// 目标完成信号：本回合已推进，且活跃计划已不在当前涌现目标中（对应需求已回落）。
+#[must_use]
+pub fn bdi_goal_completed(plan_text: &str, spawned_goals: &[String], progressed: bool) -> bool {
+    let plan = plan_text.trim();
+    progressed
+        && !plan.is_empty()
+        && !spawned_goals.is_empty()
+        && !spawned_goals.iter().any(|goal| goal.trim() == plan)
+}
+
+/// 将提案互动对象收束到当前同格存活角色，使规划社交集与移动后的见证格一致。
+pub fn retain_colocated_others(others: &mut Vec<String>, co_located: &[String]) {
+    others.retain(|name| co_located.iter().any(|peer| peer == name));
+}
+
 /// 纯本地刷新角色心智评估快照（零 LLM 调用，供多回合 `chain` / `resume` 回合间更新 `prior_evals`）。
 ///
 /// # Errors
 ///
-/// 导出或落盘失败时返回简短错误说明。
+/// 导出失败、素材包缺失、`load_world` 失败或落盘失败时返回简短错误说明。
+/// 调用方不得在失败后继续沿用旧的 `spawned_goals`。
 pub fn refresh_agent_eval(
     run_dir: &Path,
     strict: bool,
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
-    let Some(path) = export_material_pack(run_dir, ledger)? else {
-        return Ok((None, Vec::new()));
+    let day = live_clock_day(run_dir);
+    let Some(path) = export_material_pack_with_day(run_dir, day, ledger)? else {
+        return Err("refresh_agent_eval: material_pack missing after export".to_string());
     };
     let view =
         mind::adapter::adapter_worldsim::load_world(mind::adapter::adapter_worldsim::Input {
@@ -381,7 +515,27 @@ pub async fn finalize_worldsim_artifacts(
     strict: bool,
     ledger: &mut kernel::schema::port::Ledger,
 ) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
-    finalize_worldsim_artifacts_with_day(run_dir, None, asker, strict, ledger).await
+    finalize_worldsim_artifacts_with_day(run_dir, live_clock_day(run_dir), asker, strict, ledger)
+        .await
+}
+
+/// 收尾导出，并在基线 Ask 上观察取消。
+///
+/// # Errors
+///
+/// 取消、导出或落盘失败时返回简短错误说明。
+pub async fn finalize_worldsim_artifacts_until(
+    run_dir: &Path,
+    day: Option<u32>,
+    asker: &dyn Ask,
+    strict: bool,
+    ledger: &mut kernel::schema::port::Ledger,
+    cancel: &Cancel,
+) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
+    if cancel.is_cancelled() {
+        return Err("cancelled".to_string());
+    }
+    finalize_worldsim_artifacts_with_day_until(run_dir, day, asker, strict, ledger, cancel).await
 }
 
 /// `chain` 与 `resume` 共用的收尾导出（显式携带权威世界日序 `day`）。
@@ -414,4 +568,56 @@ pub async fn finalize_worldsim_artifacts_with_day(
     let evals = project_agent_eval(&view, &mut intent_book);
     save_agent_eval(run_dir, &evals, ledger)?;
     Ok((Some(path), evals))
+}
+
+async fn finalize_worldsim_artifacts_with_day_until(
+    run_dir: &Path,
+    day: Option<u32>,
+    asker: &dyn Ask,
+    strict: bool,
+    ledger: &mut kernel::schema::port::Ledger,
+    cancel: &Cancel,
+) -> Result<(Option<PathBuf>, Vec<AgentEval>), String> {
+    let Some(path) = crate::wiring::export_material_pack_with_day(run_dir, day, ledger)? else {
+        return Ok((None, Vec::new()));
+    };
+    let view =
+        mind::adapter::adapter_worldsim::load_world(mind::adapter::adapter_worldsim::Input {
+            pack: Some(path.as_path()),
+            events_path: None,
+            per_turn: None,
+            strict,
+        })
+        .map_err(|err| format!("load exported material_pack: {err}"))?;
+    let era = read_world_era(run_dir);
+    let Some(baseline) = race_cancel(cancel, derive_world_baseline(asker, &era, ledger)).await
+    else {
+        return Err("cancelled".to_string());
+    };
+    save_world_baseline(run_dir, &baseline, ledger)?;
+    let mut intent_book = mind::sim::intents::Book::default();
+    let evals = project_agent_eval(&view, &mut intent_book);
+    save_agent_eval(run_dir, &evals, ledger)?;
+    Ok((Some(path), evals))
+}
+
+async fn wait_cancel_flag(cancel: &Cancel) {
+    if cancel.is_cancelled() {
+        return;
+    }
+    let mut ticker = tokio::time::interval(Duration::from_millis(50));
+    loop {
+        ticker.tick().await;
+        if cancel.is_cancelled() {
+            return;
+        }
+    }
+}
+
+async fn race_cancel<T>(cancel: &Cancel, fut: impl Future<Output = T>) -> Option<T> {
+    tokio::select! {
+        biased;
+        () = wait_cancel_flag(cancel) => None,
+        out = fut => Some(out),
+    }
 }

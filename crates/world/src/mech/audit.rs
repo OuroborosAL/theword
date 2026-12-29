@@ -88,8 +88,41 @@ pub const COST_KEYS: [&str; 7] = [
 ];
 
 /// 成本台账文件路径（单源）。
-pub(crate) fn cost_file_path(run_dir: &Path) -> PathBuf {
+pub fn cost_file_path(run_dir: &Path) -> PathBuf {
     run_dir.join(AUDIT_DIR).join(COST_FILE)
+}
+
+/// 降级台账文件路径（单源）。
+pub fn degrade_file_path(run_dir: &Path) -> PathBuf {
+    run_dir.join(AUDIT_DIR).join("degrade.jsonl")
+}
+
+/// 把审计 JSONL 恢复到给定字节面：`None` 表示当时文件不存在（删除现文件）；`Some` 则原子写回。
+///
+/// 回滚 / 中止截断 `cost.jsonl` 与 `degrade.jsonl` 走本口；失败即 `Err`，不留半截文件。
+pub fn restore_audit_bytes(path: &Path, bytes: Option<&[u8]>) -> Result<(), Error> {
+    match bytes {
+        None => {
+            if path.exists() {
+                fs::remove_file(path).map_err(|_| bad_row("audit"))?;
+            }
+            Ok(())
+        }
+        Some(payload) => {
+            if let Some(dir) = path.parent() {
+                fs::create_dir_all(dir).map_err(|_| bad_row("audit"))?;
+            }
+            let text = std::str::from_utf8(payload).map_err(|_| bad_row("audit"))?;
+            let mut sink = Ledger::new();
+            kernel::store::fsio::write_text(path, text, true, &mut sink)
+                .map_err(|_| bad_row("audit"))
+        }
+    }
+}
+
+/// 读取审计文件字节；缺件返回 `None`。
+pub fn read_audit_bytes(path: &Path) -> Option<Vec<u8>> {
+    fs::read(path).ok()
 }
 
 /// 读取既有 `cost.jsonl` 各增量行，还原累计计数面与降级总笔数（无行或缺失 ⇒ `None`）。
@@ -339,8 +372,11 @@ impl<'a> Audit<'a> {
         hi_round: u64,
         inclusive_lo: bool,
     ) -> Result<(), Error> {
-        let log =
-            kernel::store::eventlog::Log::open(&self.run_dir).map_err(|_| bad_row(EVENTS_FILE))?;
+        if !self.run_dir.join(EVENTS_FILE).exists() {
+            return Err(bad_row(EVENTS_FILE));
+        }
+        let log = kernel::store::eventlog::Log::open_readonly(&self.run_dir)
+            .map_err(|_| bad_row(EVENTS_FILE))?;
         let mut produced: BTreeMap<String, i64> = BTreeMap::new();
         let mut flowed: BTreeMap<String, i64> = BTreeMap::new();
         for row in log.iter() {

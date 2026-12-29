@@ -39,13 +39,23 @@ pub struct Coord {
 /// 叙事时间解析：中文时间表达式 → 可排序坐标；不可解析 → `None`。
 ///
 /// 两档形态：相对式（`[N]` 量词 `[前/后/余]`）与日内时辰形（地支 + 「时」）。
+/// 两档同时出现时合并：相对式给出日坐标，时辰形给出 `clock`。时辰窗口一旦存在就必须
+/// 写入 `clock`，不能被相对式短路丢掉。
 #[must_use]
 pub fn narrative_time(text: &str) -> Option<Coord> {
     let trimmed = text.trim();
     if trimmed.is_empty() {
         return None;
     }
-    relative_coord(trimmed).or_else(|| shichen_coord(trimmed))
+    match (relative_coord(trimmed), shichen_coord(trimmed)) {
+        (Some(mut relative), Some(shichen)) => {
+            relative.clock = shichen.clock;
+            Some(relative)
+        }
+        (Some(relative), None) => Some(relative),
+        (None, Some(shichen)) => Some(shichen),
+        (None, None) => None,
+    }
 }
 
 /// 点值形态的坐标（点区间 + 精度「日」）。
@@ -267,5 +277,12 @@ mod tests {
     #[test]
     fn unknown_text_yields_no_coordinate() {
         assert!(narrative_time("胡说八道").is_none());
+    }
+
+    #[test]
+    fn mixed_relative_and_shichen_keeps_clock() {
+        let coord = narrative_time("子时三日后的港口").unwrap();
+        assert_eq!(coord.days, Some(3.0));
+        assert_eq!(coord.clock, Some(0.0));
     }
 }

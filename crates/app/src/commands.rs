@@ -3,6 +3,10 @@
 use std::fmt::Write as _;
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use app::cli::Exit;
 use kernel::schema::port::{Ask, Ledger, Pending, Reply, Request};
@@ -31,6 +35,76 @@ pub(crate) fn finish(exit: Exit) -> ExitCode {
     ExitCode::from(exit.code())
 }
 
+/// 离线写路径持有的 `run_dir/.world-lease`：后台按 TTL/3 续租，Drop 时停续租并释放。
+struct HeldLease {
+    lock: Arc<Mutex<app::roundlock::Lock>>,
+    stop: Arc<AtomicBool>,
+    renew: Option<thread::JoinHandle<()>>,
+}
+
+impl HeldLease {
+    /// 取得租约并启动续租线程。目录必须已存在。
+    fn acquire(run_dir: &Path) -> Result<Self, app::roundlock::Error> {
+        let lock = app::roundlock::acquire_round_lock(&run_dir.join(LEASE_FILE))?;
+        let ttl_ms = lock.lease.ttl_ms;
+        let lock = Arc::new(Mutex::new(lock));
+        let stop = Arc::new(AtomicBool::new(false));
+        let renew = {
+            let lock = Arc::clone(&lock);
+            let stop = Arc::clone(&stop);
+            let period_ms = (ttl_ms / 3).max(1_000);
+            thread::spawn(move || {
+                let slice = Duration::from_millis(200);
+                let period = Duration::from_millis(period_ms);
+                let mut waited = Duration::ZERO;
+                while !stop.load(Ordering::SeqCst) {
+                    thread::sleep(slice);
+                    if stop.load(Ordering::SeqCst) {
+                        break;
+                    }
+                    waited = waited.saturating_add(slice);
+                    if waited < period {
+                        continue;
+                    }
+                    waited = Duration::ZERO;
+                    let mut guard = match lock.lock() {
+                        Ok(guard) => guard,
+                        Err(poisoned) => poisoned.into_inner(),
+                    };
+                    if app::roundlock::renew_round_lock(&mut guard).is_err() {
+                        break;
+                    }
+                }
+            })
+        };
+        Ok(Self {
+            lock,
+            stop,
+            renew: Some(renew),
+        })
+    }
+}
+
+impl Drop for HeldLease {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(handle) = self.renew.take() {
+            let _ = handle.join();
+        }
+        if let Ok(mut guard) = self.lock.lock() {
+            let _ = app::roundlock::release_round_lock(&mut guard);
+        }
+    }
+}
+
+/// 为写路径取租约；失败时打印并给出退出码。
+fn hold_run_lease(run_dir: &Path, label: &str) -> Result<HeldLease, ExitCode> {
+    HeldLease::acquire(run_dir).map_err(|err| {
+        eprintln!("app: {label}: 运行目录租约取得失败：{err}");
+        finish(Exit::Failure)
+    })
+}
+
 /// 将进程级账本中记录的降级/丢弃计数与尾部明细输出到 stderr（避免静默丢弃）。
 pub(crate) fn report_ledger(ledger: &Ledger) {
     if ledger.counts().is_empty() {
@@ -54,7 +128,16 @@ pub(crate) fn report_ledger(ledger: &Ledger) {
 }
 
 /// 离线子命令 `check-run-dir`：输出各流件的 `Report` 与首个坏字节偏移（只报告、不删除、不改写）。
+///
+/// `run_dir` 缺失或不是目录时 fail-closed（非零退出）。目录内缺个别流件仍按诊断契约报告。
 pub(crate) fn run_check_run_dir(run_dir: &Path) -> ExitCode {
+    if !run_dir.is_dir() {
+        eprintln!(
+            "app: check-run-dir: run_dir 不存在或不是目录（{}）",
+            run_dir.display()
+        );
+        return finish(Exit::Failure);
+    }
     let reports = match kernel::store::diagnostics::scan_run_dir(run_dir) {
         Ok(reports) => reports,
         Err(err) => {
@@ -91,6 +174,17 @@ pub(crate) fn run_init(
         },
         None => None,
     };
+    if let Err(err) = std::fs::create_dir_all(run_dir) {
+        eprintln!(
+            "app: init: 无法创建运行目录（{}）：{err}",
+            run_dir.display()
+        );
+        return finish(Exit::Failure);
+    }
+    let _lease = match hold_run_lease(run_dir, "init") {
+        Ok(lease) => lease,
+        Err(code) => return code,
+    };
     match app::scaffold::init_project(run_dir, config_dir, partial_yaml.as_deref(), force) {
         Ok(rep) => {
             println!(
@@ -110,6 +204,9 @@ pub(crate) fn run_init(
 }
 
 /// 离线子命令 `validate`：零 LLM、零进程一次性预检配置与装配件。
+///
+/// `af_world` 世界观装载失败由 [`app::scaffold::validate_project`] fail-closed，
+/// 本入口把该失败折成 [`Exit::Config`]。
 pub(crate) fn run_validate(run_dir: &Path, config_dir: &Path) -> ExitCode {
     match app::scaffold::validate_project(run_dir, config_dir) {
         Ok(rep) => {
@@ -169,6 +266,17 @@ pub(crate) fn run_inspect(
 
 /// 离线子命令 `export`：重导出或只读校验 `material_pack.json`。
 pub(crate) fn run_export(run_dir: &Path, verify_only: bool) -> ExitCode {
+    if !run_dir.is_dir() {
+        eprintln!(
+            "app: export: run_dir 不存在或不是目录（{}）",
+            run_dir.display()
+        );
+        return finish(Exit::Failure);
+    }
+    let _lease = match hold_run_lease(run_dir, "export") {
+        Ok(lease) => lease,
+        Err(code) => return code,
+    };
     let pack_path = run_dir.join("material_pack.json");
     let mut ledger = app::wiring::decon_ledger();
     let target = if verify_only {
@@ -199,10 +307,23 @@ pub(crate) fn run_export(run_dir: &Path, verify_only: bool) -> ExitCode {
         strict: app::config::degrade_strict(),
     }) {
         Ok(view) => {
+            // `load_world` 已对 pack.clock / 活钟条目 / 事件回合跨度 fail-closed；
+            // 校验成功后仍复核事件不得超前于装配钟，避免只凭 Ok 与角色数报成功。
+            if let Err(err) = refuse_inconsistent_clock_span(target.as_path(), view.turn()) {
+                eprintln!("app: export: 契约校验失败：{err}");
+                report_ledger(&ledger);
+                return finish(Exit::Failure);
+            }
+            let day = view
+                .clock()
+                .day
+                .map_or_else(|| "-".to_string(), |day| day.to_string());
             println!(
-                "export ok: pack={} agents={} verify_only={}",
+                "export ok: pack={} agents={} turn={} day={} verify_only={}",
                 target.display(),
                 view.agents().len(),
+                view.turn(),
+                day,
                 verify_only
             );
             report_ledger(&ledger);
@@ -216,8 +337,39 @@ pub(crate) fn run_export(run_dir: &Path, verify_only: bool) -> ExitCode {
     }
 }
 
+/// 事件回合不得超前于装配钟；读包失败同样 fail-closed。
+fn refuse_inconsistent_clock_span(pack_path: &Path, clock_turn: u32) -> Result<(), String> {
+    let pack = kernel::schema::material_pack::Pack::from_file(pack_path)
+        .map_err(|err| format!("read pack for clock span: {err}"))?;
+    if let Some(max_turn) = pack.events().iter().map(|event| event.when.turn).max()
+        && max_turn > i64::from(clock_turn)
+    {
+        return Err(format!(
+            "event turn {max_turn} exceeds clock turn {clock_turn}"
+        ));
+    }
+    if pack.clock().turn != i64::from(clock_turn) {
+        return Err(format!(
+            "view turn {clock_turn} disagrees with pack clock turn {}",
+            pack.clock().turn
+        ));
+    }
+    Ok(())
+}
+
 /// 离线子命令 `rewind`：安全回滚活跃检查点至指定回合。
 pub(crate) fn run_rewind(run_dir: &Path, to_turn: i64, force: bool) -> ExitCode {
+    if !run_dir.is_dir() {
+        eprintln!(
+            "app: rewind: run_dir 不存在或不是目录（{}）",
+            run_dir.display()
+        );
+        return finish(Exit::Failure);
+    }
+    let _lease = match hold_run_lease(run_dir, "rewind") {
+        Ok(lease) => lease,
+        Err(code) => return code,
+    };
     match app::rewind::rewind_to_turn(run_dir, to_turn, force) {
         Ok(rep) => {
             println!(
@@ -251,36 +403,38 @@ pub(crate) async fn run_inject(
         eprintln!("app: inject: run_dir 不存在（{}）", run_dir.display());
         return finish(Exit::Failure);
     }
-    let lease = match app::roundlock::acquire_round_lock(&run_dir.join(LEASE_FILE)) {
+    let _lease = match hold_run_lease(run_dir, "inject") {
         Ok(lease) => lease,
-        Err(err) => {
-            eprintln!("app: inject: 运行目录租约取得失败：{err}");
-            return finish(Exit::Failure);
-        }
+        Err(code) => return code,
     };
     let offline = OfflineAsk;
+    let cfg = match app::config::load(config_dir) {
+        Ok(c) => c,
+        Err(err) => {
+            eprintln!(
+                "app: inject: 配置装载失败（{}）：{err}",
+                config_dir.display()
+            );
+            return finish(Exit::Config);
+        }
+    };
     let snap_meta = world::asm::world::snapshot_dir(run_dir).join("meta.json");
     let mut world = if snap_meta.is_file() {
         match world::asm::engine::resume(run_dir, &offline).await {
-            Ok(w) => w,
+            Ok(mut w) => {
+                if let Err(err) = w.adopt_worldsim(cfg.worldsim.clone()) {
+                    eprintln!("app: inject: 采用 worldsim 失败：{err}");
+                    drop(w);
+                    return finish(Exit::Config);
+                }
+                w
+            }
             Err(err) => {
                 eprintln!("app: inject: checkpoint 恢复失败：{err}");
-                drop(lease);
                 return finish(Exit::Failure);
             }
         }
     } else {
-        let cfg = match app::config::load(config_dir) {
-            Ok(c) => c,
-            Err(err) => {
-                eprintln!(
-                    "app: inject: 配置装载失败（{}）：{err}",
-                    config_dir.display()
-                );
-                drop(lease);
-                return finish(Exit::Config);
-            }
-        };
         let args = app::wiring::Args {
             run_dir: run_dir.to_path_buf(),
             seed: 0,
@@ -290,7 +444,6 @@ pub(crate) async fn run_inject(
             Ok(w) => w,
             Err(err) => {
                 eprintln!("app: inject: 世界装配失败：{err}");
-                drop(lease);
                 return finish(Exit::Failure);
             }
         }
@@ -300,7 +453,6 @@ pub(crate) async fn run_inject(
         Err(err) => {
             eprintln!("app: inject: 注入导演事件失败：{err}");
             drop(world);
-            drop(lease);
             return finish(Exit::Failure);
         }
     };
@@ -308,11 +460,9 @@ pub(crate) async fn run_inject(
     if let Err(err) = world.save_checkpoint(turn) {
         eprintln!("app: inject: 保存检查点失败：{err}");
         drop(world);
-        drop(lease);
         return finish(Exit::Failure);
     }
     println!("inject ok: eid={eid} turn={turn}");
     drop(world);
-    drop(lease);
     finish(Exit::Ok)
 }

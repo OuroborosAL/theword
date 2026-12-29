@@ -215,7 +215,16 @@ impl CircuitBreaker {
     }
 }
 
+/// Same 502 / `structured_output_failed` class that jsonsafe treats as a soft fail.
+pub(super) fn is_structured_output_failure(err: &Error) -> bool {
+    matches!(err, Error::BadStatus { status: 502, .. })
+        || matches!(err, Error::StreamError { code, .. } if code == "structured_output_failed")
+}
+
 pub(super) fn should_trip_circuit(err: &Error) -> bool {
+    if is_structured_output_failure(err) {
+        return false;
+    }
     match err {
         Error::BadStatusRetry { body_head, .. } => body_head != CIRCUIT_OPEN_MARKER,
         Error::BadStatus { status, .. } => *status >= 500,

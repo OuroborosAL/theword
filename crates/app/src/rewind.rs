@@ -161,21 +161,17 @@ pub fn rewind_to_turn(run_dir: &Path, to_turn: i64, force: bool) -> Result<Rewin
         )
         .map_err(|err| format!("record rollback audit entry: {err}"))?;
 
-    // 3. 将所有后续检查点移动至可恢复备份目录（严禁直接删除）。
+    // 3. 先恢复目标检查点状态并截断其后流件；失败则 fail-closed，检查点档仍留在原处。
+    restore_checkpoint_cut(run_dir, &snapshot_dir, &target.file_name, &backup_dir)?;
+
+    // 4. 将所有后续检查点及其旁路档移动至可恢复备份目录（严禁直接删除）。
     let mut backed_up_count = 0usize;
     for entry in &later {
-        let dest = backup_dir.join(&entry.file_name);
-        std::fs::rename(&entry.path, &dest).map_err(|err| {
-            format!(
-                "move later checkpoint {} -> {}: {err}",
-                entry.path.display(),
-                dest.display()
-            )
-        })?;
+        move_checkpoint_with_sidecars(&snapshot_dir, &backup_dir, &entry.file_name)?;
         backed_up_count += 1;
     }
 
-    // 4. 原子更新 meta.json 指向目标检查点（五键与 kernel::store::checkpoint::Meta 严格同形）。
+    // 5. 原子更新 meta.json 指向目标检查点（五键与 kernel::store::checkpoint::Meta 严格同形）。
     let meta = Meta {
         version: SCHEMA_VERSION.to_string(),
         generation: checkpoint.generation,
@@ -244,6 +240,182 @@ fn list_archives(dir: &Path) -> Result<Vec<ArchiveEntry>, String> {
 /// 将 ISO-8601 时间戳转换为跨平台安全目录名片段。
 fn sanitize_timestamp(ts: &str) -> String {
     ts.chars().filter(|c| c.is_ascii_alphanumeric()).collect()
+}
+
+/// 移动一份检查点及其状态 / 水位 / 审计旁路档。
+fn move_checkpoint_with_sidecars(
+    snapshot_dir: &Path,
+    backup_dir: &Path,
+    file_name: &str,
+) -> Result<(), String> {
+    let names = [
+        file_name.to_string(),
+        world::asm::world::checkpoint_state_sidecar(file_name),
+        world::asm::world::checkpoint_cut_sidecar(file_name),
+        world::asm::world::checkpoint_cost_sidecar(file_name),
+        world::asm::world::checkpoint_degrade_sidecar(file_name),
+    ];
+    for name in names {
+        let src = snapshot_dir.join(&name);
+        if !src.exists() {
+            continue;
+        }
+        let dest = backup_dir.join(&name);
+        std::fs::rename(&src, &dest).map_err(|err| {
+            format!(
+                "move later checkpoint sidecar {} -> {}: {err}",
+                src.display(),
+                dest.display()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+/// 按目标检查点旁路恢复 `state.json` 并截断 events / atoms / edges / cost / degrade。
+///
+/// 旁路缺失或截断失败即返回错误；截断前把现流件复制进备份目录，失败时尽量滚回备份副本。
+fn restore_checkpoint_cut(
+    run_dir: &Path,
+    snapshot_dir: &Path,
+    checkpoint_file: &str,
+    backup_dir: &Path,
+) -> Result<(), String> {
+    let state_sidecar =
+        snapshot_dir.join(world::asm::world::checkpoint_state_sidecar(checkpoint_file));
+    let cut_sidecar = snapshot_dir.join(world::asm::world::checkpoint_cut_sidecar(checkpoint_file));
+    if !state_sidecar.is_file() || !cut_sidecar.is_file() {
+        return Err(format!(
+            "checkpoint cut sidecar missing for {checkpoint_file}; rewind refuses to leave later stream rows in place"
+        ));
+    }
+    let cut_text = std::fs::read_to_string(&cut_sidecar)
+        .map_err(|err| format!("read cut sidecar ({}): {err}", cut_sidecar.display()))?;
+    let cut: serde_json::Value = serde_json::from_str(&cut_text)
+        .map_err(|err| format!("parse cut sidecar ({}): {err}", cut_sidecar.display()))?;
+    let next_aid = cut
+        .get("next_aid")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| format!("cut sidecar missing next_aid: {}", cut_sidecar.display()))?;
+    let next_eid = cut
+        .get("next_eid")
+        .and_then(serde_json::Value::as_i64)
+        .ok_or_else(|| format!("cut sidecar missing next_eid: {}", cut_sidecar.display()))?;
+
+    backup_run_streams(run_dir, backup_dir)?;
+
+    let keep_aid = next_aid.saturating_sub(1);
+    let keep_eid = next_eid.saturating_sub(1);
+    let cap = kernel::schema::port::LEDGER_TAIL_CAP;
+    let truncate_result = (|| -> Result<(), String> {
+        let mut events = kernel::store::eventlog::Log::open(run_dir)
+            .map_err(|err| format!("open events for truncate: {err}"))?;
+        events
+            .truncate_through_eid(keep_eid)
+            .map_err(|err| format!("truncate events.jsonl: {err}"))?;
+        drop(events);
+        let mut atoms = kernel::store::atomlog::Log::open(run_dir, cap)
+            .map_err(|err| format!("open atoms for truncate: {err}"))?;
+        atoms
+            .truncate_through_aid(keep_aid)
+            .map_err(|err| format!("truncate atoms.jsonl: {err}"))?;
+        drop(atoms);
+        std::fs::copy(&state_sidecar, run_dir.join("state.json"))
+            .map_err(|err| format!("restore state.json from checkpoint sidecar: {err}"))?;
+        restore_audit_sidecar(snapshot_dir, backup_dir, run_dir, checkpoint_file, true)?;
+        restore_audit_sidecar(snapshot_dir, backup_dir, run_dir, checkpoint_file, false)?;
+        Ok(())
+    })();
+    if let Err(err) = truncate_result {
+        let _ = restore_run_streams_from_backup(run_dir, backup_dir);
+        return Err(err);
+    }
+    Ok(())
+}
+
+fn backup_run_streams(run_dir: &Path, backup_dir: &Path) -> Result<(), String> {
+    for name in [
+        "events.jsonl",
+        "atoms.jsonl",
+        "edges.jsonl",
+        "state.json",
+        "atoms.txn",
+    ] {
+        let src = run_dir.join(name);
+        if src.is_file() {
+            std::fs::copy(&src, backup_dir.join(name))
+                .map_err(|err| format!("backup {name}: {err}"))?;
+        }
+    }
+    let audit = run_dir.join("audit");
+    for name in ["cost.jsonl", "degrade.jsonl"] {
+        let src = audit.join(name);
+        if src.is_file() {
+            std::fs::copy(&src, backup_dir.join(name))
+                .map_err(|err| format!("backup audit/{name}: {err}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_run_streams_from_backup(run_dir: &Path, backup_dir: &Path) -> Result<(), String> {
+    for name in [
+        "events.jsonl",
+        "atoms.jsonl",
+        "edges.jsonl",
+        "state.json",
+        "atoms.txn",
+    ] {
+        let src = backup_dir.join(name);
+        if src.is_file() {
+            std::fs::copy(&src, run_dir.join(name))
+                .map_err(|err| format!("rollback restore {name}: {err}"))?;
+        }
+    }
+    let audit = run_dir.join("audit");
+    for name in ["cost.jsonl", "degrade.jsonl"] {
+        let src = backup_dir.join(name);
+        if src.is_file() {
+            std::fs::create_dir_all(&audit).map_err(|err| format!("rollback audit dir: {err}"))?;
+            std::fs::copy(&src, audit.join(name))
+                .map_err(|err| format!("rollback restore audit/{name}: {err}"))?;
+        }
+    }
+    Ok(())
+}
+
+fn restore_audit_sidecar(
+    snapshot_dir: &Path,
+    _backup_dir: &Path,
+    run_dir: &Path,
+    checkpoint_file: &str,
+    cost: bool,
+) -> Result<(), String> {
+    let sidecar_name = if cost {
+        world::asm::world::checkpoint_cost_sidecar(checkpoint_file)
+    } else {
+        world::asm::world::checkpoint_degrade_sidecar(checkpoint_file)
+    };
+    let sidecar = snapshot_dir.join(&sidecar_name);
+    let dest = if cost {
+        world::mech::audit::cost_file_path(run_dir)
+    } else {
+        world::mech::audit::degrade_file_path(run_dir)
+    };
+    if sidecar.is_file() {
+        if let Some(dir) = dest.parent() {
+            std::fs::create_dir_all(dir).map_err(|err| format!("create audit dir: {err}"))?;
+        }
+        std::fs::copy(&sidecar, &dest)
+            .map_err(|err| format!("restore {} from sidecar: {err}", dest.display()))?;
+        Ok(())
+    } else if dest.exists() {
+        std::fs::remove_file(&dest)
+            .map_err(|err| format!("remove later {}: {err}", dest.display()))?;
+        Ok(())
+    } else {
+        Ok(())
+    }
 }
 
 /// 在 `snapshot_dir` 下创建唯一的 `rewound_backup_<ts>` 子目录。

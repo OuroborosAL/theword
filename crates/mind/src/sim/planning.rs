@@ -131,19 +131,35 @@ pub fn preview_candidates(candidates: &[Candidate], k: usize) -> Vec<Candidate> 
     preview
 }
 
-/// 停滞更新（滞后式：有进展 −1、无进展 +1，下限 `-STALL_LIMIT`）。
+/// 将 `Plan::prog` 钳到停滞净值合同：非有限值回落 `0.0`，否则落在
+/// `[-STALL_LIMIT, STALL_LIMIT]`。
+///
+/// 上限与下限对称，避免成功回合把净值抬到无界、随后要用同样多的停滞拍才能触发
+/// [`STALL_LIMIT`]。落盘往返与 [`stall_update`] 共用这一处。
+#[must_use]
+pub(crate) fn clamp_prog(value: f32) -> f32 {
+    if !value.is_finite() {
+        return 0.0;
+    }
+    let limit = f32::from(STALL_LIMIT);
+    value.clamp(-limit, limit)
+}
+
+/// 停滞更新（滞后式：有进展 +1、无进展 −1，净值钳在 `[-STALL_LIMIT, STALL_LIMIT]`）。
 ///
 /// 计数落在 `Plan::prog` 上（**进展净值**：正 = 有进展的回合净多，负 = 连续停滞的深度），
 /// 只有连续停滞深度达到 [`STALL_LIMIT`] 才把 `Plan::stall` 置真——单次误判（这一步恰好
 /// 没推动）不会把计划判死，这正是滞后（hysteresis）的含义。
 pub fn stall_update(plan: &mut Plan, stalled: bool) {
+    let floor = -f32::from(STALL_LIMIT);
+    let ceiling = f32::from(STALL_LIMIT);
+    let current = clamp_prog(plan.prog);
     if stalled {
-        let floor = -f32::from(STALL_LIMIT);
-        plan.prog = (plan.prog - NARRATIVE_SIM_PLANNING_PROG_STEP).max(floor);
+        plan.prog = (current - NARRATIVE_SIM_PLANNING_PROG_STEP).max(floor);
         plan.stall = plan.prog <= floor;
         return;
     }
-    plan.prog = (plan.prog + NARRATIVE_SIM_PLANNING_PROG_STEP).max(0.0);
+    plan.prog = (current + NARRATIVE_SIM_PLANNING_PROG_STEP).clamp(0.0, ceiling);
     plan.stall = false;
 }
 

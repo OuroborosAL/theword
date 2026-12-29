@@ -673,6 +673,75 @@ impl Economy {
         names.extend(self.bank.keys().cloned());
         names.into_iter().collect()
     }
+
+    /// 在册名字（守恒对账的遍历面）。
+    pub(crate) fn account_names(&self) -> Vec<String> {
+        self.names()
+    }
+
+    /// 现金余额（缺账读 0）。
+    pub(crate) fn cash_of(&self, who: &str) -> i64 {
+        self.balance(&format!("money:{who}"), MONEY)
+    }
+
+    /// 持有量（缺账读 0）。
+    pub(crate) fn holding_of(&self, who: &str, good: &str) -> i64 {
+        self.balance(&format!("hold:{who}"), good)
+    }
+
+    /// 存款（缺账读 0）。
+    pub(crate) fn deposit_of(&self, who: &str) -> i64 {
+        self.balance(&format!("bank.deposit:{who}"), MONEY)
+    }
+
+    /// 贷款（缺账读 0）。
+    pub(crate) fn loan_of(&self, who: &str) -> i64 {
+        self.balance(&format!("bank.loan:{who}"), MONEY)
+    }
+
+    /// 账面是否有非零余额（缺事件流时的 fail-closed 判据）。
+    pub(crate) fn has_nonzero_books(&self) -> bool {
+        self.money.values().any(|v| *v != 0)
+            || self
+                .holdings
+                .values()
+                .any(|items| items.values().any(|v| *v != 0))
+            || self
+                .bank
+                .values()
+                .any(|items| items.values().any(|v| *v != 0))
+    }
+
+    /// 两本内存账是否在「缺键读 0」口径下相等。
+    pub(crate) fn books_eq(&self, other: &Economy) -> bool {
+        let mut names: BTreeSet<String> = BTreeSet::new();
+        names.extend(self.account_names());
+        names.extend(other.account_names());
+        for name in names {
+            if self.cash_of(&name) != other.cash_of(&name) {
+                return false;
+            }
+            if self.deposit_of(&name) != other.deposit_of(&name) {
+                return false;
+            }
+            if self.loan_of(&name) != other.loan_of(&name) {
+                return false;
+            }
+            let mut goods: BTreeSet<String> = BTreeSet::new();
+            if let Some(items) = self.holdings.get(&name) {
+                goods.extend(items.keys().cloned());
+            }
+            if let Some(items) = other.holdings.get(&name) {
+                goods.extend(items.keys().cloned());
+            }
+            for good in goods {
+                if self.holding_of(&name, &good) != other.holding_of(&name, &good) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
 }
 
 // —— 唯一交易台的依赖面 ——
@@ -823,7 +892,7 @@ impl<'a, S> Deps<'a, S> {
         // ① 前置闸。
         self.front_gate(&row)?;
         // ② 见证闸。
-        self.witness_gate(mode, src, dst)?;
+        self.witness_gate(mode, src, dst, when)?;
 
         // 结算单点：双端算术先预检，零半笔改动；账行先写（事件流），账目后改（状态写口）。
         let (src_sign, dst_sign) = tx_signs(Some(mode), &src_acct, &dst_acct);
@@ -895,8 +964,8 @@ impl<'a, S> Deps<'a, S> {
     /// 回合结算单点（结构化反馈）：口粮、维持费、存息与贷息。
     pub fn settle_detailed(&mut self, when: &When) -> Result<SettleReport, Error> {
         let names = self.economy.names();
-        let consume = to_qty(self.economy.cfg.consume_per_agent);
-        let upkeep = to_qty(self.economy.cfg.upkeep_fee);
+        let consume = to_count(self.economy.cfg.consume_per_agent);
+        let upkeep = to_count(self.economy.cfg.upkeep_fee);
         let deposit_rate = self.economy.cfg.deposit_rate;
         let loan_rate = self.economy.cfg.loan_rate;
         let mut report = SettleReport::default();
@@ -918,6 +987,9 @@ impl<'a, S> Deps<'a, S> {
                 if cash >= upkeep {
                     self.transact(Mode::PayService.as_str(), &name, "", MONEY, upkeep, when)?;
                 } else {
+                    if cash > 0 {
+                        self.transact(Mode::PayService.as_str(), &name, "", MONEY, cash, when)?;
+                    }
                     let shortfall = upkeep.saturating_sub(cash);
                     report.upkeep_short.push((name.clone(), shortfall));
                     report.notes.push(format!("{name} 交不起维持(现金 {cash})"));
@@ -969,7 +1041,15 @@ impl<'a, S> Deps<'a, S> {
         let qty = row.qty;
         let src: &str = row.src.as_str();
         let dst: &str = row.dst.as_str();
-        if !src_acct.is_empty() && mode != Mode::Borrow {
+        if mode == Mode::Borrow && !src_acct.starts_with("bank.loan") {
+            self.voice(
+                Kind::CycleTicketReused,
+                &format!("economy.borrow_non_bank:{src}:{dst}"),
+            );
+            return Err(economy_error(Trade::BadDeal));
+        }
+        let skip_borrow_bank = mode == Mode::Borrow && src_acct.starts_with("bank.loan");
+        if !src_acct.is_empty() && !skip_borrow_bank {
             let have = self.economy.balance(src_acct, good);
             if have < qty {
                 self.voice(
@@ -1039,22 +1119,40 @@ impl<'a, S> Deps<'a, S> {
     ///
     /// 参照实现 `worldsim/economy.py:181-186`：目击通道炸 ⇒ 出声降级不吞（本闸的
     /// 目击面不可用 ⇒ 见证不成立 ⇒ 拒绝）。
-    fn witness_gate(&mut self, mode: Mode, src: &str, dst: &str) -> Result<(), Error> {
+    fn witness_gate(&mut self, mode: Mode, src: &str, dst: &str, when: &When) -> Result<(), Error> {
         if mode != Mode::Steal {
             return Ok(());
         }
         let (Some(src_cell), Some(dst_cell)) = (self.cell_of(src), self.cell_of(dst)) else {
             return Err(economy_error(Trade::BadDeal));
         };
+        let daylight = when.hour.map(kernel::engine::daylight::daylight_at);
+        let lit = daylight.is_some_and(|light| light > kernel::schema::consts::DARK_LIGHT);
+        if src_cell == dst_cell {
+            if !lit {
+                self.voice(
+                    Kind::CycleTicketReused,
+                    &format!("economy.steal_unseen:{src}:{dst}"),
+                );
+                return Err(economy_error(Trade::BadDeal));
+            }
+            return Ok(());
+        }
+        let mut occupants = self.living_occupants();
+        occupants.insert(src.to_string(), src_cell);
+        occupants.insert(dst.to_string(), dst_cell);
         let Some(space) = self.space else {
             self.voice(Kind::CycleTicketReused, "economy.witness_no_space");
             return Err(economy_error(Trade::BadDeal));
         };
-        let mut occupants: BTreeMap<sight::Name, Cell> = BTreeMap::new();
-        occupants.insert(src.to_string(), src_cell);
-        occupants.insert(dst.to_string(), dst_cell);
-        let witnesses = sight::witnesses_of(space, &dst_cell, &occupants, None, None)?;
-        if witnesses.observers.is_empty() {
+        let params = steal_sight_params();
+        let field = sight::light_field(space, &params, daylight);
+        let witnesses = sight::witnesses_of(space, &dst_cell, &occupants, Some(&field), None)?;
+        let colocated_lit = lit
+            && occupants
+                .iter()
+                .any(|(name, cell)| name != src && *cell == dst_cell);
+        if witnesses.observers.is_empty() && !colocated_lit {
             self.voice(
                 Kind::CycleTicketReused,
                 &format!("economy.steal_unseen:{src}:{dst}"),
@@ -1062,6 +1160,35 @@ impl<'a, S> Deps<'a, S> {
             return Err(economy_error(Trade::BadDeal));
         }
         Ok(())
+    }
+
+    /// 在册存活角色的落格（steal 见证集合；缺格者不入列）。
+    fn living_occupants(&mut self) -> BTreeMap<sight::Name, Cell> {
+        let mut out = BTreeMap::new();
+        let names = self
+            .store
+            .state_mut()
+            .read("agents")
+            .and_then(|entry| entry.value.as_array().cloned())
+            .unwrap_or_default();
+        for item in names {
+            let Some(name) = item.as_str() else {
+                continue;
+            };
+            let alive = self
+                .store
+                .state_mut()
+                .read(&format!("agent/{name}/alive"))
+                .and_then(|entry| entry.value.as_bool())
+                != Some(false);
+            if !alive {
+                continue;
+            }
+            if let Some(cell) = self.cell_of(name) {
+                out.insert(name.to_string(), cell);
+            }
+        }
+        out
     }
 
     /// 朝贡礼制是否在场（世界观面）。
@@ -1212,6 +1339,22 @@ fn account_kind(acct: &str) -> &'static str {
     }
 }
 
+/// steal 见证用的缺省视线参数（数值取 `kernel::schema::tuning` 单源）。
+fn steal_sight_params() -> sight::Params {
+    sight::Params {
+        light_decay: 0.80,
+        light_min: 0.05,
+        fog_k: 0.32,
+        dust_block: u16::from(kernel::schema::tuning::DUST_BLOCK),
+        daylight_default: kernel::schema::tuning::DAYLIGHT,
+        dark_light: kernel::schema::consts::DARK_LIGHT,
+        sight_range: u32::try_from(kernel::schema::tuning::SIGHT_RANGE).unwrap_or(60),
+        hear_radius: 12.0,
+        floor_weight: 3.0,
+        sight_dust_damp: kernel::schema::tuning::SIGHT_DUST_DAMP,
+    }
+}
+
 /// 两格是否同格或邻格（见证闸与窃取前置的判据面）。
 fn same_or_adjacent(a: &Cell, b: &Cell) -> bool {
     let dx = i64::from(a.0) - i64::from(b.0);
@@ -1225,7 +1368,7 @@ fn to_f64(value: i64) -> f64 {
     value.to_string().parse::<f64>().unwrap_or(0.0)
 }
 
-/// 浮点转整数数量（向下取整到 1；小数不足 1 记 0）。
+/// 浮点转整数数量（四舍五入后不足 1 记 0）。用于利率等可合法为 0 的折算。
 ///
 /// 走十进制字面解析（`f64` → `String` → `i64`），不用 `as` 截断。
 fn to_qty(value: f64) -> i64 {
@@ -1237,6 +1380,18 @@ fn to_qty(value: f64) -> i64 {
         return 0;
     }
     rounded.to_string().parse::<i64>().unwrap_or(0)
+}
+
+/// 计数数量：非正或非有限记 0；正配置至少收 1（避免 `0.1` 被 `to_qty` 吃成静默空转）。
+fn to_count(value: f64) -> i64 {
+    if !value.is_finite() || value <= 0.0 {
+        return 0;
+    }
+    let rounded = value.round();
+    if rounded < 1.0 {
+        return 1;
+    }
+    rounded.to_string().parse::<i64>().unwrap_or(1).max(1)
 }
 
 /// 文本 → JSON 值。

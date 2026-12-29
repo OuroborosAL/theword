@@ -21,6 +21,7 @@ pub enum ProposalSource {
 
 /// 可选经济交易提案（交由 `World::apply_trade` 过两闸执行）。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TradeProposal {
     /// 交易模式（如 `"transfer"` / `"trade"` / `"gift"` / `"steal"`）。
     pub mode: String,
@@ -34,6 +35,7 @@ pub struct TradeProposal {
 
 /// 结构化行动提案：由规划器生成，驱动移动、判定、言说与交易。
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ActionProposal {
     /// `"act"` 或 `"speech"`。
     pub kind: String,
@@ -63,7 +65,7 @@ pub const PLANNER_TEMPERATURE: f64 = 0.4;
 const PLANNER_SYSTEM_PREFIX: &str = "prompt_version=worldsim-planner-v2\n\
 你是世界推演的角色行动规划器。仅输出合法 JSON ActionProposal，禁止额外说明与围栏。\n\
 输出要求：kind 取 \"act\" 或 \"speech\"；action 简明可执行；others 仅选在场存活角色；\
-如需跨格移动才填 target_location（须位于 places）；如需交易才填 trade（mode/dst/good/qty）。";
+如需跨格移动才填 target_location（须位于 places）；如需交易才填 trade（mode 仅 transfer/trade/gift/steal，dst 须同格存活，steal 可指向邻格）。";
 
 /// 日志预览最大字符数（避免长文本刷屏）。
 const LOG_PREVIEW_CHARS: usize = 160;
@@ -71,7 +73,10 @@ const LOG_PREVIEW_CHARS: usize = 160;
 /// 经济系统合法货品闭集（与 `world::mech::economy` 同口径）。
 const VALID_GOODS: [&str; 3] = ["钱", "粮食", "物料"];
 
-const PROPOSAL_SCHEMA: &str = r#"{"type":"object","required":["kind","action"],"properties":{"kind":{"type":"string","enum":["act","speech"]},"action":{"type":"string"},"others":{"type":"array","items":{"type":"string"}},"target_location":{"type":["string","null"]},"trade":{"type":["object","null"],"required":["mode","dst","good","qty"],"properties":{"mode":{"type":"string"},"dst":{"type":"string"},"good":{"type":"string"},"qty":{"type":"integer"}}}}}"#;
+const PROPOSAL_SCHEMA: &str = r#"{"type":"object","additionalProperties":false,"required":["kind","action"],"properties":{"kind":{"type":"string","enum":["act","speech"]},"action":{"type":"string"},"others":{"type":"array","items":{"type":"string"}},"target_location":{"type":["string","null"]},"trade":{"type":["object","null"],"additionalProperties":false,"required":["mode","dst","good","qty"],"properties":{"mode":{"type":"string","enum":["transfer","trade","gift","steal"]},"dst":{"type":"string"},"good":{"type":"string"},"qty":{"type":"integer"}}}}}"#;
+
+/// 规划器可授权的角色交易模式（转移口子集；Produce/Destroy 铸币销毁一律拒绝）。
+const PLANNER_TRADE_MODES: [&str; 4] = ["transfer", "trade", "gift", "steal"];
 
 /// 生成本回合行动提案：优先调用注入的 `Ask` 端口，失败或非法时回退至确定性规则。
 pub async fn propose_action(
@@ -85,6 +90,7 @@ pub async fn propose_action(
         "location": perception.location,
         "places": perception.places,
         "other_agents": perception.other_agents,
+        "co_located_agents": perception.co_located_agents,
         "ambient_light": perception.ambient_light,
         "reputation": perception.reputation,
         "memories": perception.memories,
@@ -106,7 +112,7 @@ pub async fn propose_action(
     };
     let req = Request {
         model: model.to_string(),
-        kind: Model::JudgeAgency,
+        kind: Model::PlannerPropose,
         system: PLANNER_SYSTEM_PREFIX.to_string(),
         user,
         schema_json: Some(PROPOSAL_SCHEMA.to_string()),
@@ -206,7 +212,7 @@ pub async fn propose_action_with_brief(
     let user = build_brief_prompt_json(perception, brief, goals, PLANNER_PROMPT_CHAR_BUDGET);
     let req = Request {
         model: model.to_string(),
-        kind: Model::JudgeAgency,
+        kind: Model::PlannerPropose,
         system: PLANNER_SYSTEM_PREFIX.to_string(),
         user,
         schema_json: Some(PROPOSAL_SCHEMA.to_string()),
@@ -292,15 +298,30 @@ pub fn parse_proposal(raw: &str, perception: &Perception) -> Option<ActionPropos
         "act" => "act".to_string(),
         _ => return None,
     };
-    // 过滤非法/自身互动对象并保序去重。
+    // 过滤非法/自身互动对象并保序去重；互动对象必须同格。
     let mut seen = std::collections::HashSet::new();
-    proposal.others.retain(|name| {
-        name != &perception.actor
-            && perception.other_agents.iter().any(|other| other == name)
-            && seen.insert(name.clone())
-    });
+    let mut others = Vec::new();
+    for name in proposal.others {
+        let name = name.trim().to_string();
+        if name.is_empty()
+            || name == perception.actor
+            || !perception
+                .co_located_agents
+                .iter()
+                .any(|other| other == &name)
+            || !seen.insert(name.clone())
+        {
+            continue;
+        }
+        others.push(name);
+    }
+    proposal.others = others;
+    if let Some(dest) = proposal.target_location.as_mut() {
+        *dest = dest.trim().to_string();
+    }
     if let Some(dest) = proposal.target_location.as_ref()
-        && (Some(dest.as_str()) == perception.location.as_deref()
+        && (dest.is_empty()
+            || Some(dest.as_str()) == perception.location.as_deref()
             || !perception.places.iter().any(|place| place == dest))
     {
         tracing::debug!(
@@ -311,11 +332,20 @@ pub fn parse_proposal(raw: &str, perception: &Perception) -> Option<ActionPropos
         );
         proposal.target_location = None;
     }
-    if let Some(trade) = proposal.trade.as_ref() {
-        let mode_ok = world::mech::economy::Mode::try_from(trade.mode.trim()).is_ok();
-        let good_ok = VALID_GOODS.contains(&trade.good.trim());
+    if let Some(trade) = proposal.trade.as_mut() {
+        trade.mode = trade.mode.trim().to_string();
+        trade.dst = trade.dst.trim().to_string();
+        trade.good = trade.good.trim().to_string();
+        let mode_ok = PLANNER_TRADE_MODES.contains(&trade.mode.as_str())
+            && world::mech::economy::Mode::try_from(trade.mode.as_str()).is_ok();
+        let good_ok = VALID_GOODS.contains(&trade.good.as_str());
+        let steal = trade.mode == "steal";
         let dst_ok = trade.dst != perception.actor
-            && perception.other_agents.iter().any(|o| o == &trade.dst);
+            && if steal {
+                perception.other_agents.iter().any(|o| o == &trade.dst)
+            } else {
+                perception.co_located_agents.iter().any(|o| o == &trade.dst)
+            };
         if !mode_ok || !good_ok || trade.qty <= 0 || !dst_ok {
             tracing::debug!(
                 actor = %perception.actor,
@@ -350,7 +380,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
         };
     }
     if let Some(mem) = perception.memories.first()
-        && let Some(other) = perception.other_agents.first()
+        && let Some(other) = perception.co_located_agents.first()
     {
         return ActionProposal {
             kind: "speech".to_string(),

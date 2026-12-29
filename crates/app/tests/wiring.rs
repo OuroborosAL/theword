@@ -31,11 +31,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use app::wiring::{Args, Asker, build_world, decon_ledger, llm_ask_port};
+use app::wiring::{Args, Asker, CassetteAsk, build_world, decon_ledger, llm_ask_port};
 use kernel::engine::rng_book::{Error as SeedError, Registry};
 use kernel::schema::consts::{Domain, Model};
 use kernel::schema::port::{
-    Ask, Ctx, Kind as SinkKind, Pending, Port, Reply, Request, Sink as KernelSink,
+    Ask, Cancel, Ctx, Kind as SinkKind, Pending, Port, Reply, Request, Sink as KernelSink,
 };
 use support::assert_matches;
 use world::asm::engine::run_round;
@@ -188,11 +188,59 @@ fn snapshot() -> Snapshot {
     ] {
         numbers.insert(key.to_string(), value);
     }
+    fill_remaining_sections(&mut values, &mut numbers, &mut flags);
 
     Snapshot {
         values,
         numbers,
         flags,
+    }
+}
+
+/// 补齐 `World::new` 现已强制重跑的 budget / judge / consistency / limits 四段。
+fn fill_remaining_sections(
+    values: &mut std::collections::HashMap<String, std::sync::Arc<str>>,
+    numbers: &mut std::collections::HashMap<String, f64>,
+    flags: &mut std::collections::HashMap<String, bool>,
+) {
+    use std::sync::Arc;
+    for tier in ["regular", "reaction", "boost", "director", "attendee"] {
+        numbers.insert(format!("budget.tiers.{tier}.max_calls"), 4.0);
+    }
+    values.insert("budget.default_class".to_string(), Arc::from("regular"));
+    for (index, name) in ["classify", "cause", "consequences", "agency"]
+        .iter()
+        .enumerate()
+    {
+        values.insert(format!("judge.steps.{index}"), Arc::from(*name));
+    }
+    flags.insert("judge.votes_high_enabled".to_string(), false);
+    numbers.insert("judge.votes_high".to_string(), 3.0);
+    numbers.insert("judge.drive_delta_limit".to_string(), 20.0);
+    for (key, value) in [
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
+    ] {
+        numbers.insert(key.to_string(), value);
     }
 }
 
@@ -202,8 +250,8 @@ fn write_assembly(run_dir: &Path, actor: &str) {
     // 世界背景：`world_asm` 的装配闸只要求可读且非空（YAML 是 JSON 的超集）。
     fs::write(
         run_dir.join("af_world.yaml"),
-        "{\"version\":1,\"producer\":\"app.wiring.test\",\"world_class\":{},\
-         \"world_rules\":[],\"world_baseline\":{},\"world_chain\":{}}",
+        "{\"version\":1,\"producer\":\"app.wiring.test\",\"world_class\":{\"era\":\"架空\"},\
+         \"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
     )
     .unwrap();
     // 地点：字符串序列（至少一地点）。
@@ -657,7 +705,7 @@ async fn phase_a_worldview_sight_light_and_assets_roundtrip() {
         "world_class": { "era": "中古" },
         "world_rules": ["不可无凭据入库"],
         "world_baseline": { "地理": ["关城"], "经济": ["银本位"], "气候": ["干冷"] },
-        "world_chain": {}
+        "world_chain": ""
     });
     fs::write(
         dir.join("af_world.yaml"),
@@ -703,7 +751,11 @@ async fn phase_a_worldview_sight_light_and_assets_roundtrip() {
 async fn phase_b_reaction_move_social_and_memory_roundtrip() {
     let dir = temp_dir("phase-b");
     fs::create_dir_all(&dir).expect("create phase-b dir");
-    fs::write(dir.join("af_world.yaml"), "{}").expect("write af_world");
+    fs::write(
+        dir.join("af_world.yaml"),
+        "{\"version\":1,\"producer\":\"app.wiring.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .expect("write af_world");
     fs::write(dir.join("places.yaml"), "- 门口\n- 后巷\n").expect("write places");
     fs::write(
         dir.join("cards.yaml"),
@@ -732,7 +784,7 @@ async fn phase_b_reaction_move_social_and_memory_roundtrip() {
     let mem_b = world.recall_agent_memory("乙", 5);
     assert_eq!(mem_b, vec!["递出钥匙".to_string()]);
     let mem_a = world.recall_agent_memory("甲", 5);
-    assert!(mem_a.is_empty());
+    assert_eq!(mem_a, vec!["递出钥匙".to_string()]);
 
     // 3. 声誉与关系信任度已回写（Fake 返回非 JSON ⇒ verdict_ok=false ⇒ rep < 0）
     assert!(world.agent_reputation("甲") < 0.0);
@@ -771,7 +823,11 @@ async fn phase_c_planner_llm_fallback_move_and_trade_roundtrip() {
 
     let dir = temp_dir("phase-c");
     fs::create_dir_all(&dir).expect("create phase-c dir");
-    fs::write(dir.join("af_world.yaml"), "{}").expect("write af_world");
+    fs::write(
+        dir.join("af_world.yaml"),
+        "{\"version\":1,\"producer\":\"app.wiring.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .expect("write af_world");
     fs::write(dir.join("places.yaml"), "- 门口\n- 后巷\n").expect("write places");
     fs::write(
         dir.join("cards.yaml"),
@@ -786,6 +842,7 @@ async fn phase_c_planner_llm_fallback_move_and_trade_roundtrip() {
     let perception = world.perceive_snapshot("甲", 5);
     assert_eq!(perception.location.as_deref(), Some("门口"));
     assert_eq!(perception.other_agents, vec!["乙".to_string()]);
+    assert_eq!(perception.co_located_agents, vec!["乙".to_string()]);
 
     // 1. 合法结构化 LLM JSON → Llm 分支（带移动 + 交易提案）
     let llm_ask = JsonAsk(
@@ -794,14 +851,14 @@ async fn phase_c_planner_llm_fallback_move_and_trade_roundtrip() {
     let (proposal, source) = app::planner::propose_action(&perception, &[], &llm_ask, "mock").await;
     assert_eq!(source, app::planner::ProposalSource::Llm);
     assert_eq!(proposal.target_location.as_deref(), Some("后巷"));
-    let steps = world
-        .move_agent("甲", proposal.target_location.as_deref().expect("dest"))
-        .expect("move");
-    assert_eq!(steps, 1);
     let trade = proposal.trade.as_ref().expect("trade");
     world
         .apply_trade(&trade.mode, "甲", &trade.dst, &trade.good, trade.qty)
         .expect("apply trade");
+    let steps = world
+        .move_agent("甲", proposal.target_location.as_deref().expect("dest"))
+        .expect("move");
+    assert_eq!(steps, 1);
 
     // 2. 离线/非 JSON 回复 → 诚实回退 Fallback 分支，并利用记忆/目标生成可执行计划
     let (fb, fb_src) =
@@ -832,7 +889,7 @@ async fn phase_p1_rumor_faction_debt_weather_and_resume_roundtrip() {
     .expect("write cards");
     fs::write(
         dir.join("af_world.yaml"),
-        "world_class:\n  era: 民国十三年\nworld_rules:\n  - 夜间禁止私斗\n",
+        "{\"version\":1,\"producer\":\"app.wiring.test\",\"world_class\":{\"era\":\"民国十三年\"},\"world_rules\":[\"夜间禁止私斗\"],\"world_baseline\":{},\"world_chain\":\"\"}",
     )
     .expect("write af_world");
 
@@ -923,6 +980,7 @@ async fn phase_p1_rumor_faction_debt_weather_and_resume_roundtrip() {
         .await
         .expect("resume");
     assert_eq!(resumed.turn(), s2.turn);
+    let _ = resumed.move_agent("乙", "茶馆");
     resumed
         .apply_trade("transfer", "甲", "乙", "钱", 20)
         .expect("resumed economy balance replayed");
@@ -960,6 +1018,7 @@ fn round2_regression_guards() {
         location: Some("门口".to_string()),
         places: vec!["门口".to_string(), "后巷".to_string()],
         other_agents: vec!["乙".to_string(), "丙".to_string()],
+        co_located_agents: vec!["乙".to_string(), "丙".to_string()],
         ambient_light: None,
         reputation: 0.0,
         memories: Vec::new(),
@@ -1261,6 +1320,7 @@ async fn planner_brief_prompt_kv_prefix_and_truncation() {
         location: Some("茶馆".to_string()),
         places: vec!["茶馆".to_string(), "码头".to_string()],
         other_agents: vec!["乙".to_string()],
+        co_located_agents: vec!["乙".to_string()],
         ambient_light: Some(0.8),
         reputation: 0.2,
         memories: vec![
@@ -1354,6 +1414,12 @@ async fn phase3_inject_memory_ranking_and_bdi_roundtrip() {
     let run_dir = base.join("run");
     let cfg_dir = base.join("configs");
     app::scaffold::init_project(&run_dir, &cfg_dir, None, true).expect("init scaffold");
+    // `load_sight_params` 对在档但缺 10 键的 sight.yaml fail-closed；run_dir 完整档优先于脚手架残件。
+    fs::write(
+        run_dir.join("sight.yaml"),
+        "light_decay: 0.80\nlight_min: 0.05\nfog_k: 0.32\ndust_block: 225\ndaylight_default: 0.55\ndark_light: 0.12\nsight_range: 60\nhear_radius: 12.0\nfloor_weight: 3.0\nsight_dust_damp: 0.85\n",
+    )
+    .expect("write complete sight.yaml");
     let cfg = app::config::load(&cfg_dir).expect("load config");
     let fake = Fake::new();
     let mut world = build_world(
@@ -1459,7 +1525,971 @@ async fn phase3_inject_memory_ranking_and_bdi_roundtrip() {
     let _ = fs::remove_dir_all(&base);
 }
 
+/// RC16：装配后画像已落盘；空 `{}` 演化降级；死者不派发人格演化。
+#[tokio::test]
+async fn persona_evolve_empty_reply_and_dead_actor_gate() {
+    let dir = temp_dir("persona-evolve-gate");
+    write_assembly(&dir, "甲");
+    let fake = Fake::new();
+    let mut world = build_world(&args(dir.clone(), 61), &fake).expect("build_world");
+    let raw_persona = world
+        .agent_persona("甲")
+        .expect("assemble must persist agent/甲/persona");
+    let persona = serde_json::from_value::<kernel::schema::material_pack::Persona>(raw_persona)
+        .expect("stored persona json");
+    assert!(
+        app::pipeline::agent_alive(&dir, "甲"),
+        "assembled actor starts alive"
+    );
+
+    struct ReplyAsk {
+        text: &'static str,
+        asked: AtomicU64,
+    }
+    impl Ask for ReplyAsk {
+        fn ask<'a>(&'a self, _req: &'a Request) -> Pending<'a> {
+            self.asked.fetch_add(1, Ordering::SeqCst);
+            let text = self.text.to_string();
+            Box::pin(async move { Ok(Reply { text }) })
+        }
+    }
+
+    let empty = ReplyAsk {
+        text: "{}",
+        asked: AtomicU64::new(0),
+    };
+    let mut ledger = decon_ledger();
+    let empty_shift =
+        app::pipeline::evolve_persona_jung(&empty, &mut ledger, &persona, "城门失守").await;
+    assert!(empty.asked.load(Ordering::SeqCst) >= 1);
+    assert!(empty_shift.changed.is_empty());
+    assert_eq!(
+        serde_json::to_value(&empty_shift.persona).expect("persona json"),
+        serde_json::to_value(&persona).expect("persona json")
+    );
+    assert!(
+        !ledger.counts().is_empty(),
+        "empty {{}} evolve must degrade, not succeed as a no-op"
+    );
+
+    let live = ReplyAsk {
+        text: r#"{"jung.archetype":"旅人"}"#,
+        asked: AtomicU64::new(0),
+    };
+    let mut live_ledger = decon_ledger();
+    let live_shift = app::pipeline::evolve_persona_jung_if_alive(
+        &dir,
+        "甲",
+        &live,
+        &mut live_ledger,
+        &persona,
+        "城门失守",
+    )
+    .await
+    .expect("living actor may evolve");
+    assert!(live.asked.load(Ordering::SeqCst) >= 1);
+    assert_eq!(live_shift.persona.jung_archetype, "旅人");
+
+    drop(world);
+    let state_path = dir.join("state.json");
+    let mut state: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&state_path).expect("read state.json"))
+            .expect("parse state.json");
+    state["entries"]["agent/甲/alive"]["value"] = serde_json::json!(false);
+    fs::write(
+        &state_path,
+        serde_json::to_string(&state).expect("serialize state.json"),
+    )
+    .expect("write dead alive bit");
+    assert!(
+        !app::pipeline::agent_alive(&dir, "甲"),
+        "explicit alive=false is death"
+    );
+
+    let dead = ReplyAsk {
+        text: r#"{"jung.archetype":"亡魂"}"#,
+        asked: AtomicU64::new(0),
+    };
+    let mut dead_ledger = decon_ledger();
+    let skipped = app::pipeline::evolve_persona_jung_if_alive(
+        &dir,
+        "甲",
+        &dead,
+        &mut dead_ledger,
+        &persona,
+        "城门失守",
+    )
+    .await;
+    assert!(skipped.is_none(), "dead actor must skip persona evolution");
+    assert_eq!(dead.asked.load(Ordering::SeqCst), 0);
+    assert!(dead_ledger.counts().is_empty());
+
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// RC08：规划器位点不得复用 `JudgeAgency`；schema 闭集；磁带哈希纳入覆盖模型与 effort/seed。
+#[tokio::test]
+async fn rc08_planner_kind_closed_schema_and_cassette_identity() {
+    use std::sync::Mutex;
+
+    struct CaptureAsk {
+        kind: Mutex<Option<Model>>,
+        schema: Mutex<Option<String>>,
+    }
+    impl Ask for CaptureAsk {
+        fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+            *self.kind.lock().unwrap() = Some(req.kind);
+            *self.schema.lock().unwrap() = req.schema_json.clone();
+            Box::pin(async move {
+                Ok(Reply {
+                    text: r#"{"kind":"act","action":"查看账册"}"#.to_string(),
+                })
+            })
+        }
+    }
+
+    let perception = world::asm::world::Perception {
+        actor: "甲".to_string(),
+        location: Some("门口".to_string()),
+        places: vec!["门口".to_string(), "后巷".to_string()],
+        other_agents: vec!["乙".to_string()],
+        co_located_agents: vec!["乙".to_string()],
+        ambient_light: None,
+        reputation: 0.0,
+        memories: Vec::new(),
+        world_rules: Vec::new(),
+        weather_level: 0.0,
+        weather_text: String::new(),
+        turn: 1,
+        hour: Some(8.0),
+    };
+    let cap = CaptureAsk {
+        kind: Mutex::new(None),
+        schema: Mutex::new(None),
+    };
+    let (_proposal, source) = app::planner::propose_action(&perception, &[], &cap, "mock").await;
+    assert_eq!(source, app::planner::ProposalSource::Llm);
+    assert_eq!(*cap.kind.lock().unwrap(), Some(Model::PlannerPropose));
+    assert_ne!(*cap.kind.lock().unwrap(), Some(Model::JudgeAgency));
+    let schema = cap.schema.lock().unwrap().clone().expect("planner schema");
+    assert!(
+        schema.contains("\"additionalProperties\":false"),
+        "planner schema must reject extra keys: {schema}"
+    );
+
+    let extra = r#"{"kind":"act","action":"查看账册","extra":true}"#;
+    assert!(
+        app::planner::parse_proposal(extra, &perception).is_none(),
+        "planner parser must reject extra keys"
+    );
+
+    let req = Request {
+        model: "world-judge".to_string(),
+        kind: Model::JudgeClassify,
+        system: "sys".to_string(),
+        user: "user".to_string(),
+        schema_json: Some("{}".to_string()),
+        temperature: 0.0,
+        timeout: None,
+    };
+    let raw = CassetteAsk::<Fake>::request_hash(&req);
+    let overridden = CassetteAsk::<Fake>::request_hash_with(
+        &req,
+        &llm::cassette::WireIdentity {
+            model: Some("override-model".to_string()),
+            reasoning_effort: Some("none".to_string()),
+            seed: None,
+            captured: true,
+        },
+    );
+    let low = CassetteAsk::<Fake>::request_hash_with(
+        &req,
+        &llm::cassette::WireIdentity {
+            model: Some("override-model".to_string()),
+            reasoning_effort: Some("low".to_string()),
+            seed: None,
+            captured: true,
+        },
+    );
+    let seeded = CassetteAsk::<Fake>::request_hash_with(
+        &req,
+        &llm::cassette::WireIdentity {
+            model: Some("override-model".to_string()),
+            reasoning_effort: Some("none".to_string()),
+            seed: Some(11),
+            captured: true,
+        },
+    );
+    assert_ne!(raw, overridden, "cassette hash must use override model");
+    assert_ne!(
+        overridden, low,
+        "cassette hash must include reasoning_effort"
+    );
+    assert_ne!(overridden, seeded, "cassette hash must include seed");
+
+    let asker = llm_ask_port(&strata_config())
+        .expect("asker")
+        .with_model("override-model".to_string())
+        .with_reasoning_effort(Some("low".to_string()))
+        .with_seed(Some(11));
+    let cassette = llm::cassette::Cassette::new(llm::cassette::CassetteMode::Record);
+    let recorder = CassetteAsk::record(&asker, cassette);
+    let wire = recorder.cassette().wire_identity();
+    assert!(wire.captured);
+    assert_eq!(wire.model.as_deref(), Some("override-model"));
+    assert_eq!(wire.reasoning_effort.as_deref(), Some("low"));
+    assert_eq!(wire.seed, Some(11));
+}
+
+/// RC13/RC14/RC16/RC17 leftover：BDI 进展、完成边、损坏恢复、入向信任、评估刷新失败即停。
+#[tokio::test]
+async fn leftover_bdi_trust_eval_and_cli_opt_in() {
+    use clap::Parser as _;
+    use mind::sim::bdi::BdiSnapshot;
+
+    assert_eq!(
+        app::pipeline::bdi_round_outcome(true, false),
+        (true, false),
+        "accepted talk/observe must count as progress"
+    );
+    assert_eq!(
+        app::pipeline::bdi_round_outcome(true, true),
+        (false, true),
+        "Defeat/major_event must not count as progress"
+    );
+    assert_eq!(
+        app::pipeline::bdi_round_outcome(false, false),
+        (false, true)
+    );
+
+    let spawned = vec![
+        "查清密信来源".to_string(),
+        "寻求补给: 觅食与进食".to_string(),
+    ];
+    let active = app::pipeline::active_bdi_goal("查清密信来源", &spawned, &[]);
+    assert_eq!(active, "查清密信来源");
+    let stalled = app::pipeline::planner_goals_for_bdi(&active, &spawned, true);
+    assert_eq!(stalled.first().map(String::as_str), Some(active.as_str()));
+    assert_eq!(
+        stalled.last().map(String::as_str),
+        Some("[停滞-需调整] 查清密信来源")
+    );
+    assert!(app::pipeline::bdi_goal_completed(
+        "查清密信来源",
+        &["寻求休息: 睡一觉恢复".to_string()],
+        true
+    ));
+    assert!(!app::pipeline::bdi_goal_completed(
+        "查清密信来源",
+        &spawned,
+        true
+    ));
+
+    let corrupt = serde_json::json!("not-a-snapshot");
+    assert!(
+        app::pipeline::restore_agent_bdi(Some(&corrupt), None, "新目标").is_none(),
+        "corrupt BDI persist must fail closed"
+    );
+    let boot = app::pipeline::restore_agent_bdi(None, None, "开局目标");
+    assert_eq!(
+        boot.as_ref().map(|snap| snap.plan.text.as_str()),
+        Some("开局目标")
+    );
+    let last_good = BdiSnapshot::new("护送商队");
+    let kept = app::pipeline::restore_agent_bdi(Some(&corrupt), Some(&last_good), "新目标");
+    assert_eq!(kept.as_ref(), Some(&last_good));
+
+    let mut others = vec!["乙".to_string(), "丙".to_string()];
+    app::pipeline::retain_colocated_others(&mut others, &["丙".to_string()]);
+    assert_eq!(others, vec!["丙".to_string()]);
+
+    let chain_cli = app::cli::Cli::try_parse_from(["app", "chain", "--run-dir", "r"])
+        .expect("chain default CLI parse");
+    assert_matches!(
+        chain_cli.cmd,
+        app::cli::Command::Chain {
+            evolve_persona: false,
+            ..
+        }
+    );
+
+    let runner_src = fs::read_to_string(manifest().join("src").join("runner.rs")).unwrap();
+    assert!(
+        runner_src.contains("restore_agent_bdi"),
+        "runner must restore BDI instead of unwrap_or_else(BdiSnapshot::new)"
+    );
+    assert!(
+        !runner_src.contains("unwrap_or_else(|| BdiSnapshot::new"),
+        "corrupt BDI persist must not silently reset"
+    );
+    assert!(
+        runner_src.contains("bdi_round_outcome"),
+        "runner must use the shared progress predicate"
+    );
+    assert!(
+        !runner_src.contains("moved || tm.moved || traded || tm.traded || tm.major_event"),
+        "progressed must not treat major_event as progress"
+    );
+    assert!(
+        runner_src.contains("bdi.step(&active_goal, progressed, blocked)"),
+        "stall hint and step must share the same goal string"
+    );
+    assert!(
+        runner_src.contains("mark_completed"),
+        "runner must complete a finished goal when the signal exists"
+    );
+    assert!(
+        runner_src.contains("if moved {"),
+        "runner must re-perceive after move"
+    );
+    assert!(
+        runner_src.contains("retain_colocated_others"),
+        "runner must rebuild others from the post-move cell"
+    );
+    assert!(
+        runner_src.contains("refresh_prior_evals"),
+        "mid-chain eval refresh must fail closed"
+    );
+    assert!(
+        !runner_src.contains("failed to refresh agent_eval mid-chain"),
+        "refresh failure must not warn-and-continue with stale goals"
+    );
+
+    let brief_src = fs::read_to_string(
+        manifest()
+            .join("..")
+            .join("world")
+            .join("src")
+            .join("asm")
+            .join("world_brief.rs"),
+    )
+    .unwrap();
+    assert!(
+        brief_src.contains("/{actor}/trust"),
+        "actor_brief must read inbound trust edges"
+    );
+    assert!(
+        !brief_src.contains("rel/{actor}/"),
+        "actor_brief must not scan outbound rel/{{actor}}/ trust"
+    );
+
+    let dir = temp_dir("leftover-eval-refresh");
+    write_assembly(&dir, "甲");
+    let fake = Fake::new();
+    let mut world = build_world(&args(dir.clone(), 71), &fake).expect("build_world");
+    let plan = Plan::new("甲", Kind::Act, "观察四周动静", Vec::new(), None);
+    let _ = run_round(&mut world, &plan, None, &fake).await;
+    drop(world);
+    let mut ledger = decon_ledger();
+    let refreshed = app::pipeline::refresh_agent_eval(&dir, false, &mut ledger);
+    assert!(
+        refreshed.is_ok(),
+        "refresh_agent_eval after a live round must reload: {refreshed:?}"
+    );
+
+    let empty = temp_dir("leftover-eval-missing");
+    let mut empty_ledger = decon_ledger();
+    let missing = app::pipeline::refresh_agent_eval(&empty, false, &mut empty_ledger);
+    assert!(
+        missing.is_err(),
+        "refresh_agent_eval must fail closed when the pack cannot be reloaded"
+    );
+
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&empty);
+}
+
+/// RC14：settle 写入向信任后，`actor_brief` 必须读到同一条 `rel/{other}/{actor}/trust`。
+#[tokio::test]
+async fn actor_brief_reads_inbound_trust_written_by_settle() {
+    struct WinAsk;
+    impl Ask for WinAsk {
+        fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+            let text = match req.kind {
+                Model::JudgeClassify => {
+                    r#"{"result":"成","why":"顺","defense":"","drive_delta":{},"superego_violation":false,"confidence":0.8,"evidence":[]}"#
+                        .to_string()
+                }
+                Model::JudgeCause => r#"{"cause":"因果"}"#.to_string(),
+                Model::JudgeConsequences => r#"{"items":["一","二","三"]}"#.to_string(),
+                Model::JudgeAgency => r#"{"answers":{"乙":"Yes"}}"#.to_string(),
+                _ => "{}".to_string(),
+            };
+            Box::pin(async move { Ok(Reply { text }) })
+        }
+    }
+
+    let dir = temp_dir("inbound-trust");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("af_world.yaml"),
+        "{\"version\":1,\"producer\":\"app.wiring.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
+    fs::write(dir.join("places.yaml"), "- 门口\n- 后巷\n").unwrap();
+    fs::write(
+        dir.join("cards.yaml"),
+        "- name: 甲\n  location: 门口\n  persona:\n    freud.id: ''\n    freud.core_conflict: ''\n    freud.defenses: []\n    jung.archetype: ''\n    jung.individuation_stage: ''\n    consistency_rules: []\n- name: 乙\n  location: 门口\n  persona:\n    freud.id: ''\n    freud.core_conflict: ''\n    freud.defenses: []\n    jung.archetype: ''\n    jung.individuation_stage: ''\n    consistency_rules: []\n",
+    )
+    .unwrap();
+
+    let mut cfg = snapshot();
+    {
+        use std::sync::Arc;
+        cfg.values
+            .insert("judge.steps.0".to_string(), Arc::from("classify"));
+        cfg.values
+            .insert("judge.steps.1".to_string(), Arc::from("cause"));
+        cfg.values
+            .insert("judge.steps.2".to_string(), Arc::from("consequences"));
+        cfg.values
+            .insert("judge.steps.3".to_string(), Arc::from("agency"));
+        cfg.flags
+            .insert("judge.votes_high_enabled".to_string(), false);
+        cfg.numbers.insert("judge.votes_high".to_string(), 3.0);
+        cfg.numbers
+            .insert("judge.drive_delta_limit".to_string(), 20.0);
+    }
+
+    let ask = WinAsk;
+    let mut world = build_world(
+        &Args {
+            run_dir: dir.clone(),
+            seed: 73,
+            config: cfg,
+        },
+        &ask,
+    )
+    .expect("build_world");
+    let plan = Plan::new("甲", Kind::Act, "与乙交谈", vec!["乙".to_string()], None);
+    let summary = run_round(&mut world, &plan, None, &ask)
+        .await
+        .expect("win round");
+    assert_eq!(summary.judge_state, world::mech::judge::Voted::Ok);
+    let inbound = world.agent_trust("乙", "甲");
+    assert!(
+        inbound > 0.0,
+        "settle must write inbound trust, got {inbound}"
+    );
+    let outbound = world.agent_trust("甲", "乙");
+    let brief = world.actor_brief("甲");
+    assert_eq!(
+        brief.trust_map.get("乙").copied(),
+        Some(inbound),
+        "actor_brief must read rel/乙/甲/trust, outbound={outbound}"
+    );
+
+    world.move_agent("甲", "后巷").expect("move after perceive");
+    let post = world.perceive_snapshot("甲", 5);
+    assert_eq!(post.location.as_deref(), Some("后巷"));
+    let post_brief = world.actor_brief("甲");
+    assert!(
+        !post_brief.co_located_agents.iter().any(|name| name == "乙"),
+        "post-move brief must drop origin co-location"
+    );
+
+    drop(world);
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// RC17 leftover：导出必须递活钟/活日序；中途 refresh 也要带上活日序。
+#[tokio::test]
+async fn export_and_refresh_stamp_live_clock_day() {
+    let dir = temp_dir("live-clock-export");
+    write_assembly(&dir, "甲");
+    let fake = Fake::new();
+    let mut world = build_world(&args(dir.clone(), 81), &fake).expect("build_world");
+    let plan = Plan::new("甲", Kind::Act, "观察城门", Vec::new(), None);
+    let summary = run_round(&mut world, &plan, None, &fake)
+        .await
+        .expect("run_round");
+    let live_turn = world.turn();
+    let live_day = world.day();
+    assert!(live_turn > 0, "committed round must advance the live clock");
+    drop(world);
+
+    // 把落盘快照顶层钟冻回 0，活钟只留在 entries["clock"]，模拟旧冻结档。
+    let state_path = dir.join("state.json");
+    let mut state: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&state_path).expect("read state")).expect("state");
+    state["turn"] = serde_json::json!(0);
+    state["hour"] = serde_json::Value::Null;
+    state["tick"] = serde_json::json!(0);
+    fs::write(
+        &state_path,
+        serde_json::to_string(&state).expect("serialize frozen state"),
+    )
+    .expect("write frozen state");
+
+    let mut ledger = decon_ledger();
+    let pack_path = app::wiring::export_material_pack(&dir, &mut ledger)
+        .expect("export live pack")
+        .expect("pack path");
+    let pack: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&pack_path).expect("read pack"))
+            .expect("pack json");
+    assert_eq!(
+        pack["clock"]["turn"].as_i64(),
+        Some(live_turn),
+        "export must stamp live turn, not frozen 0: {pack}"
+    );
+    assert_eq!(
+        pack["clock"]["day"].as_u64(),
+        Some(u64::from(live_day)),
+        "export_material_pack must pass live day: {pack}"
+    );
+    assert_eq!(pack["world_state"]["turn"].as_i64(), Some(live_turn));
+    assert_eq!(summary.turn, live_turn);
+
+    let mut refresh_ledger = decon_ledger();
+    let refreshed = app::pipeline::refresh_agent_eval(&dir, false, &mut refresh_ledger)
+        .expect("refresh with live day");
+    let refreshed_pack = refreshed.0.expect("refresh pack path");
+    let refreshed_json: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&refreshed_pack).expect("read refreshed pack"))
+            .expect("refreshed pack json");
+    assert_eq!(
+        refreshed_json["clock"]["day"].as_u64(),
+        Some(u64::from(live_day)),
+        "mid-chain refresh must pass live day: {refreshed_json}"
+    );
+    assert_eq!(
+        refreshed_json["clock"]["turn"].as_i64(),
+        Some(live_turn),
+        "mid-chain refresh must keep live turn: {refreshed_json}"
+    );
+
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// RC11：规划器只授权同格转移模式，trim 后落盘，Defeat 不执行交易。
+#[test]
+fn rc11_planner_rejects_mint_remote_dst_and_untrimmed_fields() {
+    let perception = world::asm::world::Perception {
+        actor: "甲".to_string(),
+        location: Some("门口".to_string()),
+        places: vec!["门口".to_string(), "后巷".to_string()],
+        other_agents: vec!["乙".to_string(), "丙".to_string()],
+        co_located_agents: vec!["乙".to_string()],
+        ambient_light: None,
+        reputation: 0.0,
+        memories: Vec::new(),
+        world_rules: Vec::new(),
+        weather_level: 0.0,
+        weather_text: String::new(),
+        turn: 1,
+        hour: Some(8.0),
+    };
+
+    let mint =
+        r#"{"kind":"act","action":"铸币","trade":{"mode":"work","dst":"乙","good":"钱","qty":9}}"#;
+    assert_eq!(
+        app::planner::parse_proposal(mint, &perception)
+            .expect("action still parses")
+            .trade,
+        None,
+        "Produce mint must be rejected at planner authorization"
+    );
+    let destroy = r#"{"kind":"act","action":"销毁","trade":{"mode":"consume","dst":"乙","good":"粮食","qty":1}}"#;
+    assert_eq!(
+        app::planner::parse_proposal(destroy, &perception)
+            .expect("action still parses")
+            .trade,
+        None,
+        "Destroy consume must be rejected at planner authorization"
+    );
+
+    let remote_other = r#"{"kind":"speech","action":"隔空喊话","others":["丙"]}"#;
+    assert!(
+        app::planner::parse_proposal(remote_other, &perception)
+            .expect("speech parses")
+            .others
+            .is_empty(),
+        "remote others must be dropped"
+    );
+    let remote_dst = r#"{"kind":"act","action":"转账","trade":{"mode":"transfer","dst":"丙","good":"钱","qty":1}}"#;
+    assert_eq!(
+        app::planner::parse_proposal(remote_dst, &perception)
+            .expect("action still parses")
+            .trade,
+        None,
+        "non-steal trade dst must be co-located"
+    );
+
+    let padded = r#"{"kind":"act","action":"转账","others":[" 乙 "],"trade":{"mode":" transfer ","dst":" 乙 ","good":" 钱 ","qty":3}}"#;
+    let parsed = app::planner::parse_proposal(padded, &perception).expect("padded trade parses");
+    assert_eq!(parsed.others, vec!["乙".to_string()]);
+    let trade = parsed.trade.expect("trimmed transfer kept");
+    assert_eq!(trade.mode, "transfer");
+    assert_eq!(trade.dst, "乙");
+    assert_eq!(trade.good, "钱");
+
+    let runner_src = fs::read_to_string(manifest().join("src").join("runner.rs")).unwrap();
+    assert!(
+        runner_src.contains("!world.last_turn_metrics().major_event"),
+        "Defeat/major_event must not execute planner trade"
+    );
+}
+
 /// 本 crate 的 manifest 目录（`rewrite/crates/app`）。
 fn manifest() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// 手写快照缺段时 `build_world` 必须 fail-closed。
+#[test]
+fn build_world_rejects_truncated_judge_steps() {
+    let dir = temp_dir("cfg-steps");
+    write_assembly(&dir, "甲");
+    let fake = Fake::new();
+    let mut cfg = snapshot();
+    cfg.values.remove("judge.steps.3");
+    let err = build_world(
+        &Args {
+            run_dir: dir.clone(),
+            seed: 7,
+            config: cfg,
+        },
+        &fake,
+    )
+    .expect_err("truncated judge.steps must fail assemble");
+    let _ = err;
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 检查点恢复后必须能采用现场 worldsim；残缺快照不得被采用。
+#[tokio::test]
+async fn resume_adopts_live_worldsim_and_rejects_broken_snapshot() {
+    let dir = temp_dir("adopt-worldsim");
+    write_assembly(&dir, "甲");
+    let fake = Fake::new();
+    let mut world = build_world(&args(dir.clone(), 7), &fake).expect("build world");
+    let plan = Plan::new("甲", Kind::Act, "推门", Vec::new(), None);
+    let summary = world::asm::engine::run_round(&mut world, &plan, None, &fake)
+        .await
+        .expect("turn");
+    world
+        .save_checkpoint(summary.turn)
+        .expect("save checkpoint");
+    drop(world);
+
+    let mut resumed = world::asm::engine::resume(&dir, &fake)
+        .await
+        .expect("resume");
+    resumed
+        .adopt_worldsim(snapshot())
+        .expect("live worldsim must be adoptable after resume");
+    let mut broken = snapshot();
+    broken.values.remove("judge.steps.2");
+    resumed
+        .adopt_worldsim(broken)
+        .expect_err("broken live worldsim must not be adopted");
+    drop(resumed);
+    let snap_path = world::asm::world::snapshot_dir(&dir);
+    let _ = fs::remove_dir_all(&snap_path);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 本地 `/health` mock：按队列弹出应答体。
+struct HealthMock {
+    port: u16,
+}
+
+impl HealthMock {
+    fn start(bodies: Vec<String>) -> Self {
+        use std::io::{Read, Write};
+        use std::net::TcpListener;
+        use std::sync::{Arc, Mutex};
+
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind health mock");
+        let port = listener.local_addr().expect("mock addr").port();
+        let queue = Arc::new(Mutex::new(bodies));
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else {
+                    continue;
+                };
+                let mut buf = [0_u8; 1024];
+                let _ = stream.read(&mut buf);
+                let body = {
+                    let mut guard = queue.lock().expect("mock queue");
+                    if guard.is_empty() {
+                        "{\"loaded\":false}".to_string()
+                    } else {
+                        guard.remove(0)
+                    }
+                };
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(resp.as_bytes());
+            }
+        });
+        Self { port }
+    }
+
+    fn transport(&self) -> llm::transport::Transport {
+        let text = format!(
+            r#"{{
+                "scheme": "http",
+                "host": "127.0.0.1",
+                "port": {},
+                "timeout_s": 5,
+                "allow_hosts": ["127.0.0.0/8"]
+            }}"#,
+            self.port
+        );
+        let cfg: llm::client::Config = serde_json::from_str(&text).expect("mock strata");
+        llm::client::Client::new(cfg)
+            .expect("mock client")
+            .transport()
+            .clone()
+    }
+}
+
+/// RC09：`await_ready` 必须看到 `loaded=true`，且失败后不得再睡 30s。
+#[tokio::test]
+async fn rc09_await_ready_requires_loaded_and_polls_quickly() {
+    let unloaded = HealthMock::start(vec![
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":false}".to_string(),
+    ]);
+    let err = app::wiring::await_ready(&unloaded.transport(), std::time::Duration::from_secs(1))
+        .await
+        .expect_err("loaded=false must not count as ready");
+    assert_matches!(err, app::wiring::Error::NotReady { .. });
+
+    let recovering = HealthMock::start(vec![
+        "{\"loaded\":false}".to_string(),
+        "{\"loaded\":true,\"model\":\"qwen3-4b\"}".to_string(),
+    ]);
+    let started = std::time::Instant::now();
+    app::wiring::await_ready(&recovering.transport(), std::time::Duration::from_secs(5))
+        .await
+        .expect("ready once loaded=true");
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "ready poll must not sleep the 30s runtime probe interval"
+    );
+}
+
+/// RC09：子进程提前退出时，就绪等待必须立刻失败。
+#[tokio::test]
+async fn rc09_await_inference_ready_watches_child_exit() {
+    let spec = app::config::Inference {
+        program: std::env::current_exe().expect("test exe"),
+        args: vec![
+            "--exact".to_string(),
+            "no_such_test_case_for_rc09_ready".to_string(),
+        ],
+    };
+    let mut child = app::wiring::spawn_inference(&spec).expect("spawn short-lived child");
+    let transport = HealthMock::start(Vec::new()).transport();
+    let started = std::time::Instant::now();
+    let err = app::wiring::await_inference_ready(
+        &transport,
+        std::time::Duration::from_secs(5),
+        "qwen3-4b",
+        &mut child,
+    )
+    .await
+    .expect_err("exited child must fail ready wait");
+    assert_matches!(err, app::wiring::Error::NotReady { .. });
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(3),
+        "child exit must abort ready wait without burning the budget"
+    );
+    let _ = app::wiring::stop_inference(&mut child);
+}
+
+/// RC09：strata 与 inference 的 host/port/model 必须交叉核对。
+#[test]
+fn rc09_cross_check_strata_and_inference_endpoints() {
+    let dir = temp_dir("rc09-endpoint");
+    fs::write(
+        dir.join("strata.toml"),
+        "[client]\nscheme = \"http\"\nhost = \"127.0.0.1\"\nport = 8080\ntimeout_s = 30\n\n[security]\nallow_hosts = [\"127.0.0.1/32\"]\n\n[model]\nname = \"qwen3-4b\"\n",
+    )
+    .expect("write strata");
+    let strata: llm::client::Config = serde_json::from_str(
+        r#"{
+            "scheme": "http",
+            "host": "127.0.0.1",
+            "port": 8080,
+            "timeout_s": 30,
+            "allow_hosts": ["127.0.0.1/32"]
+        }"#,
+    )
+    .expect("strata cfg");
+    let mismatch = app::config::Inference {
+        program: PathBuf::from("flint-server"),
+        args: vec![
+            "--model".to_string(),
+            "qwen3-4b".to_string(),
+            "--port".to_string(),
+            "8081".to_string(),
+        ],
+    };
+    let err = app::wiring::cross_check_strata_and_inference(&dir, &strata, "qwen3-4b", &mismatch)
+        .expect_err("port mismatch must fail");
+    assert!(err.contains("8081"), "diagnostic: {err}");
+
+    let matched = app::config::Inference {
+        program: PathBuf::from("flint-server"),
+        args: vec![
+            "--model".to_string(),
+            "qwen3-4b".to_string(),
+            "--port".to_string(),
+            "8080".to_string(),
+        ],
+    };
+    app::wiring::cross_check_strata_and_inference(&dir, &strata, "qwen3-4b", &matched)
+        .expect("matching endpoints");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// RC09：inject 路径必须续租，避免慢 resume 超过 TTL。
+#[test]
+fn rc09_inject_renews_lease() {
+    let src = fs::read_to_string(manifest().join("src").join("commands.rs")).unwrap();
+    assert!(
+        src.contains("renew_round_lock"),
+        "inject/offline write path must renew the run_dir lease"
+    );
+}
+
+struct HangAsk;
+
+impl Ask for HangAsk {
+    fn ask<'a>(&'a self, _req: &'a Request) -> Pending<'a> {
+        Box::pin(async move {
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+            }
+        })
+    }
+}
+
+/// RC10：人格演化 Ask 必须能被取消打断，且死者门禁仍在。
+#[tokio::test]
+async fn rc10_persona_evolve_observes_cancel() {
+    let dir = temp_dir("rc10-persona-cancel");
+    write_assembly(&dir, "甲");
+    let fake = Fake::new();
+    let mut world = build_world(&args(dir.clone(), 71), &fake).expect("build_world");
+    let persona = serde_json::from_value::<kernel::schema::material_pack::Persona>(
+        world.agent_persona("甲").expect("persona"),
+    )
+    .expect("persona json");
+    let cancel = Cancel::new();
+    let cancel_flag = cancel.clone();
+    let waiter = tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        cancel_flag.cancel();
+    });
+    let mut ledger = decon_ledger();
+    let started = std::time::Instant::now();
+    let shift = app::pipeline::evolve_persona_jung_if_alive_until(
+        &dir,
+        "甲",
+        &HangAsk,
+        &mut ledger,
+        &persona,
+        "城门失守",
+        &cancel,
+    )
+    .await;
+    waiter.await.expect("cancel task");
+    assert!(
+        shift.is_none(),
+        "cancelled persona evolve must not apply a shift"
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "persona Ask must observe cancel instead of hanging"
+    );
+    assert!(
+        app::pipeline::agent_alive(&dir, "甲"),
+        "RC16 live gate remains readable"
+    );
+    drop(world);
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// RC10：收尾基线 Ask 必须观察取消。
+#[tokio::test]
+async fn rc10_finalize_baseline_observes_cancel() {
+    let dir = temp_dir("rc10-finalize-cancel");
+    write_assembly(&dir, "甲");
+    let fake = Fake::new();
+    let mut world = build_world(&args(dir.clone(), 72), &fake).expect("build_world");
+    world
+        .save_checkpoint(world.clock_snapshot().2)
+        .expect("checkpoint");
+    let day = world.day();
+    drop(world);
+    let cancel = Cancel::new();
+    cancel.cancel();
+    let mut ledger = decon_ledger();
+    let err = app::pipeline::finalize_worldsim_artifacts_until(
+        &dir,
+        Some(day),
+        &HangAsk,
+        false,
+        &mut ledger,
+        &cancel,
+    )
+    .await
+    .expect_err("pre-cancelled finalize must fail");
+    assert!(err.contains("cancelled"), "finalize cancel error: {err}");
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// RC20：开局入账失败不得留下会挡住重试的运行目录。
+#[test]
+fn rc20_failed_opening_credit_allows_retry() {
+    let dir = temp_dir("rc20-opening");
+    write_assembly(&dir, "甲");
+    fs::write(
+        dir.join("cards.yaml"),
+        "- name: 甲\n  assets:\n    money: 10\n    food: 0\n    material: 0\n  persona:\n    freud.id: ''\n    freud.core_conflict: ''\n    freud.defenses: []\n    jung.archetype: ''\n    jung.individuation_stage: ''\n    consistency_rules: []\n- name: 甲\n  assets:\n    money: 5\n    food: 0\n    material: 0\n  persona:\n    freud.id: ''\n    freud.core_conflict: ''\n    freud.defenses: []\n    jung.archetype: ''\n    jung.individuation_stage: ''\n    consistency_rules: []\n",
+    )
+    .expect("write duplicate opening cards");
+    let fake = Fake::new();
+    let err = build_world(&args(dir.clone(), 7), &fake).expect_err("duplicate card names must fail");
+    let _ = err;
+    for name in ["atoms.jsonl", "events.jsonl", "state.jsonl", "state.json"] {
+        assert!(
+            !dir.join(name).exists(),
+            "failed opening credit must not leave {name}"
+        );
+    }
+
+    write_assembly(&dir, "甲");
+    fs::write(
+        dir.join("cards.yaml"),
+        "- name: 甲\n  assets:\n    money: 10\n    food: 0\n    material: 0\n  persona:\n    freud.id: ''\n    freud.core_conflict: ''\n    freud.defenses: []\n    jung.archetype: ''\n    jung.individuation_stage: ''\n    consistency_rules: []\n",
+    )
+    .expect("rewrite valid opening cards");
+    let world = build_world(&args(dir.clone(), 7), &fake).expect("retry after failed credit");
+    drop(world);
+    let state_text = fs::read_to_string(dir.join("state.json")).expect("state.json after retry");
+    assert!(
+        state_text.contains("economy/甲/money"),
+        "retry must still credit opening assets"
+    );
+    let _ = fs::remove_dir_all(&dir);
 }

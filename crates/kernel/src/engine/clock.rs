@@ -57,11 +57,12 @@ pub enum Error {
 /// 回合提交（[`Clock::commit_turn`]）只改 `turn`，恢复（[`Clock::apply_dict`]）两者同落。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Clock {
-    /// 世界时间（日内小时）。未知时为 `None`：回合号照常推进，只是没有世界时刻。
+    /// 世界时间（日内小时）。构造时可为 `None`（未知）；[`Clock::advance`] 首次推进时
+    /// 以 [`daylight::DEFAULT_HOUR`] 落位后再加步长，不再永远停在未知。
     hour: Option<f64>,
     turn: i64,
     /// 世界日序（0 起）：小时推进跨午夜即进位（2026-12-15 裁决——此前跨日丢日，
-    /// 世界不知道自己处于第几天）。小时未知（`None`）时不进位——未知不是零。
+    /// 世界不知道自己处于第几天）。未知小时经 [`Clock::advance`] 落位后，跨午夜同样进位。
     day: u32,
 }
 
@@ -106,15 +107,16 @@ impl Clock {
     /// 推进一拍：`None` = 一整拍（[`HOURS_PER_ROUND`]）。**只改 `hour`**。
     ///
     /// 入参闸 fail-closed：`NaN` / `inf` / 负小时数 ⇒ [`Error::NotFinite`]（状态不变）。
+    /// 小时未知（`None`）时先落到合法起点 [`daylight::DEFAULT_HOUR`]，再施加本拍步长，
+    /// 使后续推进、跨午夜进位与帧装配走同一条已知小时路径。
     /// 返回推进后的五键帧（唯一装配点 `daylight::frame`）。
     pub fn advance(&mut self, hours: Option<f64>) -> Result<Option<Frame>, Error> {
         let step = hours.unwrap_or(HOURS_PER_ROUND);
         if !step.is_finite() || step < 0.0 {
             return Err(Error::NotFinite { hours: step });
         }
-        let Some(hour) = self.hour else {
-            return Ok(None);
-        };
+        // 未知小时不是零：从装配缺省起点落位，再加步长。已有 `Some(hour)` 的恢复面不改写。
+        let hour = self.hour.unwrap_or(daylight::DEFAULT_HOUR);
         let total = hour + step;
         let next = daylight::wrap_hour(total);
         // 跨午夜进位：总小时数每满 24 即日序 +1（`wrap_hour` 同余口径下的整商）。

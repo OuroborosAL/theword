@@ -135,3 +135,196 @@ async fn redirect_is_not_followed() {
     assert_eq!(recorded[0].path, "/health");
     assert_eq!(recorded[0].method, "GET");
 }
+
+fn error_status(code: u16) -> Response {
+    Response::Status {
+        code,
+        headers: vec![("content-type".to_string(), "application/json".to_string())],
+        body: b"{\"error\":{\"code\":\"boom\"}}".to_vec(),
+    }
+}
+
+fn sse_ok() -> Response {
+    Response::Sse {
+        chunks: vec![concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"choice\\\":2}\"}}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}\n\n",
+            "data: [DONE]\n\n"
+        )
+        .as_bytes()
+        .to_vec()],
+        gap: std::time::Duration::ZERO,
+    }
+}
+
+fn chat_request() -> kernel::schema::port::Request {
+    kernel::schema::port::Request {
+        model: "test-model".to_string(),
+        kind: kernel::schema::consts::Model::JudgeClassify,
+        system: "system".to_string(),
+        user: "user".to_string(),
+        schema_json: Some("{\"type\":\"object\"}".to_string()),
+        temperature: 0.0,
+        timeout: Some(std::time::Duration::from_secs(5)),
+    }
+}
+
+fn chat_context() -> kernel::schema::port::Ctx<'static> {
+    kernel::schema::port::Ctx {
+        kind: kernel::schema::consts::Model::JudgeClassify,
+        domain: kernel::schema::consts::Domain::Decon,
+        run_dir: None,
+    }
+}
+
+/// HalfOpen 探测若以非熔断错误结束（404），必须释放占用并重新打开；
+/// 冷却后再探测应能打到服务端，而不是一直本地 503。
+#[tokio::test]
+async fn half_open_non_trip_probe_does_not_wedge_circuit() {
+    use kernel::schema::port::Port;
+    use llm::{CircuitConfig, CircuitState};
+
+    let mock = Mock::start();
+    // jsonsafe 对 5xx 会重试；冷却短于退避时，重试会变成 HalfOpen 探测。
+    // 先把重试预算耗在 500 上，再让冷却后的探测打到 404。
+    mock.enqueue(error_status(500));
+    mock.enqueue(error_status(500));
+    mock.enqueue(error_status(500));
+    mock.enqueue(error_status(404));
+    mock.enqueue(sse_ok());
+    let client = llm::Client::new(common::config(mock.port()))
+        .expect("client")
+        .with_circuit_breaker(CircuitConfig::new(1, std::time::Duration::from_millis(40)));
+
+    let _ = client
+        .chat_json(&chat_request(), &chat_context())
+        .await
+        .expect_err("500 opens the breaker");
+    assert_eq!(client.circuit_state(), CircuitState::Open);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let probe = client
+        .chat_json(&chat_request(), &chat_context())
+        .await
+        .expect_err("404 probe");
+    assert!(
+        !probe.note.contains("circuit breaker open"),
+        "cooldown probe must reach the server: {}",
+        probe.note
+    );
+    assert_eq!(client.circuit_state(), CircuitState::Open);
+
+    tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+    let recovered = client
+        .chat_json(&chat_request(), &chat_context())
+        .await
+        .expect("later probe must not stay wedged in HalfOpen");
+    assert_eq!(recovered.state(), kernel::schema::chat_json::State::Ok);
+    assert_eq!(client.circuit_state(), CircuitState::Closed);
+    assert_eq!(mock.recorded().len(), 5);
+}
+
+/// HTTP 502 是结构化输出软失败，不得打开熔断器。
+#[tokio::test]
+async fn structured_output_502_does_not_open_circuit() {
+    use kernel::schema::chat_json::State;
+    use kernel::schema::port::Port;
+    use llm::{CircuitConfig, CircuitState};
+
+    let mock = Mock::start();
+    mock.enqueue(error_status(502));
+    mock.enqueue(error_status(502));
+    let client = llm::Client::new(common::config(mock.port()))
+        .expect("client")
+        .with_circuit_breaker(CircuitConfig::new(1, std::time::Duration::from_secs(30)));
+
+    let first = client
+        .chat_json(&chat_request(), &chat_context())
+        .await
+        .expect("502 is a soft fail");
+    assert_eq!(first.state(), State::Failed);
+    assert_eq!(client.circuit_state(), CircuitState::Closed);
+
+    let second = client
+        .chat_json(&chat_request(), &chat_context())
+        .await
+        .expect("second 502 must still reach the server");
+    assert_eq!(second.state(), State::Failed);
+    assert_eq!(client.circuit_state(), CircuitState::Closed);
+    assert_eq!(mock.recorded().len(), 2);
+}
+
+fn hang_listener() -> (u16, std::thread::JoinHandle<()>) {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("bind hang server");
+    let port = listener.local_addr().expect("hang port").port();
+    let server = std::thread::spawn(move || {
+        if let Ok((mut stream, _)) = listener.accept() {
+            let mut buf = [0u8; 1024];
+            let _ = std::io::Read::read(&mut stream, &mut buf);
+            std::thread::sleep(std::time::Duration::from_secs(30));
+        }
+    });
+    (port, server)
+}
+
+/// RC10：生成面必须观察已绑定的取消令牌。
+#[tokio::test]
+async fn rc10_generation_observes_cancel() {
+    use kernel::schema::port::{Cancel, Port};
+
+    let (port, _server) = hang_listener();
+    let client = llm::Client::new(common::config(port)).expect("client");
+    let cancel = Cancel::new();
+    client.transport().bind_cancel(cancel.clone());
+    let req = chat_request();
+    let ctx = chat_context();
+    let started = std::time::Instant::now();
+    let cancel_flag = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        cancel_flag.cancel();
+    });
+    let err = client
+        .chat_json(&req, &ctx)
+        .await
+        .expect_err("cancelled generation must fail");
+    assert!(
+        err.note.contains("cancelled") || err.note.contains("499"),
+        "cancel note: {}",
+        err.note
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "generation must abort on cancel instead of waiting the request budget"
+    );
+}
+
+/// RC10：卸载必须观察已绑定的取消令牌。
+#[tokio::test]
+async fn rc10_unload_observes_cancel() {
+    use kernel::schema::port::Cancel;
+
+    let (port, _server) = hang_listener();
+    let transport = {
+        let cfg = common::config(port);
+        let http = llm::transport::build_http_client(&cfg).expect("http");
+        llm::transport::Transport::new(&http, cfg).expect("transport")
+    };
+    let cancel = Cancel::new();
+    transport.bind_cancel(cancel.clone());
+    let started = std::time::Instant::now();
+    let cancel_flag = cancel.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+        cancel_flag.cancel();
+    });
+    let err = transport
+        .model_unload("test-model")
+        .await
+        .expect_err("cancelled unload must fail");
+    assert_matches!(err, Error::BadStatus { status: 499, .. });
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(2),
+        "unload must abort on cancel instead of waiting UNLOAD_BUDGET"
+    );
+}

@@ -57,6 +57,10 @@ const RULE_PLACEHOLDER: &str = "(画像缺·无一致性规则)";
 /// 本实现追加第八写 `consistency_rules`（解析后画像的规则面）：一致性哨兵只读状态面，
 /// 参照实现的规则落盘点在本 crate 无对应物，已登记。
 ///
+/// 本实现再追加第九写 `persona`（解析后画像 JSON，键 `agent/{name}/persona`）：演化 /
+/// 读口只认这一键；建档不落则 `--evolve-persona` 永远读不到画像。占位路径同样落解析后
+/// 的占位画像，与规则面同口径。
+///
 /// **签名偏差（规格未给配置面与写口，已登记）**：规格给的签名是
 /// `build_agent(name, persona, when)`，但 needs 基线必须由 `agents` 段的
 /// `needs_baseline` 与 `threshold` 派生（规格测试清单第一条），建档七写必须经
@@ -129,6 +133,11 @@ pub fn build_agent<S>(
         &serde_json::Value::Array(rules),
     )
     .map_err(schema_error)?;
+    // 第九写：解析后画像 JSON。读口 `World::agent_persona` 只认 `agent/{name}/persona`；
+    // 用已解析（含占位）的画像，与上面的规则面同一份。序列化失败按建档失败收口。
+    let persona_json = serde_json::to_value(&persona)
+        .map_err(|err| Schema::Error(format!("agents.persona: serialize failed: {err}")))?;
+    write_agent(store, &agent.name, "persona", &persona_json).map_err(schema_error)?;
     Ok(agent)
 }
 

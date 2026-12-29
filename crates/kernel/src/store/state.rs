@@ -23,6 +23,7 @@ use std::sync::Arc;
 use crate::schema::consts::{SCHEMA_VERSION, Sort, Type};
 use crate::schema::model::{Atom, Entry, Snapshot, When};
 use crate::schema::port::Ledger;
+use crate::schema::tuning::HOURS_PER_DAY;
 // 本模块只 `use`，不就地定义。
 use crate::schema::value::canonical_json;
 use serde_json::{Map, Value};
@@ -32,6 +33,10 @@ use crate::store::atomlog::Stream;
 
 /// 状态面档名：状态仓的唯一落盘件（规格 §1.5 表的 `state.json` 落点）。
 const STATE_FILE: &str = "state.json";
+
+/// 引擎提交后写入的活钟条目键。快照顶层 `turn` / `hour` / `tick` 必须跟这条目走，
+/// 否则导出与状态原子会一直停在开仓时的冻结钟。
+const CLOCK_KEY: &str = "clock";
 
 /// 批量写事务暂存区：所有 `write_entry` 先暂存，待 `commit_batch` 一次性落盘。
 struct BatchState {
@@ -94,7 +99,8 @@ impl Store {
     /// `prev=None`，状态原子 `prev` 链每经一次重开就断一次——那正是本条要修的缺陷。
     pub fn open(dir: &Path, stream: Arc<Stream>) -> Result<Store, Error> {
         ensure_dir(dir)?;
-        let (state, created) = read_snapshot(&dir.join(STATE_FILE))?;
+        let (mut state, created) = read_snapshot(&dir.join(STATE_FILE))?;
+        apply_live_clock(&mut state);
         let last_aid = resume_last_aid(&stream, &state);
         let store = Store {
             dir: dir.to_path_buf(),
@@ -115,7 +121,8 @@ impl Store {
     /// `state.json` 或目录不存在时返回空初始快照，绝不改动磁盘；
     /// 后续调用 `write_entry` / `commit_batch` 一律返回 `Err(Error::Schema(..))`。
     pub fn open_readonly(dir: &Path) -> Result<Store, Error> {
-        let (state, _created) = read_snapshot(&dir.join(STATE_FILE))?;
+        let (mut state, _created) = read_snapshot(&dir.join(STATE_FILE))?;
+        apply_live_clock(&mut state);
         let stream = Arc::new(Stream::open_readonly_from_dir(dir)?);
         let last_aid = resume_last_aid(&stream, &state);
         Ok(Store {
@@ -193,6 +200,9 @@ impl Store {
         entry.validate().map_err(Error::Schema)?;
         self.state.entries.insert(key.to_string(), entry.clone());
         self.last_aid = Some(aid);
+        if key == CLOCK_KEY {
+            apply_live_clock(&mut self.state);
+        }
         // ⑤ 状态面 canonical 原子写回 state.json（durable）。
         self.persist()?;
         Ok(entry)
@@ -236,6 +246,7 @@ impl Store {
             entry.last_aid = last_aid_by_key.get(&key).copied();
             self.state.entries.insert(key, entry);
         }
+        apply_live_clock(&mut self.state);
         self.last_aid = cur_last;
         self.persist()?;
         Ok(count)
@@ -244,6 +255,23 @@ impl Store {
     /// 放弃当前批量写事务：丢弃所有未提交暂存（零盘写、零原子追加）。
     pub fn abort_batch(&mut self) {
         self.batch = None;
+    }
+
+    /// 从磁盘重读 `state.json` 并回填 `last_aid`（回滚 / 中止把状态面恢复到截断点之后调用）。
+    ///
+    /// 只读仓拒收。档损坏即 fail-closed，不按初值重建。
+    pub fn reload(&mut self) -> Result<(), Error> {
+        if self.readonly {
+            return Err(Error::Schema(crate::schema::error::Error(
+                "state: store is readonly".to_string(),
+            )));
+        }
+        self.batch = None;
+        let (mut state, _created) = read_snapshot(&self.dir.join(STATE_FILE))?;
+        apply_live_clock(&mut state);
+        self.last_aid = resume_last_aid(&self.stream, &state);
+        self.state = state;
+        Ok(())
     }
 
     /// 读面（支持批内 read-your-own-writes）：缺键返回 `None`。
@@ -302,18 +330,19 @@ impl Store {
     }
 
     /// 钟面只读（`turn` / `hour` / `tick`），供状态原子的 `when` 字段取值。
+    ///
+    /// 开仓与写入 `entries["clock"]` 后，这三个字段跟活钟条目对齐，不再停在开仓初值。
     pub fn clock(&self) -> (i64, Option<f64>, i64) {
         (self.state.turn, self.state.hour, self.state.tick)
     }
 
-    /// 状态原子的 `when` 面：取状态面的钟。
+    /// 状态原子的 `when` 面：取状态面的钟；日序若活钟条目给出则一并带上。
     fn when(&self) -> When {
         When {
             turn: self.state.turn,
             hour: self.state.hour,
             tick: self.state.tick,
-            // 状态面（`Snapshot` 冻结五键）无日序字段；状态原子的日是未知即缺席。
-            day: None,
+            day: clock_day_from_entries(&self.state),
         }
     }
 
@@ -416,6 +445,60 @@ fn read_snapshot(path: &Path) -> Result<(Snapshot, bool), Error> {
     })?;
     snapshot.validate().map_err(Error::Schema)?;
     Ok((snapshot, false))
+}
+
+/// 若 `entries["clock"]` 给出合法活钟，把快照顶层 `turn` / `hour` / `tick` 对齐过去。
+///
+/// 形状不合法时保持原快照（开仓与普通写入不因一条坏钟条目整仓失败）；导出面另作
+/// fail-closed。日序只留在条目里，快照五键面没有 `day`。
+fn apply_live_clock(state: &mut Snapshot) {
+    let Some((turn, hour, tick)) = parse_clock_fields(state) else {
+        return;
+    };
+    state.turn = turn;
+    state.hour = hour;
+    state.tick = tick;
+}
+
+/// 从活钟条目读日序；缺席或形状不对即 `None`（不编造 `0`）。
+fn clock_day_from_entries(state: &Snapshot) -> Option<u32> {
+    let entry = state.entries.get(CLOCK_KEY)?;
+    let day = entry.value.get("day")?;
+    if day.is_null() {
+        return None;
+    }
+    u32::try_from(day.as_u64()?).ok()
+}
+
+/// 解析 `entries["clock"]` 的 `turn` / `hour` / `tick`；缺键或越界即 `None`。
+fn parse_clock_fields(state: &Snapshot) -> Option<(i64, Option<f64>, i64)> {
+    let entry = state.entries.get(CLOCK_KEY)?;
+    let map = entry.value.as_object()?;
+    let turn = map.get("turn")?.as_i64()?;
+    if turn < 0 {
+        return None;
+    }
+    let hour = match map.get("hour") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let hour = value.as_f64()?;
+            if !(0.0..=HOURS_PER_DAY).contains(&hour) {
+                return None;
+            }
+            Some(hour)
+        }
+    };
+    let tick = match map.get("tick") {
+        None => 0,
+        Some(value) => {
+            let tick = value.as_i64()?;
+            if tick < 0 {
+                return None;
+            }
+            tick
+        }
+    };
+    Some((turn, hour, tick))
 }
 
 /// L1 的 [`Snapshot`] 初值（缺档时新建）：`version` = `SCHEMA_VERSION`、`turn` = 0、

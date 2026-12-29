@@ -174,7 +174,7 @@ impl Log {
     /// （不再产出其后的行）。
     /// 严格口**不记账**（01:305：只有恢复口 `scan_lenient` 记 `store_corrupt_row`）。
     ///
-    /// 头行不是数据行（跳过，口径与 `crate::store::diagnostics` 同源）。
+    /// 事件流件不写头行：首行即数据行。把首行当头行跳过会吞掉第一条事件。
     pub fn iter(&self) -> impl Iterator<Item = Result<Event, Error>> + '_ {
         let path = self.path();
         let mut reader = Reader::open(&path);
@@ -187,10 +187,6 @@ impl Log {
                 match reader.next_line() {
                     Ok(None) => return None,
                     Ok(Some((line, offset, no))) => {
-                        if no == 1 && is_header_line(&line) {
-                            // 首行是头行（不是数据行），跳过。
-                            continue;
-                        }
                         if line.is_empty() {
                             continue;
                         }
@@ -216,11 +212,11 @@ impl Log {
     ///
     /// 口径与 `crate::store::diagnostics::scan_run_dir` **同源**（同一份判据，两处对齐）：
     ///
-    /// - `scanned` = 数据行数（不含头行、含坏行与空行）；
+    /// - `scanned` = 数据行数（含坏行；空行不计）；
     /// - `corrupt` = 坏行数（JSON 坏 / 非 JSON 对象 / `Event::validate` 拒收 / eid 回退或重复）；
     /// - `first_bad_byte_offset` = 首个坏行的行首字节偏移；
-    /// - 头行 = 首行是 JSON 对象且不是合法数据行（不计 `scanned`）；
-    /// - 空流件（零字节）按「缺头行」记一处坏行（偏移 0）。
+    /// - 事件流件不写头行，首行按数据行处理；
+    /// - 空流件（零字节）视为尚无事件，不记坏行。
     ///
     /// 返回的报告面是 L1 的 `crate::schema::model::Report`（跨 crate 契约类型，唯一定义点
     /// 在 L1；见模块头注第 1 条）。坏行同时经降级账本记一条 `Kind::StoreCorruptRow`
@@ -232,10 +228,7 @@ impl Log {
         let mut corrupt: u64 = 0;
         let mut first_bad: Option<usize> = None;
         let mut last: Option<i64> = None;
-        let read_lines = crate::store::stream_lines(&path, |line, offset, no| {
-            if no == 1 && is_header_line(line) {
-                return true;
-            }
+        let read_lines = crate::store::stream_lines(&path, |line, offset, _no| {
             if line.is_empty() {
                 return true;
             }
@@ -267,12 +260,6 @@ impl Log {
             true
         });
         match read_lines {
-            Ok(0) => {
-                // 空流件：缺头行（`Why::MissingHeader` 口径；与诊断面同源）。
-                corrupt += 1;
-                first_bad = Some(0);
-                self.degrade_corrupt();
-            }
             Ok(_) => {}
             Err(_) => {
                 // 缺流件 / 不可读都不是坏行口径（无行可扫；诊断面同样不把缺流件算成坏行）。
@@ -305,6 +292,34 @@ impl Log {
     /// 水位只读面：下一个 eid（发号从 1 起）。
     pub fn next_eid(&self) -> i64 {
         self.next_eid
+    }
+
+    /// 截断到 `keep_through`（含）：只保留 `eid <= keep_through` 的事件行。
+    ///
+    /// `keep_through < 1` 表示一条不留。回放闸置位或落盘失败即 `Err`，失败时尽量不改内存面；
+    /// 成功后发号水位回到 `max(keep_through, 0) + 1`。回滚 / 中止恢复走本口，不追加标记行。
+    pub fn truncate_through_eid(&mut self, keep_through: i64) -> Result<(), Error> {
+        if self.readonly {
+            return Err(Error::EventLogReadonly);
+        }
+        let kept: BTreeMap<i64, Event> = self
+            .events
+            .iter()
+            .filter(|(eid, _)| **eid <= keep_through)
+            .map(|(eid, event)| (*eid, event.clone()))
+            .collect();
+        let mut text = String::new();
+        for event in kept.values() {
+            text.push_str(&canonical_line(event)?);
+            text.push('\n');
+        }
+        let path = self.path();
+        *crate::store::lock(&self.file) = None;
+        let mut sink = Ledger::new();
+        crate::store::fsio::write_text(&path, &text, true, &mut sink)?;
+        self.events = kept;
+        self.next_eid = keep_through.max(0).saturating_add(1);
+        Ok(())
     }
 
     /// 按 `eid` 集合批量读取事件（按 `eid` 升序返回，零盘 IO）。
@@ -428,9 +443,6 @@ fn rebuild(path: &Path) -> Result<(BTreeMap<i64, Event>, i64), Error> {
     let mut last: Option<i64> = None;
     let mut failure: Option<Error> = None;
     let read_lines = crate::store::stream_lines(path, |line, offset, no| {
-        if no == 1 && is_header_line(line) {
-            return true;
-        }
         if line.is_empty() {
             return true;
         }
@@ -495,17 +507,6 @@ fn classify_row_error(line: &[u8], err: &serde_json::Error) -> Why {
         Some(_) => Why::NotObject,
         None => Why::NotJson,
     }
-}
-
-/// 头行判定：首行是 JSON 对象且不是合法数据行即头行（与 `crate::store::diagnostics` 同口径）。
-fn is_header_line(line: &[u8]) -> bool {
-    let Ok(value) = serde_json::from_slice::<serde_json::Value>(line) else {
-        return false;
-    };
-    if !value.is_object() {
-        return false;
-    }
-    parse_event_row(line).is_err()
 }
 
 /// 严格读面：逐行读流件（不整文件进内存），行号与字节偏移自准。

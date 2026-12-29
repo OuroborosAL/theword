@@ -8,7 +8,7 @@
 //!
 //! 边界原子（`08-能力-底座与叙事侧.md:1367-1379`–`:1341`）：开回合 → `Log::append`
 //! （[`begin_turn_boundary`]）、提交 → `Log::append_durable`（[`commit_turn_boundary`]）、
-//! 中止 → `Log::append`（[`abort_turn_boundary`]，携带中止原因与已产出的 eid）。
+//! 中止 → `Log::append_durable`（[`abort_turn_boundary`]，携带中止原因与已产出的 eid）。
 //!
 //! 编译期判据（`04-世界推演.md:188`）：
 //!
@@ -273,7 +273,7 @@ impl Machine {
     ///
     /// 转移表（`04-世界推演.md:129`）：活动回合 ⇒ `Aborted { reason }`，钟面不变
     /// （`turn` 不推进）；`Idle` / `Aborted { .. }` ⇒ `Err(Fault::NotOpen)`。
-    /// 中止边界原子走 `Log::append`，携带中止原因与已产出的 eid
+    /// 中止边界原子走 `Log::append_durable`，携带中止原因与已产出的 eid
     /// （`08-能力-底座与叙事侧.md:1338`–`:1341`）。
     pub fn abort_turn(
         &mut self,
@@ -286,7 +286,8 @@ impl Machine {
         };
         let atom = abort_atom(reason, eids, self.turn, self.hour);
         store
-            .append(&atom)
+            .append_durable(&atom)
+            .map(|_| ())
             .map_err(|_| Error::State(Fault::NotOpen))?;
         self.state = Stage::Aborted { reason };
         Ok(())
@@ -337,7 +338,7 @@ pub fn commit_turn_boundary(store: &mut Log, turn: i64, hour: Option<f64>) -> Re
         .map_err(|_| Error::State(Fault::NotOpen))
 }
 
-/// 边界原子：中止标记（`Log::append`；`08-能力-底座与叙事侧.md:1338`–`:1341`）。
+/// 边界原子：中止标记（`Log::append_durable`；`08-能力-底座与叙事侧.md:1338`–`:1341`）。
 ///
 /// 原子携带中止原因与已产出的 eid：原因落在 `content`（`reason:<变体名>`），
 /// eid 落在 `tags`（逐条 `eid:<值>`）——`Atom` 的九键面没有专门的 `reason` /
@@ -350,7 +351,8 @@ pub fn abort_turn_boundary(
     hour: Option<f64>,
 ) -> Result<(), Error> {
     store
-        .append(&abort_atom(reason, eids, turn, hour))
+        .append_durable(&abort_atom(reason, eids, turn, hour))
+        .map(|_| ())
         .map_err(|_| Error::State(Fault::NotOpen))
 }
 

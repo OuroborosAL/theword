@@ -2,8 +2,9 @@
 //!
 //! 失败面只有一个：模块级 `Error::Io { path, source }`（IO 失败，沿 L1
 //! `crate::schema::fsio::Error` 的形态，01:168）。**坏行不是失败面**（计入
-//! `Report.corrupt`），**缺流件不是失败面**（该流件不出现在结果里）。无 `Other(String)`
-//! 兜底变体，也不在 crate 根另立第二个同名根。
+//! `Report.corrupt`），**缺流件不是失败面**（该流件不出现在结果里）。
+//! **`run_dir` 缺失或不是目录是失败面**（不得装成空扫描成功）。流件不可读仍是失败面。
+//! 无 `Other(String)` 兜底变体，也不在 crate 根另立第二个同名根。
 //!
 //! 结果面 `Report` 是 L1 `crate::schema::model::Report`（`scanned` / `corrupt` /
 //! `first_bad_byte_offset`）：按 §11.4.11 与 02:495，它是**下沉到 L1 的跨 crate 值类型**
@@ -30,9 +31,10 @@ use std::path::{Path, PathBuf};
 
 use crate::schema::model::{Atom, Edge, Event, Report};
 
-/// 诊断面失败面：只承载 IO 失败（目录 / 流件不可读）。
+/// 诊断面失败面：只承载 IO 失败（目录缺失 / 不是目录 / 目录或流件不可读）。
 ///
 /// 坏行不是失败面（走 `Report.corrupt`），缺流件不是失败面（该流件不出现在结果里）。
+/// `run_dir` 本身缺失或不是目录是失败面。
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     /// 目录或流件不可读（IO 失败）。
@@ -67,7 +69,9 @@ const STREAMS: [(&str, &str, Stream); 3] = [
 
 /// 逐流件的扫描结果：`("atoms", report)` / `("edges", report)` / `("events", report)`。
 ///
-/// 缺流件不是失败面（该流件不出现在结果里）；坏行不是失败面（计入 `Report.corrupt`）；
+/// `dir` 缺失或不是目录时返回 [`Error::Io`]（fail-closed，不得装成空结果成功）。
+/// 目录存在时：缺流件不是失败面（该流件不出现在结果里）；坏行不是失败面（计入
+/// `Report.corrupt`）；流件不可读仍返回 [`Error::Io`]。
 /// 本面**只读**——不删除、不改写、不创建任何文件。
 ///
 /// # 口径（与恢复读 `scan_lenient` 同源）
@@ -75,15 +79,33 @@ const STREAMS: [(&str, &str, Stream); 3] = [
 /// - `scanned` = 数据行数（**不含**头行、**含**坏行）；良好行数 = `scanned - corrupt`。
 /// - `corrupt` = 坏行数：JSON 坏 / 非 JSON 对象 / L1 `validate()` 拒收 / 单调编号回退或重复。
 /// - `first_bad_byte_offset` = 首个坏行的**行首字节偏移**（无坏行时 `None`）。
-/// - 头行：首行是 JSON 对象且**不是**合法数据行时判作头行；头行不是数据行，不计 `scanned`。
-/// - 空流件（零字节）：按「缺头行」（`Why::MissingHeader` 口径）记一处坏行，
-///   `first_bad_byte_offset = Some(0)`。
+/// - 头行：仅 `atoms` / `edges` 的首行，若是 JSON 对象且**不是**合法数据行，判作头行；
+///   头行不是数据行，不计 `scanned`。`events` 不写头行，首行按数据行处理。
+/// - 空流件（零字节）：`atoms` / `edges` 按「缺头行」记一处坏行；`events` 视为尚无事件。
 ///
 /// - 悬边（`Why::DanglingEdge`）与边撞键不在本面判定：归档分片与悬边的关系规格未定，
 ///   本面只做**行级**坏行判定。
 /// - 头行的**内容形状**规格未钉死（流件头行未下沉到 L1），故本面只按
 ///   「首行是 JSON 对象且不是合法数据行」识别头行，不校验头行自身的键面。
 pub fn scan_run_dir(dir: &Path) -> Result<Vec<(&'static str, Report)>, Error> {
+    match std::fs::metadata(dir) {
+        Ok(meta) if meta.is_dir() => {}
+        Ok(_) => {
+            return Err(Error::Io {
+                path: dir.to_path_buf(),
+                source: std::io::Error::new(
+                    std::io::ErrorKind::NotADirectory,
+                    "run_dir is not a directory",
+                ),
+            });
+        }
+        Err(source) => {
+            return Err(Error::Io {
+                path: dir.to_path_buf(),
+                source,
+            });
+        }
+    }
     let mut out: Vec<(&'static str, Report)> = Vec::with_capacity(STREAMS.len());
     for (name, file, kind) in STREAMS {
         let path = dir.join(file);
@@ -137,8 +159,8 @@ fn scan_stream(path: &Path, kind: Stream) -> Result<Option<Report>, Error> {
         offset += read;
         lines += 1;
         let line = strip_eol(&buf);
-        // 首行若不是合法数据行，则判作流件头行；头行不是数据行（不计 `scanned`）。
-        if lines == 1 && is_header_line(line, kind) {
+        // atoms/edges 首行若不是合法数据行，判作流件头行；events 不写头行。
+        if lines == 1 && kind != Stream::Events && is_header_line(line, kind) {
             continue;
         }
         scanned += 1;
@@ -167,7 +189,14 @@ fn scan_stream(path: &Path, kind: Stream) -> Result<Option<Report>, Error> {
     }
 
     if lines == 0 {
-        // 空流件：缺头行（`Why::MissingHeader` 口径）记一处坏行，偏移指向文件头。
+        if kind == Stream::Events {
+            return Ok(Some(Report {
+                scanned: 0,
+                corrupt: 0,
+                first_bad_byte_offset: None,
+            }));
+        }
+        // atoms/edges 空流件：缺头行记一处坏行，偏移指向文件头。
         return Ok(Some(Report {
             scanned: 0,
             corrupt: 1,

@@ -108,13 +108,13 @@ pub enum Error {
     /// 载荷口径：worldsim 四件的 YAML 由 `world::mech::config::snapshot` 解析，它的
     /// `world::mech::config::Error` 不在本错误面的四个变体里 ⇒ 本件把它的失败面**折成本变体**，
     /// `path` 取它的 `origin`，`source` 承载一行诊断文本（原错误面经 `{:?}` 原样保留）。
-    /// 本件不自己解析 YAML（`serde_yaml` 仅作本变体的载荷类型）。
+    /// 本件不自己解析 YAML（`yaml_serde` 仅作本变体的载荷类型）。
     #[error("配置 YAML 解析失败：{path}：{source}")]
     BadYaml {
         /// 出问题的配置文件路径。
         path: PathBuf,
         /// YAML 失败面（消息里保留上游的判别面与行号）。
-        source: serde_yaml::Error,
+        source: yaml_serde::Error,
     },
 
     /// 值不成形（键缺失 / 类型不对 / 取值越界）。
@@ -323,7 +323,7 @@ fn snapshot_failure(err: world::mech::config::Error) -> Error {
                 path: origin,
                 // 全限定路径：不把 `serde::de::Error` 作为具名导入，也不让它的
                 // `custom` 在别处被误用。
-                source: <serde_yaml::Error as serde::de::Error>::custom(detail),
+                source: <yaml_serde::Error as serde::de::Error>::custom(detail),
             }
         }
         world::mech::config::Error::BadValue {

@@ -517,6 +517,19 @@ impl<S> Checkpointer<S> {
             }
             std::fs::remove_file(&archive.path)
                 .map_err(|source| Error::Fs(fsio_io(&archive.path, source)))?;
+            if let Some(name) = archive.path.file_name().and_then(|n| n.to_str()) {
+                for sidecar in [
+                    format!("{name}.state.json"),
+                    format!("{name}.cut.json"),
+                    format!("{name}.cost.jsonl"),
+                    format!("{name}.degrade.jsonl"),
+                ] {
+                    let path = archive.path.with_file_name(sidecar);
+                    if path.is_file() {
+                        let _ = std::fs::remove_file(&path);
+                    }
+                }
+            }
             removed += 1;
         }
         Ok(removed)

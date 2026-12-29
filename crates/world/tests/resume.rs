@@ -61,6 +61,11 @@ static FAKE: Fake = Fake;
 /// 写一份断点档（写侧口径：`kernel::store::checkpoint` 落 `checkpoint-<generation>-<round_no>.json`
 /// 到快照器目录 `<run_dir 名>_snapshot`）。
 fn write_checkpoint(run_dir: &Path, version: i64, turn: i64, hour: f64) {
+    write_checkpoint_hour(run_dir, version, turn, Some(hour));
+}
+
+/// 与 [`write_checkpoint`] 同形，但允许档内小时为未知（`null`）。
+fn write_checkpoint_hour(run_dir: &Path, version: i64, turn: i64, hour: Option<f64>) {
     // 用 serde_json 构造（不手写 JSON 串：转义花括号易错，且档键面要与 kernel_store 的档形一致）。
     let fp = format!("sha256:{}", "0".repeat(64));
     // agents 段键面（恢复面重解析：`apply_checkpoint_cfg` 缺段即 fail-closed）：
@@ -106,8 +111,80 @@ fn write_checkpoint(run_dir: &Path, version: i64, turn: i64, hour: f64) {
         ("weather.tier_bounds.2", 0.6),
         ("weather.tier_bounds.3", 0.9),
         ("weather.canvas_cap", 0.0),
+        ("schedule.next_acting.llm_select_threshold", 0.5),
+        ("budget.tiers.regular.max_calls", 4.0),
+        ("budget.tiers.reaction.max_calls", 4.0),
+        ("budget.tiers.boost.max_calls", 4.0),
+        ("budget.tiers.director.max_calls", 4.0),
+        ("budget.tiers.attendee.max_calls", 4.0),
+        ("judge.votes_high", 1.0),
+        ("judge.drive_delta_limit", 5.0),
+        ("economy.evidence_threshold", 2.0),
+        ("economy.attention_cost", 3.0),
+        ("economy.boost_per_round", 1.0),
+        ("economy.boost_max_stock", 5.0),
+        ("economy.deposit_rate", 0.0),
+        ("economy.loan_rate", 0.0),
+        ("economy.reputation_decay", 0.0),
+        ("economy.reputation_min", -1.0),
+        ("economy.reputation_max", 1.0),
+        ("economy.pitch_reward", 0.0),
+        ("economy.pitch_period_rounds", 0.0),
+        ("economy.steal_hostility_threshold", 0.5),
+        ("economy.consume_per_agent", 0.0),
+        ("economy.upkeep_fee", 0.0),
+        ("economy.overdue_rep_penalty", 0.0),
+        ("consistency.conf.时间线", 0.9),
+        ("consistency.conf.事实", 0.8),
+        ("consistency.conf.世界观", 0.7),
+        ("consistency.conf.人物", 0.6),
+        ("consistency.period_words.清晨.lo", 5.0),
+        ("consistency.period_words.清晨.hi", 8.0),
+        ("consistency.period_words.上午.lo", 8.0),
+        ("consistency.period_words.上午.hi", 11.0),
+        ("consistency.period_words.中午.lo", 11.0),
+        ("consistency.period_words.中午.hi", 13.0),
+        ("consistency.period_words.下午.lo", 13.0),
+        ("consistency.period_words.下午.hi", 17.0),
+        ("consistency.period_words.傍晚.lo", 17.0),
+        ("consistency.period_words.傍晚.hi", 19.0),
+        ("consistency.period_words.夜晚.lo", 19.0),
+        ("consistency.period_words.夜晚.hi", 23.0),
+        ("consistency.period_words.深夜.lo", 23.0),
+        ("consistency.period_words.深夜.hi", 5.0),
+        ("consistency.digest_cap", 8.0),
+        ("limits.neighborhood_visits", 8.0),
+        ("limits.cascade_passes", 3.0),
     ] {
         agents_numbers.insert(key.to_string(), serde_json::json!(value));
+    }
+    let mut cfg_values = serde_json::Map::new();
+    for (index, name) in ["perceive", "judge", "act", "settle", "reflect"]
+        .iter()
+        .enumerate()
+    {
+        cfg_values.insert(
+            format!("schedule.component_order.default.{index}"),
+            serde_json::json!(name),
+        );
+    }
+    cfg_values.insert(
+        "schedule.next_acting.mode".to_string(),
+        serde_json::json!("round_robin"),
+    );
+    cfg_values.insert(
+        "budget.default_class".to_string(),
+        serde_json::json!("regular"),
+    );
+    cfg_values.insert(
+        "economy.ledger_sources.0".to_string(),
+        serde_json::json!("cash"),
+    );
+    for (index, name) in ["classify", "cause", "consequences", "agency"]
+        .iter()
+        .enumerate()
+    {
+        cfg_values.insert(format!("judge.steps.{index}"), serde_json::json!(name));
     }
     let document = serde_json::json!({
         "created_wall": "2026-01-01T00:00:00Z",
@@ -115,7 +192,16 @@ fn write_checkpoint(run_dir: &Path, version: i64, turn: i64, hour: f64) {
         "head_fingerprint": fp,
         "partitions": {
             "clock": { "hour": hour, "turn": turn },
-            "cfg": { "values": {}, "numbers": agents_numbers, "flags": { "weather.enabled": false }, "seed": 7 },
+            "cfg": {
+                "values": cfg_values,
+                "numbers": agents_numbers,
+                "flags": {
+                    "weather.enabled": false,
+                    "judge.votes_high_enabled": false,
+                    "economy.pitch_vote_enabled": false
+                },
+                "seed": 7
+            },
         },
         "prev_fingerprint": fp,
         "producer": "kernel_store.checkpoint",
@@ -178,7 +264,11 @@ fn version_mismatch_is_reported_fieldwise() {
 fn normal_checkpoint_resumes_and_keeps_writing() {
     let dir = temp_dir("resume_ok");
     let af_world = dir.join("af_world.json");
-    fs::write(&af_world, "{}").unwrap();
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
     write_checkpoint(&dir, SCHEMA_VERSION, 3, 8.0);
 
     let rt = runtime();
@@ -204,6 +294,86 @@ fn normal_checkpoint_resumes_and_keeps_writing() {
         }
         Err(err) => panic!("恢复后的回合必须跑得通，实得 {err:?}"),
     }
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// `meta.json` 指向旧档时，即使目录里还有更新的孤立档，恢复也必须跟链头走。
+#[test]
+fn resume_honors_meta_json_over_newer_archive() {
+    let dir = temp_dir("resume_meta");
+    let af_world = dir.join("af_world.json");
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
+    write_checkpoint(&dir, SCHEMA_VERSION, 3, 8.0);
+    let snap = world::asm::world::snapshot_dir(&dir);
+    let older = fs::read_to_string(snap.join("checkpoint-1-0.json")).unwrap();
+    let mut newer_doc: serde_json::Value = serde_json::from_str(&older).unwrap();
+    newer_doc["round_no"] = serde_json::json!(9);
+    newer_doc["created_wall"] = serde_json::json!("2026-01-02T00:00:00Z");
+    newer_doc["head_fingerprint"] = serde_json::json!(format!("sha256:{}", "1".repeat(64)));
+    fs::write(
+        snap.join("checkpoint-1-9.json"),
+        serde_json::to_string(&newer_doc).unwrap(),
+    )
+    .unwrap();
+    let older_doc: serde_json::Value = serde_json::from_str(&older).unwrap();
+    let meta = serde_json::json!({
+        "version": SCHEMA_VERSION.to_string(),
+        "generation": older_doc["generation"],
+        "created_wall": older_doc["created_wall"],
+        "head_fingerprint": older_doc["head_fingerprint"],
+        "prev_fingerprint": older_doc["prev_fingerprint"],
+    });
+    fs::write(
+        snap.join("meta.json"),
+        serde_json::to_string(&meta).unwrap(),
+    )
+    .unwrap();
+
+    let world = runtime().block_on(resume(&dir, &FAKE)).unwrap();
+    assert_eq!(world.turn(), 3);
+    drop(world);
+    let _ = fs::remove_dir_all(&snap);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 恢复必须保留档内小时，不得改写成装配缺省起点。
+#[test]
+fn resume_keeps_checkpoint_hour() {
+    let dir = temp_dir("resume_hour");
+    let af_world = dir.join("af_world.json");
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
+    write_checkpoint(&dir, SCHEMA_VERSION, 3, 11.0);
+    let world = runtime().block_on(resume(&dir, &FAKE)).unwrap();
+    assert_eq!(world.clock_snapshot(), (0, Some(11.0), 3));
+    drop(world);
+    let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 档内小时为未知时，恢复后仍保持 `None`。
+#[test]
+fn resume_keeps_unknown_checkpoint_hour() {
+    let dir = temp_dir("resume_hour_none");
+    let af_world = dir.join("af_world.json");
+    fs::write(
+        &af_world,
+        "{\"version\":1,\"producer\":\"world_asm.test\",\"world_class\":{\"era\":\"架空\"},\"world_rules\":[],\"world_baseline\":{},\"world_chain\":\"\"}",
+    )
+    .unwrap();
+    write_checkpoint_hour(&dir, SCHEMA_VERSION, 3, None);
+    let world = runtime().block_on(resume(&dir, &FAKE)).unwrap();
+    assert_eq!(world.clock_snapshot().1, None);
+    assert_eq!(world.turn(), 3);
+    drop(world);
     let _ = fs::remove_dir_all(world::asm::world::snapshot_dir(&dir));
     let _ = fs::remove_dir_all(&dir);
 }

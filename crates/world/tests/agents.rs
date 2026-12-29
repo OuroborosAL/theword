@@ -240,6 +240,24 @@ fn build_agent_writes_state_entries() {
     assert!(fx.store.state_mut().read("agent/丙/aggression").is_some());
 }
 
+/// 建档后 `agent/{name}/persona` 可读，且能还原为 L1 `Persona`。
+#[test]
+fn build_agent_writes_readable_persona_key() {
+    let mut fx = open_store("agent-persona");
+    let mut ledger = Ledger::new();
+    let expected = persona();
+    agents::build_agent("壬", &expected, &when(), &cfg(), &mut fx.store, &mut ledger).unwrap();
+    let stored = fx
+        .store
+        .state_mut()
+        .read("agent/壬/persona")
+        .expect("建档必须落 agent/{name}/persona");
+    let parsed: Persona = serde_json::from_value(stored.value.clone()).unwrap();
+    assert_eq!(parsed.freud_id, expected.freud_id);
+    assert_eq!(parsed.jung_archetype, expected.jung_archetype);
+    assert_eq!(parsed.consistency_rules, expected.consistency_rules);
+}
+
 /// `tick_needs` 在同一 `hours` 下逐字可复现；四键各衰减一次并 clamp 到 `[0, 1]`。
 #[test]
 fn tick_needs_is_reproducible_and_clamped() {

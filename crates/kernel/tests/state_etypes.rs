@@ -206,3 +206,59 @@ fn who_只进状态原子不进_entry() {
         "状态原子缺 type=state：{atoms}"
     );
 }
+
+/// 写入 `entries["clock"]` 后，快照顶层钟与 `Store::clock` 必须跟上活回合。
+#[test]
+fn 写入活钟条目后快照回合不再停在零() {
+    let dir = temp_dir("clock-write");
+    let mut store = open_store(&dir);
+    assert_eq!(store.state().turn, 0);
+
+    store
+        .write_entry(
+            "clock",
+            &json!({ "turn": 4, "hour": 9.5, "day": 2, "tick": 0 }),
+            "engine",
+        )
+        .unwrap();
+
+    assert_eq!(store.state().turn, 4);
+    assert_eq!(store.state().hour, Some(9.5));
+    assert_eq!(store.clock(), (4, Some(9.5), 0));
+
+    let stream = Arc::new(Stream::open(&dir).unwrap());
+    let reopened = Store::open(&dir, stream).unwrap();
+    assert_eq!(reopened.state().turn, 4);
+    assert_eq!(reopened.clock(), (4, Some(9.5), 0));
+}
+
+/// 磁盘上仍是冻结 `turn = 0`、但 `entries["clock"]` 已是活钟时，开仓后内存面跟活钟。
+#[test]
+fn 开仓时冻结快照按活钟条目对齐() {
+    let dir = temp_dir("clock-stale-disk");
+    {
+        let mut store = open_store(&dir);
+        store
+            .write_entry(
+                "clock",
+                &json!({ "turn": 3, "hour": null, "day": 1, "tick": 0 }),
+                "engine",
+            )
+            .unwrap();
+    }
+
+    let path = dir.join("state.json");
+    let mut on_disk: Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    on_disk["turn"] = json!(0);
+    on_disk["hour"] = Value::Null;
+    std::fs::write(&path, serde_json::to_string(&on_disk).unwrap()).unwrap();
+
+    let store = open_store(&dir);
+    assert_eq!(
+        store.state().turn,
+        3,
+        "开仓必须用 entries[\"clock\"] 覆盖冻结的快照回合"
+    );
+    assert_eq!(store.clock().0, 3);
+}

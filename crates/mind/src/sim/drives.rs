@@ -152,8 +152,13 @@ pub struct Record {
 }
 
 /// 目标强度：该类目标对应的供给匮乏量（真值，恒在 `0..=1`）。
+///
+/// 供给非有限（`NaN` / `±inf`）时强度记 `0`，不生成目标。
 fn goal_strength(drive: &Drive, kind: Aim) -> f32 {
     let supply = supply_of(drive.needs, kind);
+    if !supply.is_finite() {
+        return 0.0;
+    }
     (1.0 - supply).clamp(0.0, 1.0)
 }
 
@@ -204,12 +209,15 @@ pub fn apply_insight(
 /// `threshold` 越界（`< 0` 或 `> 1`）按闭区间钳制；返回本轮真正新生成的目标文案（顺序
 /// 即 [`Aim::ALL`] 的表序，确定性）。
 pub fn spawn_goals_if_threshold(drive: &mut Drive, threshold: f32) -> Vec<String> {
+    if !threshold.is_finite() {
+        return Vec::new();
+    }
     let floor = threshold.clamp(0.0, 1.0);
     let mut spawned: Vec<String> = Vec::new();
     for kind in Aim::ALL.iter().copied() {
         let strength = goal_strength(drive, kind);
-        // 强度取真值：零强度（供给已满）不生成；未越阈不生成。
-        if strength <= 0.0 || strength < floor {
+        // 强度取真值：零强度（供给已满或非有限）不生成；未越阈不生成。
+        if !strength.is_finite() || strength <= 0.0 || strength < floor {
             continue;
         }
         let prefix = prefix_of(kind);

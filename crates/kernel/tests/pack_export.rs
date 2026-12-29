@@ -19,11 +19,11 @@ use std::path::{Path, PathBuf};
 use kernel::schema::material_pack::{
     Anxiety, Authority, Debt, Needs, Persona, Row, project_log_tail,
 };
-use kernel::schema::model::{Atom, Edge, Event, Snapshot, When};
+use kernel::schema::model::{Atom, Edge, Entry, Event, Snapshot, When};
 use kernel::schema::port::{Ctx, Kind, Loud, Sink};
 use kernel::schema::value::canonical_json;
 use kernel::store::Error;
-use kernel::store::pack_export::{Inputs, export_pack};
+use kernel::store::pack_export::{Inputs, export_pack, export_pack_with_day};
 use serde_json::{Value, json};
 use support::assert_matches;
 
@@ -469,4 +469,104 @@ fn 内容指纹两次导出相等() {
 
     assert_eq!(first.material_digest(), second.material_digest());
     assert_eq!(first.contract_digest(), second.contract_digest());
+}
+
+/// 活钟条目（引擎提交后写入的 `entries["clock"]`）。
+fn clock_entry(turn: i64, hour: Option<f64>, tick: i64, day: Option<u32>) -> Entry {
+    Entry {
+        value: json!({
+            "turn": turn,
+            "hour": hour,
+            "tick": tick,
+            "day": day,
+        }),
+        etype: String::from("map"),
+        rev: 1,
+        last_aid: None,
+    }
+}
+
+/// 冻结快照 `turn = 0`、事件已走到活回合时，导出必须跟 `entries["clock"]` 的活钟，
+/// 不得把 pack.clock / world_state 停在 0。
+#[test]
+fn 冻结快照导出跟活钟条目而不停在回合零() {
+    let dir = temp_dir("live-clock");
+    let events = base_events();
+    let atoms = vec![atom(1)];
+    let edges = vec![edge(1, 2)];
+    let mut state = snapshot();
+    state.turn = 0;
+    state.hour = None;
+    state.tick = 0;
+    state
+        .entries
+        .insert(String::from("clock"), clock_entry(2, Some(8.0), 0, Some(1)));
+    let rows = vec![row()];
+
+    let mut sink = Dummy::default();
+    let pack = export_pack(
+        inputs(&dir, &events, &atoms, &edges, &state, &rows),
+        None,
+        &mut sink,
+    )
+    .unwrap();
+
+    assert_eq!(pack.clock().turn, 2, "导出钟必须是活回合，不是冻结的 0");
+    assert_eq!(pack.clock().hour, Some(8.0));
+    assert_eq!(pack.world_state().turn, 2);
+    assert_eq!(pack.clock().day, Some(1), "调用方未给日序时从活钟条目取");
+}
+
+/// 调用方不传 `day` 时，导出不得丢掉活钟条目里的日序。
+#[test]
+fn 未传日序时从活钟条目补上_clock_day() {
+    let dir = temp_dir("day-from-entry");
+    let events = base_events();
+    let atoms = vec![atom(1)];
+    let edges = vec![edge(1, 2)];
+    let mut state = snapshot();
+    state
+        .entries
+        .insert(String::from("clock"), clock_entry(2, Some(8.0), 0, Some(3)));
+    let rows = vec![row()];
+
+    let mut sink = Dummy::default();
+    let pack = export_pack_with_day(
+        inputs(&dir, &events, &atoms, &edges, &state, &rows),
+        None,
+        None,
+        &mut sink,
+    )
+    .unwrap();
+
+    assert_eq!(pack.clock().day, Some(3));
+    let on_disk: Value =
+        serde_json::from_str(&std::fs::read_to_string(dir.join("material_pack.json")).unwrap())
+            .unwrap();
+    assert_eq!(on_disk["clock"]["day"], json!(3));
+}
+
+/// 事件回合超前于装配钟时导出 fail-closed，不落半份档。
+#[test]
+fn 事件回合超前于装配钟_导出被拒() {
+    let dir = temp_dir("event-ahead");
+    let events = base_events();
+    let atoms = vec![atom(1)];
+    let edges = vec![edge(1, 2)];
+    let mut state = snapshot();
+    state.turn = 0;
+    let rows = vec![row()];
+
+    let mut sink = Dummy::default();
+    let err = export_pack(
+        inputs(&dir, &events, &atoms, &edges, &state, &rows),
+        None,
+        &mut sink,
+    )
+    .unwrap_err();
+    assert_matches!(err, Error::Schema(_));
+    assert!(
+        !dir.join("material_pack.json").exists(),
+        "被拒的导出不得落盘"
+    );
 }

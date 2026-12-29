@@ -76,9 +76,9 @@ pub mod error {
     #[derive(Debug, thiserror::Error)]
     #[non_exhaustive]
     pub enum Error {
-        /// 传输层失败（`reqwest` 错误面）。
+        /// 传输层失败（进程内 HTTP 客户端错误面）。
         #[error(transparent)]
-        Transport(#[from] reqwest::Error),
+        Transport(#[from] crate::transport::HttpError),
         /// 非 2xx 且未命中「值得重试的拒绝」的响应（状态码映射的兜底变体）。
         #[error("bad status {status}: {body_head}")]
         BadStatus {

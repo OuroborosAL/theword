@@ -66,6 +66,9 @@ impl World {
     }
 
     /// 建档期开局资产注入（经 `crate::mech::economy::Deps::transact("import", ...)` 合法入账）。
+    ///
+    /// 组合根应经 [`World::new_with_opening_assets`] 在装配事务内调用本方法：入账失败时
+    /// 装配入口会清掉本次流件，避免半成品运行目录挡住重试。
     pub fn credit_opening_assets(
         &mut self,
         who: &str,
@@ -163,25 +166,76 @@ impl World {
         Ok(true)
     }
 
-    /// 死后遗产清算（严格守恒：先偿还存活债权人 `open`/`overdue` 债务，余产转同阵营存活继承人或 `"world"` 公共账户）。
+    /// 死后遗产清算（严格守恒：先取出存款、偿还银行贷款与存活债权人 `open`/`overdue` 债务，
+    /// 余产转同阵营存活继承人或 `"world"` 公共账户）。债务状态只在对应交割成功后改写。
     fn liquidate_estate(&mut self, deceased: &str, when: &When) -> String {
+        let mut notes: Vec<String> = Vec::new();
+        let bank_name = format!("bank:{deceased}");
+
+        let deposit = self.economy.deposit_of(deceased);
+        if deposit > 0 {
+            let mut deps = EconomyDeps {
+                sink: &mut self.sink,
+                store: &mut self.store,
+                economy: &mut self.economy,
+                space: Some(&self.space),
+                worldview: self.worldview.as_ref(),
+            };
+            if deps
+                .transact(
+                    "withdraw",
+                    &bank_name,
+                    deceased,
+                    crate::mech::economy::MONEY,
+                    deposit,
+                    when,
+                )
+                .is_ok()
+            {
+                notes.push(format!("取存款{deposit}"));
+            }
+        }
+
+        let loan = self.economy.loan_of(deceased);
+        let cash_for_loan = self.economy.cash_of(deceased);
+        if loan > 0 && cash_for_loan > 0 {
+            let pay = cash_for_loan.min(loan);
+            let mut deps = EconomyDeps {
+                sink: &mut self.sink,
+                store: &mut self.store,
+                economy: &mut self.economy,
+                space: Some(&self.space),
+                worldview: self.worldview.as_ref(),
+            };
+            if deps
+                .transact(
+                    "repay_loan",
+                    deceased,
+                    &bank_name,
+                    crate::mech::economy::MONEY,
+                    pay,
+                    when,
+                )
+                .is_ok()
+            {
+                notes.push(format!("还贷{pay}"));
+            }
+        }
+
         let mut remaining: std::collections::BTreeMap<String, i64> = self
             .economy
             .balances_of(deceased)
             .into_iter()
             .filter(|(k, v)| *v > 0 && !k.starts_with("bank."))
             .collect();
-        if remaining.is_empty() {
-            return String::new();
-        }
-        let mut notes: Vec<String> = Vec::new();
-        // 1. 按 (creditor, good) 汇总偿还存活债权人债务（避免同回合幂等键冲突）。
+
+        // 按 (creditor, good) 汇总拟还额；债务状态留到交割成功后再改。
         let mut debts = self.agent_debts(deceased);
         let mut repay_plan: std::collections::BTreeMap<(String, String), i64> =
             std::collections::BTreeMap::new();
-        let mut debts_changed = false;
-        for item in &mut debts {
-            let Some(obj) = item.as_object_mut() else {
+        let mut planned: Vec<(usize, String, String, i64, i64)> = Vec::new();
+        for (idx, item) in debts.iter().enumerate() {
+            let Some(obj) = item.as_object() else {
                 continue;
             };
             let status = obj
@@ -209,10 +263,12 @@ impl World {
                 .get("qty")
                 .and_then(serde_json::Value::as_i64)
                 .unwrap_or(0);
-            if qty <= 0 || creditor == deceased || creditor == "bank" {
+            if qty <= 0 || creditor == deceased {
                 continue;
             }
-            let creditor_ok = creditor == PUBLIC_ESTATE_ACCOUNT || self.agent_alive(&creditor);
+            let creditor_ok = creditor == PUBLIC_ESTATE_ACCOUNT
+                || creditor == "bank"
+                || self.agent_alive(&creditor);
             if !creditor_ok {
                 continue;
             }
@@ -222,33 +278,68 @@ impl World {
             }
             let pay = avail.min(qty);
             *remaining.entry(good.clone()).or_insert(0) -= pay;
-            *repay_plan.entry((creditor, good)).or_insert(0) += pay;
+            *repay_plan
+                .entry((creditor.clone(), good.clone()))
+                .or_insert(0) += pay;
+            planned.push((idx, creditor, good, pay, qty));
+        }
+
+        let mut succeeded: std::collections::BTreeSet<(String, String)> =
+            std::collections::BTreeSet::new();
+        for ((creditor, good), qty) in repay_plan {
+            if qty <= 0 {
+                continue;
+            }
+            let ok = if creditor == "bank" {
+                if good != crate::mech::economy::MONEY {
+                    false
+                } else {
+                    let mut deps = EconomyDeps {
+                        sink: &mut self.sink,
+                        store: &mut self.store,
+                        economy: &mut self.economy,
+                        space: Some(&self.space),
+                        worldview: self.worldview.as_ref(),
+                    };
+                    deps.transact("confiscate", deceased, "", &good, qty, when)
+                        .is_ok()
+                }
+            } else {
+                let mut deps = EconomyDeps {
+                    sink: &mut self.sink,
+                    store: &mut self.store,
+                    economy: &mut self.economy,
+                    space: Some(&self.space),
+                    worldview: self.worldview.as_ref(),
+                };
+                deps.transact("repay", deceased, &creditor, &good, qty, when)
+                    .is_ok()
+            };
+            if ok {
+                succeeded.insert((creditor.clone(), good.clone()));
+                notes.push(format!("还{creditor}{good}{qty}"));
+            } else {
+                *remaining.entry(good).or_insert(0) += qty;
+            }
+        }
+
+        let mut debts_changed = false;
+        for (idx, creditor, good, pay, qty) in planned {
+            if !succeeded.contains(&(creditor, good.clone())) {
+                continue;
+            }
+            let Some(obj) = debts
+                .get_mut(idx)
+                .and_then(serde_json::Value::as_object_mut)
+            else {
+                continue;
+            };
             if pay == qty {
                 obj.insert("status".to_string(), serde_json::Value::from("settled"));
             } else {
                 obj.insert("qty".to_string(), serde_json::Value::from(qty - pay));
             }
             debts_changed = true;
-        }
-        for ((creditor, good), qty) in repay_plan {
-            if qty <= 0 {
-                continue;
-            }
-            let mut deps = EconomyDeps {
-                sink: &mut self.sink,
-                store: &mut self.store,
-                economy: &mut self.economy,
-                space: Some(&self.space),
-                worldview: self.worldview.as_ref(),
-            };
-            if deps
-                .transact("repay", deceased, &creditor, &good, qty, when)
-                .is_ok()
-            {
-                notes.push(format!("还{creditor}{good}{qty}"));
-            } else {
-                *remaining.entry(good).or_insert(0) += qty;
-            }
         }
         if debts_changed
             && self
@@ -265,7 +356,7 @@ impl World {
                 &format!("estate debt update failed ({deceased})"),
             );
         }
-        // 2. 确定剩余遗产继承人：同阵营存活角色，否则公共账户 `"world"`。
+
         let dead_faction = self.agent_faction(deceased);
         let mut heir = PUBLIC_ESTATE_ACCOUNT.to_string();
         if let Some(ref fac) = dead_faction {
@@ -411,7 +502,7 @@ impl World {
             if !self.agent_alive(&name) || shortfall <= 0 {
                 continue;
             }
-            self.record_debt(&name, "world", crate::mech::economy::MONEY, shortfall);
+            self.record_or_increase_upkeep_debt(&name, shortfall);
             self.adjust_reputation(&name, -0.02);
             notes.push(format!("{name}:upkeep_debt={shortfall}"));
         }
@@ -420,7 +511,7 @@ impl World {
             if !self.agent_alive(&name) || unpaid <= 0 {
                 continue;
             }
-            self.record_debt(&name, "bank", crate::mech::economy::MONEY, unpaid);
+            self.record_or_increase_creditor_debt(&name, "bank", unpaid);
             notes.push(format!("{name}:interest_debt={unpaid}"));
         }
         // 4. 扫描逾期未还债务 → 置 `overdue`、罚声誉、降债权人信任、唤醒债权人 Reaction。
@@ -497,8 +588,14 @@ impl World {
                         && creditor != "bank"
                         && self.agent_alive(&creditor)
                     {
-                        let next_trust =
+                        let raw_trust =
                             (self.agent_trust(&creditor, &debtor) - 0.15).clamp(-1.0, 1.0);
+                        let next_trust =
+                            if raw_trust.abs() < kernel::schema::tuning::KERNEL_SCHEMA_VALUE_EPS {
+                                0.0
+                            } else {
+                                raw_trust
+                            };
                         if self
                             .store
                             .write_entry(
@@ -578,6 +675,17 @@ impl World {
         good: &str,
         qty: i64,
     ) -> Result<(), Error> {
+        if !self.trade_endpoint_alive(src) || !self.trade_endpoint_alive(dst) {
+            return Err(Error::Config);
+        }
+        if mode != "steal"
+            && !src.starts_with("bank:")
+            && !dst.starts_with("bank:")
+            && src != dst
+            && self.agent_location(src) != self.agent_location(dst)
+        {
+            return Err(Error::Config);
+        }
         let when = When {
             turn: self.clock.turn(),
             hour: self.clock.hour(),
@@ -597,16 +705,119 @@ impl World {
         Ok(())
     }
 
-    /// 经济守恒对账（委托 `world::mech::audit::Audit::check_conservation_inclusive` 唯一口径，
-    /// 涵盖 `turn == 0` 建档期入账与首回合结算；事件流尚未创建时视为无账行 `Ok(())`）。
+    /// 交易端点存活：`bank:` / 空名不按角色死亡拦截；在册角色须仍存活。
+    fn trade_endpoint_alive(&mut self, name: &str) -> bool {
+        let name = name.trim();
+        if name.is_empty() || name.starts_with("bank:") {
+            return true;
+        }
+        self.agent_alive(name)
+    }
+
+    /// 把本回合未付维持费并入既有未清的 `world` 维持债；没有则新记一笔。
+    fn record_or_increase_upkeep_debt(&mut self, debtor: &str, qty: i64) {
+        self.record_or_increase_creditor_debt(debtor, "world", qty);
+    }
+
+    /// 把未付金额并入同一债权人的未清钱债；没有则新记一笔。
+    fn record_or_increase_creditor_debt(&mut self, debtor: &str, creditor_name: &str, qty: i64) {
+        if qty <= 0 {
+            return;
+        }
+        let mut debts = self.agent_debts(debtor);
+        let mut found = false;
+        for item in &mut debts {
+            let Some(obj) = item.as_object_mut() else {
+                continue;
+            };
+            let creditor = obj
+                .get("creditor")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let good = obj
+                .get("good")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("");
+            let status = obj
+                .get("status")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("open");
+            if creditor == creditor_name
+                && good == crate::mech::economy::MONEY
+                && (status == "open" || status == "overdue")
+            {
+                let old = obj
+                    .get("qty")
+                    .and_then(serde_json::Value::as_i64)
+                    .unwrap_or(0);
+                obj.insert(
+                    "qty".to_string(),
+                    serde_json::Value::from(old.saturating_add(qty)),
+                );
+                found = true;
+                break;
+            }
+        }
+        if !found {
+            self.record_debt(debtor, creditor_name, crate::mech::economy::MONEY, qty);
+            return;
+        }
+        if self
+            .store
+            .write_entry(
+                &format!("agent/{debtor}/debts"),
+                &serde_json::Value::Array(debts),
+                "engine",
+            )
+            .is_err()
+        {
+            self.record_degrade(
+                kernel::schema::port::Kind::StoreCorruptRow,
+                &format!("upkeep debt update failed ({debtor})"),
+            );
+        } else {
+            self.last_metrics.debts_added = self.last_metrics.debts_added.saturating_add(1);
+        }
+    }
+
+    /// 经济守恒对账：账行方程 + 回放余额对内存账 + 状态镜像；缺 `events.jsonl` 且账面非空则失败。
+    /// 全新装配、尚无交割且账面为零时，缺流件仍视为守恒。
     pub fn check_conservation(&self) -> Result<(), Error> {
-        if !self.run_dir.join("events.jsonl").exists() {
+        let events_path = self.run_dir.join("events.jsonl");
+        let state_nonzero = state_economy_nonzero(&self.run_dir);
+        if !events_path.exists() {
+            if self.economy.has_nonzero_books() || state_nonzero {
+                return Err(Error::Config);
+            }
             return Ok(());
         }
         let hi_round = u64::try_from(self.clock.turn().max(0)).unwrap_or(0);
         crate::mech::audit::Audit::new(&self.run_dir)
             .check_conservation_inclusive(0, hi_round)
-            .map_err(|_| Error::Config)
+            .map_err(|_| Error::Config)?;
+        self.check_books_match_ledger_and_state()
+    }
+
+    /// 回放账行重建余额，并与内存账、`state.json` 镜像对账。
+    fn check_books_match_ledger_and_state(&self) -> Result<(), Error> {
+        let log = kernel::store::eventlog::Log::open_readonly(&self.run_dir)
+            .map_err(|_| Error::Config)?;
+        let mut ledger_events = Vec::new();
+        for row in log.iter() {
+            let event = row.map_err(|_| Error::Config)?;
+            if event.kind == kernel::schema::consts::Axis::Ledger.as_str() {
+                ledger_events.push(event);
+            }
+        }
+        let mut replayed = Economy::new(self.economy.cfg().clone());
+        let (_applied, skipped) = replayed.replay_from_ledger_events(&ledger_events);
+        if skipped > 0 || !self.economy.books_eq(&replayed) {
+            return Err(Error::Config);
+        }
+        if !state_matches_economy(&self.run_dir, &self.economy) {
+            return Err(Error::Config);
+        }
+        Ok(())
     }
 
     /// 将主干运行期可恢复拒绝/异常显式记入本世界降级账本（避免仅 `eprintln!` 留盲区）。
@@ -622,4 +833,95 @@ impl World {
         };
         kernel::schema::port::Sink::degrade(&mut self.sink, kind, ctx, note);
     }
+}
+
+/// `state.json` 里是否有非零经济镜像。
+fn state_economy_nonzero(run_dir: &std::path::Path) -> bool {
+    let Some(entries) = read_state_entries(run_dir) else {
+        return false;
+    };
+    entries.iter().any(|(key, value)| {
+        key.starts_with("economy/") && value.as_i64().is_some_and(|qty| qty != 0)
+    })
+}
+
+/// 状态镜像与内存账在「缺键读 0」口径下是否一致。
+fn state_matches_economy(run_dir: &std::path::Path, economy: &Economy) -> bool {
+    let Some(entries) = read_state_entries(run_dir) else {
+        return !economy.has_nonzero_books();
+    };
+    let mut names: std::collections::BTreeSet<String> =
+        economy.account_names().into_iter().collect();
+    for key in entries.keys() {
+        if let Some(rest) = key.strip_prefix("economy/")
+            && let Some((name, _)) = rest.split_once('/')
+        {
+            names.insert(name.to_string());
+        }
+    }
+    for name in names {
+        let money_key = format!("economy/{name}/money");
+        let state_money = entries
+            .get(&money_key)
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        if state_money != economy.cash_of(&name) {
+            return false;
+        }
+        let deposit_key = format!("economy/{name}/bank/deposit");
+        let state_deposit = entries
+            .get(&deposit_key)
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        if state_deposit != economy.deposit_of(&name) {
+            return false;
+        }
+        let loan_key = format!("economy/{name}/bank/loan");
+        let state_loan = entries
+            .get(&loan_key)
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or(0);
+        if state_loan != economy.loan_of(&name) {
+            return false;
+        }
+        let hold_prefix = format!("economy/{name}/holding/");
+        let mut goods: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+        for key in entries.keys() {
+            if let Some(good) = key.strip_prefix(&hold_prefix) {
+                goods.insert(good.to_string());
+            }
+        }
+        for good in [
+            crate::mech::economy::FOOD,
+            crate::mech::economy::MATERIAL,
+            crate::mech::economy::MONEY,
+        ] {
+            goods.insert(good.to_string());
+        }
+        for good in goods {
+            let state_hold = entries
+                .get(&format!("{hold_prefix}{good}"))
+                .and_then(serde_json::Value::as_i64)
+                .unwrap_or(0);
+            if state_hold != economy.holding_of(&name, &good) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// 读 `state.json` 的条目值表；缺件或坏档返回 `None`。
+fn read_state_entries(
+    run_dir: &std::path::Path,
+) -> Option<std::collections::BTreeMap<String, serde_json::Value>> {
+    let text = std::fs::read_to_string(run_dir.join("state.json")).ok()?;
+    let snapshot: kernel::schema::model::Snapshot = serde_json::from_str(&text).ok()?;
+    Some(
+        snapshot
+            .entries
+            .into_iter()
+            .map(|(key, entry)| (key, entry.value))
+            .collect(),
+    )
 }

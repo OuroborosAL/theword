@@ -31,7 +31,7 @@ pub(crate) struct RawReply {
 
 /// 增量读取 HTTP 应答体，强制 `budget` 与 `limit` 字节上限。
 pub(super) async fn read_limited_bytes(
-    response: reqwest::Response,
+    response: super::http::Response,
     budget: Duration,
     limit: usize,
 ) -> Result<Vec<u8>, Error> {

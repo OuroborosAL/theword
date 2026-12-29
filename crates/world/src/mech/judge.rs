@@ -241,6 +241,9 @@ impl Judge {
         let k = votes_of(&cfg)?;
         let mut tickets: Vec<Ticket> = Vec::new();
         for vote in 0..k {
+            if ctx.cancel.is_cancelled() {
+                return Err(cancel_error());
+            }
             tickets.push(self.vote(ctx, plan, port, vote).await?);
         }
         let tally = tally(&tickets);
@@ -299,13 +302,23 @@ impl Judge {
             total: slots_total,
             used: 0,
         };
-        // 步序取自配置快照的 judge 段（`cfg.judge.steps`；表外步名在装配期即拒）。
+        // 步序取自配置快照的 judge 段（`cfg.judge.steps`；表外 / 残缺 / 乱序在读取面即拒）。
         let judge_cfg = ctx.cfg.judge().map_err(config_error)?;
+        if judge_cfg.steps.as_slice() != Step::ALL {
+            return Err(Error::Config {
+                origin: PathBuf::from("judge.steps"),
+                line: 0,
+                why: Config::OutOfRange { key: "judge.steps" },
+            });
+        }
         let mut classify: Option<Classify> = None;
         let mut cause = String::new();
         let mut consequences: Vec<String> = Vec::new();
         let mut agency: BTreeMap<String, String> = BTreeMap::new();
         for step in judge_cfg.steps.iter().copied() {
+            if ctx.cancel.is_cancelled() {
+                return Err(cancel_error());
+            }
             // ① 预算闸：取不到票 ⇒ 预算耗尽（提前返回，drop-guard 归还配额）。
             let Some(mut guard) = slots.try_acquire() else {
                 return Ok(failed(vote, Why::Budget));
@@ -316,8 +329,13 @@ impl Judge {
             let reply = match port.ask(&request).await {
                 Ok(reply) => reply,
                 // 硬失败（`Loud`）由本模块吸收成失败票，不让回合崩（§3.5 错误面）。
+                // 取消不是票面失败：上抛 Config，让回合按 RC03 口径中止。
+                Err(_) if ctx.cancel.is_cancelled() => return Err(cancel_error()),
                 Err(_) => return Ok(failed(vote, Why::Parse("loud"))),
             };
+            if ctx.cancel.is_cancelled() {
+                return Err(cancel_error());
+            }
             match step {
                 Step::Classify => {
                     let Some(parsed) = parse_classify(&reply.text, judge_cfg.drive_delta_limit)
@@ -468,6 +486,15 @@ fn reply_error() -> Error {
         origin: PathBuf::from("llm-reply"),
         line: 0,
         why: Config::Syntax { line: 0 },
+    }
+}
+
+/// 取消不是判定缺席：上抛非 `llm-reply` 的 `Error::Config`，回合按配置失败口径中止。
+fn cancel_error() -> Error {
+    Error::Config {
+        origin: PathBuf::from("cancel"),
+        line: 0,
+        why: Config::MissingKey { key: "cancel" },
     }
 }
 
@@ -625,26 +652,28 @@ fn schema_of(step: Step) -> &'static str {
     match step {
         Step::Classify => {
             concat!(
-                r#"{"type":"object","required":["result","why","defense","drive_delta","#,
+                r#"{"type":"object","additionalProperties":false,"required":["result","why","defense","drive_delta","#,
                 r#""superego_violation","confidence","evidence"],"properties":{"result":"#,
                 r#"{"type":"string","enum":["成","败"]},"why":{"type":"string"},"#,
-                r#""defense":{"type":"string"},"drive_delta":{"type":"object"},"#,
-                r#""superego_violation":{"type":"boolean"},"confidence":{"type":"number"},"#,
+                r#""defense":{"type":"string"},"drive_delta":{"type":"object","additionalProperties":false,"properties":{"#,
+                r#""libido_supply":{"type":"number"},"narcissistic_supply":{"type":"number"},"#,
+                r#""safety":{"type":"number"},"superego_pressure":{"type":"number"}}},"#,
+                r#""superego_violation":{"type":"boolean"},"confidence":{"type":"number","minimum":0,"maximum":1},"#,
                 r#""evidence":{"type":"array","items":{"type":"string"}}}}"#,
             )
         }
         Step::Cause => {
-            r#"{"type":"object","required":["cause"],"properties":{"cause":{"type":"string"}}}"#
+            r#"{"type":"object","additionalProperties":false,"required":["cause"],"properties":{"cause":{"type":"string"}}}"#
         }
         Step::Consequences => {
             concat!(
-                r#"{"type":"object","required":["items"],"properties":{"items":"#,
+                r#"{"type":"object","additionalProperties":false,"required":["items"],"properties":{"items":"#,
                 r#"{"type":"array","minItems":3,"items":{"type":"string"}}}}"#,
             )
         }
         Step::Agency => {
             concat!(
-                r#"{"type":"object","required":["answers"],"properties":{"answers":"#,
+                r#"{"type":"object","additionalProperties":false,"required":["answers"],"properties":{"answers":"#,
                 r#"{"type":"object","additionalProperties":"#,
                 r#"{"type":"string","enum":["Yes","No"]}}}}"#,
             )
