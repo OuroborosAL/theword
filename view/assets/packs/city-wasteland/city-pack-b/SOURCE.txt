@@ -1,0 +1,8 @@
+Pack: city-pack-b
+Source: https://poly.pizza/bundle/City-Pack-q11onRvPoJ
+Host: poly.pizza
+Authors: Grzybek, Poly by Google, artdelart, Quaternius, dook, Ignition Labs, Angelo Merkelkerp, Kenney, Muhammad Reyhan, David Sirera, Kay Lousberg
+License: CC-BY+CC0
+Downloaded: 2026-12-30
+GLB kept: 36
+Per-model license list: MODELS.csv

@@ -1,0 +1,46 @@
+// 封锁桥 Sealed Bridge. Graybox: a broken elevated span, barriers, wire, rain.
+scene sealed_bridge min=-36,-4,-20 max=36,16,20
+
+entity air
+  sky look=storm
+entity ground
+  terrain size=84 relief=2.4 scale=26 flat=10 seed=18 color=#4a4c48 second=#323430
+  cover none
+entity river at=0,-0.6,0
+  water size=18,40 depth=2.2 waves=0.12 color=#243830
+entity view at=8,7,16
+  camera target=0,4,0 fov=46
+entity start at=-16,0,6
+  spawn who=player
+
+entity deck_w at=-12,0,0
+  model file=road_deck.txt with="long=16 wide=8 high=6"
+entity deck_e at=12,0,0
+  model file=road_deck.txt with="long=16 wide=8 high=6 gap=1"
+entity pier_w at=-12,0,0
+  model file=pier.txt with="high=6"
+entity pier_m at=0,0,0
+  model file=pier.txt with="high=6"
+entity pier_e at=12,0,0
+  model file=pier.txt with="high=6"
+entity ramp_w at=-22,0,0
+  mesh wedge size=8,6,8 color=#5a5854 rot=0,90,0
+entity ramp_e at=22,0,0
+  mesh wedge size=8,6,8 color=#5a5854 rot=0,-90,0
+
+entity block_a at=-6,6.1,0
+  model file=barrier.txt
+entity block_b at=-6,6.1,2.2
+  model file=barrier.txt
+entity fence at=6,6.1,0 yaw=90
+  model file=fence.txt with="long=7 lean=1"
+entity wreck at=-14,6.1,1.5 yaw=12
+  model file=wreck_car.txt
+entity rubble at=2,0,3
+  model file=rubble.txt with="seed=6"
+entity glass at=-4,6.1,-1
+  model file=glass_shards.txt
+entity neon at=-8,6.1,4.2
+  model file=neon_sign.txt with="lit=0"
+entity lamp at=0,8,0
+  light point power=20 range=16 color=#c8d0c8

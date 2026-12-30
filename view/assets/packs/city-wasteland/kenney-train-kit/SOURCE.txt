@@ -1,0 +1,7 @@
+Pack: Kenney train-kit
+Source: https://kenney.nl/assets/train-kit
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB: 103
+GLTF: 0
+Texture images kept: 106

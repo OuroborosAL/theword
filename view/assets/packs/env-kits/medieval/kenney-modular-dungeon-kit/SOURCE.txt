@@ -1,0 +1,6 @@
+Pack: Kenney modular-dungeon-kit
+Setting: medieval
+Source: https://kenney.nl/assets/modular-dungeon-kit
+License: CC0
+Downloaded: 2026-12-30
+GLB files: 39

@@ -1,0 +1,38 @@
+- name: 沈砚
+  location: 茶馆
+  faction: 茶帮
+  assets:
+    money: 100
+    food: 10
+    material: 5
+  items:
+    - id: 沈砚-钥
+      name: 铜钥匙
+  persona:
+    freud.id: 谨慎求存
+    freud.core_conflict: 信任与自保
+    freud.defenses:
+      - rationalization
+    jung.archetype: 守望者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 说话克制
+- name: 周衡
+  location: 街口
+  faction: 码头帮
+  assets:
+    money: 80
+    food: 8
+    material: 4
+  items:
+    - id: 周衡-册
+      name: 账册
+  persona:
+    freud.id: 探寻真相
+    freud.core_conflict: 秩序与自由
+    freud.defenses:
+      - intellectualization
+    jung.archetype: 探索者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 重视凭据

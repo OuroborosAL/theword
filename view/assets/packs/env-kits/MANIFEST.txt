@@ -1,0 +1,22 @@
+CC0 environment kits downloaded 2026-12-30.
+Each pack folder keeps the publisher License.txt. All listed packs are Kenney, CC0 1.0.
+Checked GLB files: no Draco, meshopt, or Basis; one UV set; textures at most 2048.
+
+Wasteland / ruined high-tech city
+- wasteland/kenney-city-kit-industrial
+- wasteland/kenney-retro-urban-kit
+- wasteland/kenney-factory-kit
+- wasteland/kenney-car-kit
+- wasteland/kenney-city-kit-roads
+- wasteland/kenney-road-block-kit
+- wasteland/kenney-survival-kit
+
+Dark medieval fantasy
+- medieval/kenney-castle-kit
+- medieval/kenney-fantasy-town-kit
+- medieval/kenney-graveyard-kit
+- medieval/kenney-modular-dungeon-kit
+- medieval/kenney-retro-fantasy-kit
+- medieval/kenney-modular-cave-kit
+
+Not downloaded: Quaternius packs (Google Drive and itch.io timed out), OpenGameArt ruins and dungeon zips (incomplete, and the dungeon archive is Blender-only).

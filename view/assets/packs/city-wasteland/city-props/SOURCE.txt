@@ -1,0 +1,8 @@
+Pack: city-props
+Source: https://poly.pizza/bundle/City-Props-oiCnu8AuUP
+Host: poly.pizza
+Authors: J-Toastie
+License: CC-BY
+Downloaded: 2026-12-30
+GLB kept: 22
+Per-model license list: MODELS.csv

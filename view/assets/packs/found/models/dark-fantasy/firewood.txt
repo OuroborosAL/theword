@@ -1,0 +1,21 @@
+model firewood ground=yes
+style mat=bark
+shape logg l=0.6 r=0.08
+  bark1: cylinder r l noise=(0.006,0.05,3) sides=18 color=#6b4c34 rot=(90,0,0)
+  mirror z
+    end1: cylinder r*0.88 0.012 at=(0,0,l/2) rot=(90,0,0) mat=pine color=#d6ab6e sides=22
+    repeat k 3
+      grow: torus r*(0.2+k*0.24) 0.0024 at=(0,0,l/2+0.006) rot=(90,0,0) mat=oak color=#9c6c3a
+repeat i 4
+  a: logg r=at([0.085,0.09,0.08,0.088],i) l=0.62 at=((i-1.5)*0.176,0.086,rand(-0.03,0.03)) rot=(0,0,i*70)
+repeat i 3
+  b: logg r=at([0.088,0.082,0.09],i) l=0.62 at=((i-1)*0.176,0.235,rand(-0.03,0.03)) rot=(0,0,i*50+20)
+repeat i 2
+  c: logg r=at([0.086,0.08],i) l=0.62 at=((i-0.5)*0.176,0.383,rand(-0.03,0.03)) rot=(0,0,i*80+40)
+d: logg r=0.084 l=0.62 at=(0,0.53,0.01)
+mirror x
+  mirror z
+    stake: cylinder 0.018 0.66 at=(0.4,0.33,0.2) mat=oak
+  foot: box (0.05,0.03,0.5) at=(0.4,0.02,0) mat=oak
+mirror z
+  base: box (0.9,0.026,0.05) at=(0,0.013,0.2) mat=oak

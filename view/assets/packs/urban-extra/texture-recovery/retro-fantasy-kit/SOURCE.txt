@@ -1,0 +1,6 @@
+﻿Pack: Kenney retro-fantasy-kit texture recovery
+Source: https://kenney.nl/assets/retro-fantasy-kit
+License: CC0 1.0
+Downloaded: 2026-12-30
+PNG files: 10
+Note: Recovered GLB sidecar textures only. Live env-kits GLBs were not rewritten.

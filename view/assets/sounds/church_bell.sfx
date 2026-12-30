@@ -1,0 +1,4 @@
+sound church_bell seed 1 gain 0.62 stereo reverb 3 reverb_mix 0.22 room 30
+modal bell gain 1 freq 233 decay 5 hard 0.6 damp 0.35
+sine gain 0.4 freq 116.5 decay 4.5 trem_hz 0.9 trem 0.25
+noise gain 0.2 decay 0.03 band 1500

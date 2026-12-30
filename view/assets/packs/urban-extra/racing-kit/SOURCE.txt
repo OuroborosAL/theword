@@ -1,0 +1,7 @@
+﻿Pack: Kenney racing-kit
+Source: https://kenney.nl/assets/racing-kit
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 112
+PNG files: 0
+Note: Road barriers, billboards, and racing/urban street props. Kenney GLB zip.

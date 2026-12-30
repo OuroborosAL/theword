@@ -994,10 +994,17 @@ impl World {
             if from == to {
                 return Ok(0);
             }
-            let max_len = self.places.len().saturating_mul(2).max(2);
-            match self.space.path(&from, &to, max_len) {
-                Ok(Some(path)) => path.len().saturating_sub(1),
-                _ => return Err(Error::Config),
+            if let Some(hops) = road_hops(&self.run_dir, &cur, dest) {
+                if hops == 0 {
+                    return Err(Error::Config);
+                }
+                hops
+            } else {
+                let max_len = self.places.len().saturating_mul(2).max(2);
+                match self.space.path(&from, &to, max_len) {
+                    Ok(Some(path)) => path.len().saturating_sub(1),
+                    _ => return Err(Error::Config),
+                }
             }
         } else {
             0
@@ -1715,6 +1722,36 @@ const COURT_ROW: i32 = 2;
 /// `Space` 契约不要求高度为 1。高度 1 的开敞行上未阻光格全在边界，室内掩膜会塌成全室外；
 /// 这里改用高度 5 的二维网格：地点仍落在 `Cell(0, idx, 0)` 以保持注册与既有 `[z, x, y]`
 /// 落盘，内院用墙围合，使室内格可被掩膜认出。
+/// `roads.yaml` 若存在，移动只走这些道路；缺文件时仍用格子寻路。
+fn road_hops(run_dir: &std::path::Path, from: &str, dest: &str) -> Option<usize> {
+    let raw = std::fs::read_to_string(run_dir.join("roads.yaml")).ok()?;
+    let roads: Vec<[String; 2]> = yaml_serde::from_str(&raw).ok()?;
+    if roads.is_empty() {
+        return None;
+    }
+    let mut adj: std::collections::BTreeMap<String, Vec<String>> = std::collections::BTreeMap::new();
+    for [a, b] in roads {
+        adj.entry(a.clone()).or_default().push(b.clone());
+        adj.entry(b).or_default().push(a);
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut queue = std::collections::VecDeque::from([(from.to_string(), 0usize)]);
+    seen.insert(from.to_string());
+    while let Some((here, hops)) = queue.pop_front() {
+        if here == dest {
+            return Some(hops.max(1));
+        }
+        if let Some(nexts) = adj.get(&here) {
+            for next in nexts {
+                if seen.insert(next.clone()) {
+                    queue.push_back((next.clone(), hops + 1));
+                }
+            }
+        }
+    }
+    Some(0)
+}
+
 fn build_space_with_places(place_count: usize, places: &[String]) -> Result<Space, Error> {
     let n = place_count.max(places.len()).max(1);
     // 内院至少要有一格不贴左右边界，故宽度下限为 3。

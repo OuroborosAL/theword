@@ -1,0 +1,4 @@
+sound blast_small seed 1 gain 0.72 drive 0.3 reverb 0.9 reverb_mix 0.15
+noise gain 1.1 attack 0.001 decay 0.4 low 5200 low_end 260 color 0.4
+sine gain 1 freq 140 freq_end 36 sweep 0.2 decay 0.4
+bursts at 0.06 gain 0.35 freq 700 freq_end 4500 decay 0.5 density 70 grain 0.015

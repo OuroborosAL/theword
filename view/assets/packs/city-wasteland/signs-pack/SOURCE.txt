@@ -1,0 +1,8 @@
+Pack: signs-pack
+Source: https://poly.pizza/bundle/Signs-pack-NsqefMZqNu
+Host: poly.pizza
+Authors: iPoly3D
+License: CC0
+Downloaded: 2026-12-30
+GLB kept: 14
+Per-model license list: MODELS.csv

@@ -1,0 +1,4 @@
+sound electric_hum_loop seed 1 loops seconds 4 gain 0.36
+saw gain 0.5 sustain 1 freq 100 low 900
+square gain 0.25 sustain 1 freq 50 low 600
+bursts gain 0.35 sustain 1 freq 2500 freq_end 7000 density 14 grain 0.004

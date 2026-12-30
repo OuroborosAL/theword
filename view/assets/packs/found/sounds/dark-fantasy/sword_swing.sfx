@@ -1,0 +1,4 @@
+sound sword_swing seed 1 gain 0.5
+noise gain 0.9 attack 0.07 decay 0.15 band 1100 band_end 3400 q 2.5
+noise at 0.02 gain 0.35 attack 0.06 decay 0.1 band 4200 band_end 6800 q 2
+sine at 0.04 gain 0.06 freq 2600 freq_end 3000 attack 0.05 decay 0.2

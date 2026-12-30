@@ -1,0 +1,5 @@
+sound player_death seed 1 gain 0.58 reverb 1.2 reverb_mix 0.18 room 10
+saw gain 0.6 freq 260 freq_end 90 sweep 0.6 attack 0.02 hold 0.2 decay 0.4 band 700 band_end 350 q 2 drive 0.3 vibrato 0.03 vibrato_hz 7
+sine at 0.55 gain 1 freq 90 freq_end 38 decay 0.3
+noise at 0.55 gain 0.6 decay 0.1 low 800 color 1
+triangle at 0.7 gain 0.4 freq 196 freq_end 130.8 sweep 0.6 attack 0.03 decay 0.9

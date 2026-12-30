@@ -1,0 +1,17 @@
+model desk_lamp ground=yes
+material enamel1 = enamel color=#c93f2c
+style mat=chrome
+foot: lathe [(0,0),(0.095,0),(0.1,0.01),(0.09,0.024),(0.03,0.034),(0,0.034)] smooth=3 sides=44 mat=enamel1
+hub: cylinder 0.02 0.03 at=(0,0.045,0)
+joint1: cylinder 0.018 0.05 at=(0,0.068,0) rot=(0,0,90) round=0.004 mat=enamel1
+mirror x
+  arm1: cylinder 0.0045 from=(0.012,0.068,0) to=(0.012,0.27,0.13)
+  arm2: cylinder 0.0045 from=(0.012,0.27,0.13) to=(0.012,0.43,-0.05)
+  spring: pipe [(0.012,0.09,0.0),(0.012,0.2,0.07)] r=0.007 mat=steel
+joint2: cylinder 0.017 0.045 at=(0,0.27,0.13) rot=(0,0,90) round=0.004 mat=enamel1
+joint3: cylinder 0.015 0.045 at=(0,0.43,-0.05) rot=(0,0,90) round=0.004 mat=enamel1
+shade: lathe [(0.022,0.09),(0.03,0.09),(0.04,0.07),(0.085,0.0),(0.08,0.0),(0.036,0.064),(0.0,0.066)] smooth=4 sides=40 at=(0,0.4,-0.1) rot=(28,0,0) mat=enamel1
+neck: cylinder 0.02 0.03 at=(0,0.4,-0.1) rot=(28,0,0) scale=1
+bulb: ball (0.03,0.036,0.03) at=(0,0.42,-0.09) mat=glow color=#ffe3a8 glow=3
+switch: cylinder 0.009 0.014 at=(0.055,0.03,-0.03) mat=black
+cord: pipe [(0,0.012,0.09),(0.02,0.006,0.14),(0.09,0.005,0.17),(0.14,0.005,0.13)] r=0.004 smooth=6 mat=rubber

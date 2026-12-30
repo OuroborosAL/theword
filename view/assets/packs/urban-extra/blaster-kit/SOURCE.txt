@@ -1,0 +1,7 @@
+﻿Pack: Kenney blaster-kit
+Source: https://kenney.nl/assets/blaster-kit (mirror https://opengameart.org/sites/default/files/kenney_blaster-kit_2.1.zip)
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 40
+PNG files: 1
+Note: Sci-fi weapons and industrial props

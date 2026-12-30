@@ -1,0 +1,40 @@
+// 黑市巷 Black Market Alley. Graybox: a narrow wet lane, stalls, leftover neon.
+scene black_market_alley min=-16,-2,-28 max=16,14,28
+
+entity air
+  sky look=rainy_dusk
+entity ground
+  terrain size=64 relief=0.5 scale=18 flat=22 seed=16 color=#3e3c38 second=#2c2a28
+  cover none
+entity view at=0,4,16
+  camera target=0,1.6,-2 fov=50
+entity start at=0,0,12
+  spawn who=player
+
+entity wall_l at=-4,0,0
+  mesh box size=3.2,7,24 color=#4a4844
+entity wall_r at=4,0,0
+  mesh box size=3.2,7,24 color=#454340
+entity lane at=0,0.02,0
+  path points=0,12;0,-12 width=3.4 of=cobbles color=#3a3834
+entity deck at=0,0,-14
+  model file=road_deck.txt with="long=12 wide=6 high=6"
+entity pier at=0,0,-14
+  model file=pier.txt with="high=6"
+
+entity stall_a at=-1.6,0,4 yaw=90
+  model file=stall.txt with="lit=1 tint=#ffb347"
+entity stall_b at=1.6,0,-2 yaw=-90
+  model file=stall.txt with="lit=1 tint=#ff3fa4"
+entity stall_c at=-1.6,0,-8 yaw=90
+  model file=stall.txt
+entity drum at=1.8,0,7
+  model file=drum.txt
+entity glass at=0.4,0,1
+  model file=glass_shards.txt with="seed=8"
+entity neon at=0,5.2,-4
+  model file=neon_sign.txt with="high=2.8 wide=2 tint=#ff3fa4 lit=1"
+entity lamp at=0,3.2,0
+  light point power=16 range=9 color=#ffc070
+entity lamp_b at=0,3.2,-8
+  light point power=12 range=8 color=#80ffe0

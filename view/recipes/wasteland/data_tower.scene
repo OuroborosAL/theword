@@ -1,0 +1,40 @@
+// 数据塔 Data Tower. Graybox: a cracked concrete shaft, racks, antenna.
+scene data_tower min=-24,-2,-24 max=24,36,24
+
+entity air
+  sky look=storm
+entity ground
+  terrain size=70 relief=1 scale=22 flat=20 seed=14 color=#4a4844 second=#32302c
+  cover none
+entity view at=10,8,18
+  camera target=0,10,0 fov=44
+entity start at=0,0,12
+  spawn who=player
+
+entity shaft at=0,0,0
+  mesh box size=8,24,8 color=#5c5954 rough=0.88
+entity crown at=0,24,0
+  mesh box size=9,0.6,9 color=#3e3c38
+entity crack at=4.05,10,0
+  mesh box size=0.2,8,2.4 color=#2a2826
+entity annex at=8,0,2
+  mesh box size=6,4,5 color=#55524e
+entity deck at=-10,0,-8
+  model file=road_deck.txt with="long=14 high=6"
+entity pier at=-10,0,-8
+  model file=pier.txt with="high=6"
+
+entity mast at=0,24.3,0
+  model file=antenna.txt with="high=9 lit=1"
+entity rack_a at=-2,0,2
+  model file=server_rack.txt with="live=1"
+entity rack_b at=-0.8,0,2
+  model file=server_rack.txt
+entity rack_c at=0.4,0,2
+  model file=server_rack.txt with="live=1"
+entity rubble at=5,0,-3
+  model file=rubble.txt with="seed=9"
+entity neon at=4.2,3,4.1
+  model file=neon_sign.txt with="high=2.6 lit=1 tint=#40c8ff"
+entity lamp at=0,6,5
+  light point power=22 range=12 color=#80a0c8

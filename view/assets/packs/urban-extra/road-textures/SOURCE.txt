@@ -1,0 +1,6 @@
+﻿Pack: Kenney road-textures
+Source: https://kenney.nl/assets/road-textures
+License: CC0 1.0
+Downloaded: 2026-12-30
+PNG files: 274
+Note: Current Kenney 2D road texture pack. Older OGA roads_textures.zip subset was replaced.

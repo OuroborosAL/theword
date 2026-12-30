@@ -1,0 +1,4 @@
+sound phone_ring seed 1 gain 0.48
+sine gain 0.6 freq 1320 hold 0.04 decay 0.02 repeat 10 every 0.08
+sine at 0.04 gain 0.6 freq 1060 hold 0.04 decay 0.02 repeat 10 every 0.08
+square gain 0.08 freq 1320 hold 0.75 decay 0.05 low 4000 trem_hz 12.5 trem 0.6

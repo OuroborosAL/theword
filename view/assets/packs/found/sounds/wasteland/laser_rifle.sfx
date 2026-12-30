@@ -1,0 +1,4 @@
+sound laser_rifle seed 1 gain 0.55
+saw gain 0.6 freq 2600 freq_end 210 sweep 0.16 decay 0.22 low 7000 low_end 1500
+sine gain 0.6 freq 1500 freq_end 120 sweep 0.12 decay 0.2
+noise gain 0.35 decay 0.04 high 3000

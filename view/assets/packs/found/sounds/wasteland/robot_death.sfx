@@ -1,0 +1,5 @@
+sound robot_death seed 1 gain 0.58
+triangle gain 0.6 attack 0.008 freq 620 freq_end 60 sweep 0.9 decay 1 vibrato 0.16 vibrato_hz 13 drive 0.5
+saw gain 0.35 attack 0.008 freq 310 freq_end 38 sweep 1 decay 1.1 low 2600
+bursts at 0.15 gain 0.5 freq 1500 freq_end 6000 decay 0.9 density 40 grain 0.007
+modal plate at 0.95 gain 0.7 freq 190 decay 0.4 hard 0.6

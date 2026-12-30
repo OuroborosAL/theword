@@ -1,0 +1,5 @@
+sound anvil_hit seed 1 gain 0.62 reverb 1.4 reverb_mix 0.18 room 9
+modal bar gain 0.9 freq 860 decay 1.6 hard 0.95 damp 0.3
+modal plate gain 0.5 freq 2240 decay 0.8 hard 1 damp 0.4
+sine gain 0.5 freq 160 freq_end 110 decay 0.07
+noise gain 0.4 decay 0.02 high 2000

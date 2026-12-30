@@ -1,0 +1,128 @@
+sculpt traveller
+body age=50 sex=male build=athletic height=1.80
+face age=0.6 open=0.82 nose=1.1 brow=1.15 jaw=1.05 long=1.05
+mat skin #a8765a rough=0.55 size=0.05
+mat hair #5b5047 rough=0.6
+mat coat #3f4038 rough=0.92 edge=0.005 wear=(0.4,#6f6c5c) dirt=(0.7,#17120c) mottle=(0.5,#33342c) weave=0.0034 size=0.12
+mat lining #2a2420 rough=0.9 weave=0.003
+mat linen #8d8676 rough=0.92 dirt=(0.5,#2a2118) weave=0.0026 size=0.08
+mat trousers #4b4237 rough=0.92 dirt=(0.6,#17110b) mottle=(0.5,#3b342b) weave=0.0034 size=0.1
+mat scarf #6e3527 rough=0.95 wear=(0.3,#9a6a55) dirt=(0.5,#1c0d08) mottle=(0.5,#54281d) weave=0.0042 size=0.07
+mat leather #3a2519 rough=0.6 edge=0.003 wear=(0.7,#8a6848) dirt=(0.8,#0d0805) mottle=(0.5,#291910) size=0.06
+mat tan #6b4b2e rough=0.65 edge=0.003 wear=(0.7,#ab8659) dirt=(0.7,#1a1008) mottle=(0.5,#523821) size=0.06
+mat brass #7d653c rough=0.42 metal=0.8 edge=0.002 wear=(0.6,#cdb27a) dirt=(0.8,#1c1a10)
+mat blanket #77736a rough=0.95 dirt=(0.5,#221c14) mottle=(0.5,#5f5c55) weave=0.005 size=0.1
+stance ease
+part head skin fine=1.6
+  head eyes=#54482f brows=#4a4038 full=1.1 down=0.05 moves
+part hair hair fine=1.3
+  hair swept
+part beard hair fine=1.3
+  beard short
+part hands skin mirror fine=1.3
+  hand
+part shirt linen
+  flesh grow=0.001
+  box (0,0.63,0) size=(3,1.50,1.6) cut
+  box (0,1.74,0) size=(0.7,0.42,0.7) cut
+  box (0.80,1.3,0) size=(1.36,1.2,1.2) cut
+  box (-0.80,1.3,0) size=(1.36,1.2,1.2) cut
+part trousers trousers mirror
+  flesh grow=0.009
+  cloth loose seed=5
+  box (0,1.60,0) size=(3,1.12,1.6) cut
+  box (0.92,0.8,0) size=(1.1,2,1.6) cut
+  box (0,0.16,0) size=(1.6,0.48,1.6) cut
+part coat coat mirror
+  flesh grow=0.016
+  drawn blend=0.03
+  row 0.50 0.265 -0.190 0.225 2.3
+  row 0.70 0.235 -0.176 0.206 2.3
+  row 0.90 0.204 -0.156 0.176 2.3
+  row 1.02 0.176 -0.138 0.142 2.3
+  row 1.12 0.160 -0.120 0.120 2.3
+  cloth thick high=0.017 ease=0.034 seed=4
+  box (0,0.24,0) size=(1.6,0.52,1.6) cut
+  hull cut (0.012,0.98,-0.30) (-0.012,0.98,-0.30) (0.012,0.98,0.02) (-0.012,0.98,0.02) (0.105,0.40,-0.30) (-0.105,0.40,-0.30) (0.105,0.40,0.02) (-0.105,0.40,0.02)
+  box (0,1.76,0) size=(0.19,0.56,0.6) cut
+  box (0,1.80,0) size=(0.42,0.60,0.7) cut
+  groove around=arm deep=0.003 wide=0.004 (180,0.0) (180,1.0)
+  groove from=back deep=0.004 wide=0.004 (0,1.46) (0,0.84)
+  groove from=back deep=0.012 wide=0.010 (0,0.84) (0,0.48)
+  groove around=(0,0.5,0),(0,1.0,0),0.22 deep=0.002 wide=0.002 (-180,0.05) (180,0.05)
+  groove from=front deep=0.004 wide=0.004 left (0.060,1.40) (0.064,1.0) (0.052,0.90)
+  bolt from=front wide=0.022 deep=0.005 mat=brass left (0.046,1.345) (0.047,1.255) (0.048,1.165) (0.046,0.985)
+part collar coat mirror
+  drawn bevel=0.003
+  row 1.430 0.112 -0.080 0.112 2.3
+  row 1.490 0.090 -0.066 0.106 2.2
+  row 1.570 0.098 -0.066 0.120 2.2
+  drawn cut
+  row 1.420 0.098 -0.066 0.098 2.3
+  row 1.490 0.080 -0.056 0.096 2.2
+  row 1.580 0.089 -0.058 0.111 2.2
+  hull cut (0.0,1.44,-0.30) (0.0,1.44,0.0) (0.085,1.62,-0.30) (-0.085,1.62,-0.30) (0.085,1.62,0.0) (-0.085,1.62,0.0)
+part scarf scarf
+  pipe (0,1.475,-0.082) (0.074,1.500,-0.040) (0.090,1.520,0.030) (0.050,1.535,0.095) (-0.050,1.530,0.095) (-0.090,1.512,0.030) (-0.074,1.492,-0.044) (0.004,1.462,-0.092) r=0.024,0.027,0.026,0.024,0.026,0.025,0.027,0.024
+  pipe (0.010,1.455,-0.100) (0.078,1.480,-0.056) (0.098,1.494,0.030) (0.052,1.500,0.104) (-0.050,1.498,0.104) (-0.098,1.486,0.030) (-0.080,1.470,-0.050) (-0.010,1.445,-0.104) r=0.022,0.024,0.024,0.022,0.024,0.024,0.024,0.022
+  loft (-0.014,1.462,-0.112) (-0.030,1.400,-0.146) (-0.042,1.310,-0.158) (-0.046,1.200,-0.158) wide=0.026,0.036,0.044,0.048 deep=0.013,0.010,0.008,0.007 square=2.6 up=(0,0,-1) blend=0.012
+  crease from=front deep=0.005 wide=0.010 n=4 step=0.017 (-0.066,1.44) (-0.080,1.21)
+part belt leather bone=hips
+  drawn bevel=0.0012
+  row 1.028 0.187 -0.158 0.164 2.35
+  row 1.076 0.180 -0.152 0.156 2.35
+part buckle brass bone=hips
+  slab from=front at=(0.012,1.052,-0.158) thick=0.014 bevel=0.001 (-0.034,0.034) (0.034,0.034) (0.034,-0.034) (-0.034,-0.034)
+  inset from=front deep=0.005 mat=leather (-0.010,1.072) (0.034,1.072) (0.034,1.032) (-0.010,1.032)
+plate turnup over coat around=fore gap=0.003 thick=0.008 coat mirror bone=fore
+  outline (-180,0.66) (180,0.66) (180,0.95) (-180,0.95)
+  groove deep=0.002 wide=0.002 (-180,0.70) (180,0.70)
+  bolt wide=0.014 deep=0.004 mat=brass left (120,0.76) (120,0.86)
+plate patch over coat around=arm gap=0.001 thick=0.005 tan soft bone=arm
+  outline corner=0.012 (120,0.72) (220,0.74) (222,1.02) (118,1.00)
+  groove deep=0.002 wide=0.002 loop (126,0.755) (214,0.77) (215,0.99) (124,0.97)
+plate strap over coat from=front gap=0.006 thick=0.007 tan soft bone=spine
+  outline (-0.145,1.501) (-0.109,1.523) (0.183,1.071) (0.147,1.049)
+  groove deep=0.0015 wide=0.002 (-0.133,1.508) (0.159,1.056)
+  groove deep=0.0015 wide=0.002 (-0.121,1.516) (0.171,1.064)
+plate backstrap over coat from=back gap=0.008 thick=0.006 tan soft bone=spine
+  outline (-0.145,1.501) (-0.109,1.523) (0.183,1.071) (0.147,1.049)
+  groove deep=0.0015 wide=0.002 (-0.133,1.508) (0.159,1.056)
+  groove deep=0.0015 wide=0.002 (-0.121,1.516) (0.171,1.064)
+part satchel tan bone=hips
+  box (0.232,0.900,0.115) size=(0.090,0.200,0.240) round=0.014 rot=(0,24,0)
+  groove from=side deep=0.002 wide=0.002 (0.0,0.812) (0.23,0.812)
+plate flap over satchel from=side gap=0.001 thick=0.006 leather bone=hips
+  outline corner=0.02 (0.0,1.004) (0.236,1.004) (0.236,0.880) (0.118,0.850) (0.0,0.880)
+  groove deep=0.002 wide=0.002 (0.010,1.0) (0.010,0.888) (0.118,0.861) (0.226,0.888) (0.226,1.0)
+  bolt wide=0.020 deep=0.004 mat=brass (0.118,0.872)
+part roll blanket bone=chest
+  limb flat (-0.225,1.250,0.210) (0.225,1.250,0.210) r=0.072,0.070 bevel=0.006
+part rollstrap leather mirror bone=chest
+  hoop (0.120,1.250,0.210) r=(0.074,1,0.074) rot=(0,0,90) round=0.005
+plate shoulderstrap over coat from=front gap=0.003 thick=0.006 leather soft mirror bone=chest
+  outline (0.088,1.530) (0.122,1.530) (0.166,1.270) (0.168,1.200) (0.140,1.200) (0.136,1.270)
+  groove deep=0.0015 wide=0.002 (0.114,1.53) (0.158,1.27)
+plate rollhold over coat from=back gap=0.002 thick=0.005 leather soft mirror bone=chest
+  outline (0.088,1.530) (0.122,1.530) (0.136,1.300) (0.136,1.180) (0.104,1.180) (0.104,1.300)
+part boots leather mirror
+  flesh grow=0.012
+  cloth tight seed=2
+  box (0,1.45,0) size=(3,2.0,1.6) cut
+  drawn long x=0.098 bevel=0.003 blend=0.03
+  row -0.200 0.040 0.02 0.056 2.4
+  row -0.140 0.054 0.02 0.080 2.4
+  row -0.060 0.052 0.02 0.108 2.3
+  row 0.020 0.046 0.02 0.150 2.3
+  row 0.075 0.040 0.02 0.120 2.5
+  groove from=side deep=0.002 wide=0.003 (-0.12,0.085) (-0.06,0.115) (-0.03,0.20)
+plate bootcuff over boots around=shin gap=0.010 thick=0.006 tan mirror bone=shin
+  outline (-180,0.09) (180,0.09) (180,0.29) (-180,0.29)
+  groove deep=0.002 wide=0.002 (-180,0.26) (180,0.26)
+part soles leather mirror bone=foot
+  drawn long x=0.098 bevel=0.001
+  row -0.208 0.043 -0.002 0.020 2.3
+  row -0.140 0.060 -0.002 0.020 2.6
+  row -0.030 0.054 -0.002 0.020 2.6
+  row 0.030 0.054 -0.002 0.028 2.6
+  row 0.086 0.045 -0.002 0.028 2.4

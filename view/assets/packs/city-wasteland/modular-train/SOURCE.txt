@@ -1,0 +1,8 @@
+Pack: modular-train
+Source: https://poly.pizza/bundle/Modular-Train-Pack-jYEybkFVr1
+Host: poly.pizza
+Authors: Quaternius
+License: CC0
+Downloaded: 2026-12-30
+GLB kept: 11
+Per-model license list: MODELS.csv

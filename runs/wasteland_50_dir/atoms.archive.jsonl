@@ -1,0 +1,16 @@
+{"created":"2026-12-30T09:09:45Z","producer":"kernel_store.atomlog","rec":"stream","version":1}
+{"aid":1,"content":"{\"k\":\"agent/顾衡/alive\",\"v\":true}","evidence":[],"prev":null,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":2,"content":"{\"k\":\"agent/顾衡/anxiety\",\"v\":0.0}","evidence":[],"prev":1,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":3,"content":"{\"k\":\"agent/顾衡/aggression\",\"v\":0.0}","evidence":[],"prev":2,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":4,"content":"{\"k\":\"agent/顾衡/libido_supply\",\"v\":0.2}","evidence":[],"prev":3,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":5,"content":"{\"k\":\"agent/顾衡/narcissistic_supply\",\"v\":0.5}","evidence":[],"prev":4,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":6,"content":"{\"k\":\"agent/顾衡/safety\",\"v\":0.2}","evidence":[],"prev":5,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":7,"content":"{\"k\":\"agent/顾衡/superego_pressure\",\"v\":0.5}","evidence":[],"prev":6,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":8,"content":"{\"k\":\"agent/顾衡/consistency_rules\",\"v\":[\"先核配给再开口\"]}","evidence":[],"prev":7,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":9,"content":"{\"k\":\"agent/顾衡/persona\",\"v\":{\"consistency_rules\":[\"先核配给再开口\"],\"freud.core_conflict\":\"职责与私情\",\"freud.defenses\":[\"rationalization\"],\"freud.id\":\"维持残局\",\"jung.archetype\":\"守望者\",\"jung.individuation_stage\":\"初期\"}}","evidence":[],"prev":8,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":10,"content":"{\"k\":\"agent/顾衡/location\",\"v\":\"中央车站\"}","evidence":[],"prev":9,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":11,"content":"{\"k\":\"agent/顾衡/cell\",\"v\":[0,0,0]}","evidence":[],"prev":10,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"顾衡"}
+{"aid":12,"content":"{\"k\":\"agent/梁朔/alive\",\"v\":true}","evidence":[],"prev":11,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"梁朔"}
+{"aid":13,"content":"{\"k\":\"agent/梁朔/anxiety\",\"v\":0.0}","evidence":[],"prev":12,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"梁朔"}
+{"aid":14,"content":"{\"k\":\"agent/梁朔/aggression\",\"v\":0.0}","evidence":[],"prev":13,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"梁朔"}
+{"aid":15,"content":"{\"k\":\"agent/梁朔/libido_supply\",\"v\":0.2}","evidence":[],"prev":14,"tags":[],"type":"state","when":{"tick":0,"turn":0},"where":"","who":"梁朔"}

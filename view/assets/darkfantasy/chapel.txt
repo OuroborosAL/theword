@@ -1,0 +1,19 @@
+model chapel ground=yes
+# 礼拜堂: stone nave, steep gothic roof, pointed window glow.
+material wall = stone color=#6a675f
+style art=low-poly mat=wall
+material dark = darkstone color=#2c2a26
+material tile = rooftile color=#2a2420
+nave: box (5.2,4.2,8.4) at=(0,2.1,0)
+apse: box (3.4,3.6,2.2) at=(0,1.8,5.1)
+roof: extrude points=[(-3.1,4.1),(0,7.4),(3.1,4.1)] 8.8 axis=z mat=tile
+gable: extrude points=[(-2.5,4.2),(0,7.1),(2.5,4.2)] 0.28 at=(0,0,-4.25)
+door: box (1.2,2.4,0.18) at=(0,1.2,-4.28) mat=dark
+window: extrude points=[(-0.28,0),(-0.28,1.1),(0,1.55),(0.28,1.1),(0.28,0)] 0.12 at=(0,2.3,-4.32) mat=glow color=#c9a15a
+spire: box (0.7,2.4,0.7) at=(0,8.4,-3.4) mat=dark
+cross_v: box (0.08,0.7,0.08) at=(0,9.85,-3.4) mat=iron
+cross_h: box (0.42,0.08,0.08) at=(0,10.05,-3.4) mat=iron
+mirror x
+  buttress: box (0.45,3.2,0.7) at=(2.7,1.6,0.4) mat=dark
+  torch: box (0.1,0.5,0.1) at=(1.1,2.6,-4.4) mat=iron
+  flame: box (0.16,0.24,0.16) at=(1.1,2.95,-4.4) mat=glow color=#ff9a30

@@ -1,0 +1,8 @@
+Pack: urban-clutter
+Source: https://poly.pizza/bundle/Urban-Clutter-WS2QYG2YIX
+Host: poly.pizza
+Authors: Quaternius, Kay Lousberg, Zsky, dook, Thermo_DynAmics, J-Toastie, jeremy, Poly by Google
+License: CC0+CC-BY
+Downloaded: 2026-12-30
+GLB kept: 40
+Per-model license list: MODELS.csv

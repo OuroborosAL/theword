@@ -17,6 +17,29 @@ pub(crate) const LEASE_FILE: &str = ".world-lease";
 /// 未显式传入 `--config-dir` 时的缺省配置目录。
 pub(crate) const DEFAULT_CONFIG_DIR: &str = "configs";
 
+/// 规则局用的离线应答：规划走空回复以触发规则回退，裁决一律判成。
+pub(crate) struct RuleAsk;
+
+impl Ask for RuleAsk {
+    fn ask<'a>(&'a self, req: &'a Request) -> Pending<'a> {
+        Box::pin(async move {
+            let text = match req.kind {
+                kernel::schema::consts::Model::PlannerPropose => String::new(),
+                kernel::schema::consts::Model::JudgeClassify => {
+                    r#"{"result":"成","why":"","defense":"","drive_delta":{},"superego_violation":false,"confidence":1.0,"evidence":[]}"#.to_string()
+                }
+                kernel::schema::consts::Model::JudgeCause => r#"{"cause":"规则局"}"#.to_string(),
+                kernel::schema::consts::Model::JudgeConsequences => {
+                    r#"{"items":["事态照常","无人受伤","地点未改"]}"#.to_string()
+                }
+                kernel::schema::consts::Model::JudgeAgency => r#"{"answers":{}}"#.to_string(),
+                _ => String::new(),
+            };
+            Ok(Reply { text })
+        })
+    }
+}
+
 /// 离线子命令专用零网络 `Ask` 占位。
 pub(crate) struct OfflineAsk;
 
@@ -357,6 +380,30 @@ fn refuse_inconsistent_clock_span(pack_path: &Path, clock_turn: u32) -> Result<(
     Ok(())
 }
 
+/// 在已持有的运行目录租约下重导出素材包与画面只读件。失败时不得打印成功。
+fn refresh_pack_under_lease(run_dir: &Path, label: &str) -> Result<(), ExitCode> {
+    let mut ledger = app::wiring::decon_ledger();
+    match app::wiring::export_material_pack(run_dir, &mut ledger) {
+        Ok(Some(_)) => {
+            report_ledger(&ledger);
+            Ok(())
+        }
+        Ok(None) => {
+            eprintln!(
+                "app: {label}: 导出失败，运行目录没有事件（{}）",
+                run_dir.display()
+            );
+            report_ledger(&ledger);
+            Err(finish(Exit::Failure))
+        }
+        Err(err) => {
+            eprintln!("app: {label}: 导出素材包失败：{err}");
+            report_ledger(&ledger);
+            Err(finish(Exit::Failure))
+        }
+    }
+}
+
 /// 离线子命令 `rewind`：安全回滚活跃检查点至指定回合。
 pub(crate) fn run_rewind(run_dir: &Path, to_turn: i64, force: bool) -> ExitCode {
     if !run_dir.is_dir() {
@@ -372,6 +419,9 @@ pub(crate) fn run_rewind(run_dir: &Path, to_turn: i64, force: bool) -> ExitCode 
     };
     match app::rewind::rewind_to_turn(run_dir, to_turn, force) {
         Ok(rep) => {
+            if let Err(code) = refresh_pack_under_lease(run_dir, "rewind") {
+                return code;
+            }
             println!(
                 "rewind ok: from_round={} to_round={} checkpoint={} backed_up={} backup_dir={}",
                 rep.from_round,
@@ -472,7 +522,10 @@ pub(crate) async fn run_inject(
         drop(world);
         return finish(Exit::Failure);
     }
-    println!("inject ok: eid={eid} turn={turn}");
     drop(world);
+    if let Err(code) = refresh_pack_under_lease(run_dir, "inject") {
+        return code;
+    }
+    println!("inject ok: eid={eid} turn={turn}");
     finish(Exit::Ok)
 }

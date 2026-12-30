@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Worldsim · System Architecture Blueprint (feba824)</title>
+  <title>模拟游戏 · 系统架构蓝图（现状与预期）</title>
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
   <style>
     :root {
@@ -138,11 +138,11 @@
           <span class="text-[var(--border)]">/</span>
           <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--card)] font-mono text-[var(--foreground)]">
             <span class="w-1.5 h-1.5 rounded-full" style="background: var(--success);"></span>
-            main @ feba824
+            main @ 6aabb96 · Bones @ 567abfc
           </span>
-          <span class="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]">Pure Worldsim · DAG Zero-Cycle</span>
+          <span class="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--content)] text-[var(--muted-foreground)]">Worldsim + Bones 画面层 · 单向只读</span>
         </div>
-        <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--foreground)]">Worldsim 系统架构蓝图</h1>
+        <h1 class="text-xl sm:text-2xl font-semibold tracking-tight text-[var(--foreground)]">模拟游戏系统架构蓝图</h1>
       </div>
 
       <!-- Minimal Swiss KPI Strip -->
@@ -169,7 +169,8 @@
     <!-- Primary Navigation: Minimal Hairline Tabs -->
     <div class="border-b border-[var(--border)] flex items-center justify-between gap-4">
       <nav class="flex items-center gap-6 overflow-x-auto whitespace-nowrap text-xs sm:text-sm" role="tablist">
-        <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="true" data-tab="blueprint">01 · 分层蓝图</button>
+        <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="true" data-tab="system">00 · 系统全景 · 现状与预期</button>
+        <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="false" data-tab="blueprint">01 · 分层蓝图</button>
         <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="false" data-tab="sequence">02 · 回合时序</button>
         <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="false" data-tab="matrix">03 · 依赖与体量</button>
         <button class="nav-tab pb-2.5 text-[var(--muted-foreground)] hover:text-[var(--foreground)]" role="tab" aria-selected="false" data-tab="ledger">04 · 模块台账 (103)</button>
@@ -183,9 +184,58 @@
     </div>
 
     <!-- ================================================================ -->
+    <!-- VIEW 00: SYSTEM PANORAMA · CURRENT vs TARGET                     -->
+    <!-- ================================================================ -->
+    <section id="view-system" class="space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-3">
+        <div class="flex items-center gap-2">
+          <button id="sys-now" class="pill-btn px-3 py-1.5 rounded-md border border-[var(--border)] text-xs text-[var(--foreground)]" aria-pressed="true">现状 · 2026-12-30</button>
+          <button id="sys-next" class="pill-btn px-3 py-1.5 rounded-md border border-[var(--border)] text-xs text-[var(--foreground)]" aria-pressed="false">预期 · 完整第一版</button>
+        </div>
+        <div class="flex flex-wrap items-center gap-4 text-xs text-[var(--muted-foreground)]">
+          <span class="flex items-center gap-1.5"><span class="inline-block w-5 border-t-2" style="border-color: var(--foreground);"></span>已接通</span>
+          <span class="flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed" style="border-color: var(--placeholder);"></span>人工 / 原型</span>
+          <span class="flex items-center gap-1.5"><span class="inline-block w-5 border-t-2 border-dashed" style="border-color: var(--primary);"></span>规划中</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+        <div class="xl:col-span-9 bg-[var(--card)] border border-[var(--border)] rounded-xl p-2 sm:p-4 overflow-x-auto">
+          <svg id="sys-svg" viewBox="0 0 1120 530" class="w-full min-w-[900px] h-auto select-none" role="img" aria-label="系统全景：推理服务、theword 推演、运行产物、Bones 画面层与玩家"></svg>
+        </div>
+        <aside class="xl:col-span-3 bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 space-y-3 xl:sticky xl:top-4">
+          <div class="text-xs font-mono uppercase tracking-wider text-[var(--muted-foreground)]">System Panorama</div>
+          <h2 id="sys-title" class="text-base font-semibold text-[var(--foreground)]">现状</h2>
+          <p id="sys-desc" class="text-xs leading-relaxed text-[var(--muted-foreground)]"></p>
+          <div class="border-t border-[var(--border)] pt-3 space-y-2">
+            <div class="text-xs font-semibold text-[var(--foreground)]">不变量</div>
+            <ul class="text-xs leading-relaxed text-[var(--muted-foreground)] space-y-1.5 list-disc pl-4">
+              <li>theword 是世界唯一真源；Bones 只负责画面，不参与推演。</li>
+              <li>数据只从推演流向画面，画面不回写任何流件。</li>
+              <li>Bones 引擎放在仓库外，用 <span class="font-mono">git pull</span> 更新；本仓库只放自己的游戏与适配代码。</li>
+              <li>推理服务由 <span class="font-mono">crates/llm</span> 经 HTTP 调用，属于外部进程。</li>
+            </ul>
+          </div>
+        </aside>
+      </div>
+
+      <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl p-5 space-y-3">
+        <h2 class="text-sm font-semibold text-[var(--foreground)]">从现状到预期</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 text-xs">
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1"><div class="font-semibold text-[var(--foreground)]">1 · 真实推演</div><div class="text-[var(--muted-foreground)]">接上自有推理服务，跑出第一份真实运行数据，测每回合耗时与故事质量。</div></div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1"><div class="font-semibold text-[var(--foreground)]">2 · 后端游戏化</div><div class="text-[var(--muted-foreground)]">离线规则模式、动作类别、可持续经济、地点加道路的地图、画面专用导出。</div></div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1"><div class="font-semibold text-[var(--foreground)]">3 · 观察器重写</div><div class="text-[var(--muted-foreground)]">按状态原子还原位置与生死，时间线播放、角色详情、中文标签与跟随镜头。</div></div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1"><div class="font-semibold text-[var(--foreground)]">4 · 常驻会话与干预</div><div class="text-[var(--muted-foreground)]">推演常驻运行，本机 HTTP 提供增量数据；干预指令交回推演校验执行。</div></div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1"><div class="font-semibold text-[var(--foreground)]">5 · 美术与声音</div><div class="text-[var(--muted-foreground)]">Bones 自带工具打底，按对比测试决定是否引入生成式 3D、Blender 与音频工具。</div></div>
+          <div class="rounded-lg border border-[var(--border)] bg-[var(--content)] p-3 space-y-1"><div class="font-semibold text-[var(--foreground)]">6 · 打磨与发布</div><div class="text-[var(--muted-foreground)]">目标与结局、存读档、启动器、日志与版本固定，在干净电脑上完整玩一局。</div></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================ -->
     <!-- VIEW 01: LAYERED ORTHOGONAL BLUEPRINT                            -->
     <!-- ================================================================ -->
-    <section id="view-blueprint" class="space-y-4">
+    <section id="view-blueprint" class="hidden space-y-4">
       <!-- Single Calm Control Strip -->
       <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
         <div class="flex flex-wrap items-center gap-1.5">
@@ -1322,13 +1372,65 @@
     });
 
     // =========================================================================
+    // VIEW 00: SYSTEM PANORAMA
+    // =========================================================================
+    const SYS_NODES = [
+      { id: "llm", x: 20, y: 110, w: 180, h: 130, title: "推理服务", sub: "自有引擎 · 外部进程", now: "由 crates/llm 经 HTTP 调用；本机尚未留下真实运行数据。", next: "保持外部进程，由启动器统一拉起。" },
+      { id: "sim", x: 290, y: 40, w: 270, h: 230, title: "theword 世界推演", sub: "Rust · 6 crates · 批处理 CLI", now: "init / chain / resume / rewind / inject / inspect / export。每回合一名角色行动，推进 3 小时。", next: "新增常驻会话：暂停、单步、调速；动作带类别；地点加道路的地图；可持续经济。" },
+      { id: "run", x: 640, y: 40, w: 200, h: 230, title: "运行产物 run_dir", sub: "世界真源与导出", now: "events.jsonl、atoms.jsonl、state.json、material_pack.json。", next: "另增画面专用导出：开局状态、移动记录、动作类别、天光与天气。" },
+      { id: "view", x: 900, y: 40, w: 210, h: 230, title: "画面层 view/", sub: "Bones 游戏 · Blood", now: "原型：读素材包或事件流，摆放角色，显示时辰与事件。回放、镜头、中文显示仍有问题。", next: "重写：按状态原子还原位置与生死，时间线播放、角色详情、中文标签、跟随镜头、干预面板。" },
+      { id: "bones", x: 900, y: 350, w: 210, h: 120, title: "Bones 引擎", sub: "仓库外 · git pull 更新", now: "本机检出 567abfc；Blood 0.0.26 与 MSYS2 Clang 23.1.8 已装，starter.exe 已编出。项目跑 Windows 本地程序。LLVM 官方若发布 x64 Windows 的 23.1.8 包，本地程序验证后再换默认编译器。", next: "固定版本；场景由地图数据生成；模型、角色、声音由 Bones 工具与外部素材补齐。" },
+      { id: "player", x: 610, y: 350, w: 230, h: 120, title: "玩家", sub: "观察 · 干预", now: "只能在命令行查看 inspect 输出。", next: "观看一局，用有限次数的干预影响世界，达成目标并看到结局。" },
+      { id: "tools", x: 20, y: 350, w: 540, h: 120, title: "配套工具", sub: "开发与发布", now: "cargo 测试、cassette 录制回放、view/sync-run.mjs 手工同步运行产物。", next: "离线批量模拟器、前后端共用样例数据、素材处理脚本、启动器与日志。" }
+    ];
+    // Path points are absolute; the label sits at (lx, ly).
+    const SYS_EDGES = [
+      { from: "llm", to: "sim", label: "HTTP 对话", now: "solid", next: "solid", pts: [[200, 175], [290, 175]], lx: 245, ly: 165 },
+      { from: "sim", to: "run", label: "写入", now: "solid", next: "solid", pts: [[560, 150], [640, 150]], lx: 600, ly: 140 },
+      { from: "run", to: "view", label: "手工同步", now: "dashed", next: "none", pts: [[840, 150], [900, 150]], lx: 870, ly: 140 },
+      { from: "sim", to: "view", label: "本机 HTTP 增量数据", now: "none", next: "plan", pts: [[425, 40], [425, 16], [1005, 16], [1005, 40]], lx: 715, ly: 12 },
+      { from: "view", to: "sim", label: "干预指令（推演校验）", now: "none", next: "plan", pts: [[960, 270], [960, 300], [1112, 300], [1112, 500], [425, 500], [425, 270]], lx: 760, ly: 518 },
+      { from: "bones", to: "view", label: "构建与运行", now: "solid", next: "solid", pts: [[1005, 350], [1005, 270]], lx: 1014, ly: 314, anchor: "start" },
+      { from: "view", to: "player", label: "画面", now: "none", next: "solid", pts: [[900, 190], [870, 190], [870, 372], [840, 372]], lx: 862, ly: 336, anchor: "end" },
+      { from: "player", to: "view", label: "操作与干预", now: "none", next: "solid", pts: [[840, 448], [886, 448], [886, 256], [900, 256]], lx: 836, ly: 464, anchor: "end" }
+    ];
+    let sysMode = new URLSearchParams(location.search).get("mode") === "next" ? "next" : "now";
+    function renderSystem() {
+      const svg = document.getElementById("sys-svg");
+      const byId = Object.fromEntries(SYS_NODES.map(n => [n.id, n]));
+      let out = `<defs><marker id="sys-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill: var(--foreground);" /></marker><marker id="sys-arrow-plan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" style="fill: var(--primary);" /></marker></defs>`;
+      out += `<rect x="272" y="28" width="844" height="262" rx="14" style="fill: none; stroke: var(--border);" stroke-dasharray="3 5" /><text x="284" y="306" font-size="12" style="fill: var(--muted-foreground);">theword 仓库 · OuroborosAL/theword</text>`;
+      for (const e of SYS_EDGES) {
+        const kind = e[sysMode];
+        if (kind === "none") continue;
+        const color = kind === "plan" ? "var(--primary)" : kind === "dashed" ? "var(--placeholder)" : "var(--foreground)";
+        const dash = kind === "solid" ? "" : `stroke-dasharray: 6 5;`;
+        const d = e.pts.map((p, i) => `${i ? "L" : "M"}${p[0]},${p[1]}`).join(" ");
+        out += `<path d="${d}" style="fill: none; stroke: ${color}; ${dash}" stroke-width="1.6" marker-end="url(#${kind === "plan" ? "sys-arrow-plan" : "sys-arrow"})" />`;
+        out += `<text x="${e.lx}" y="${e.ly}" text-anchor="${e.anchor ?? "middle"}" font-size="12" style="fill: var(--muted-foreground); paint-order: stroke; stroke: var(--card); stroke-width: 4px;">${e.label}</text>`;
+      }
+      for (const n of SYS_NODES) {
+        out += `<g><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="10" style="fill: var(--card); stroke: var(--border);" stroke-width="1.2" /><text x="${n.x + 14}" y="${n.y + 26}" font-size="14" font-weight="600" style="fill: var(--foreground);">${n.title}</text><text x="${n.x + 14}" y="${n.y + 46}" font-size="12" font-family="ui-monospace, monospace" style="fill: var(--muted-foreground);">${n.sub}</text><foreignObject x="${n.x + 14}" y="${n.y + 56}" width="${n.w - 28}" height="${n.h - 64}"><div xmlns="http://www.w3.org/1999/xhtml" style="font-size: 12px; line-height: 1.5; color: var(--code-foreground);">${n[sysMode]}</div></foreignObject></g>`;
+      }
+      svg.innerHTML = out;
+      document.getElementById("sys-title").textContent = sysMode === "now" ? "现状 · 2026-12-30" : "预期 · 完整第一版";
+      document.getElementById("sys-desc").textContent = sysMode === "now"
+        ? "推演后端可以批量运行，画面层是只读原型，两者靠手工同步文件连接。Bones 已能编出 Windows 本地程序；默认编译器仍是 MSYS2 Clang 23.1.8。"
+        : "推演常驻运行并接受干预，画面通过本机接口实时读取；美术、声音与发布工具补齐后形成完整的一局。";
+      document.getElementById("sys-now").setAttribute("aria-pressed", sysMode === "now" ? "true" : "false");
+      document.getElementById("sys-next").setAttribute("aria-pressed", sysMode === "next" ? "true" : "false");
+    }
+    document.getElementById("sys-now").addEventListener("click", () => { sysMode = "now"; renderSystem(); });
+    document.getElementById("sys-next").addEventListener("click", () => { sysMode = "next"; renderSystem(); });
+
+    // =========================================================================
     // TABS & KEYBOARD NAVIGATION
     // =========================================================================
-    let activeTab = "blueprint";
+    let activeTab = "system";
     function switchTab(tab) {
       activeTab = tab;
       document.querySelectorAll(".nav-tab").forEach(b => b.setAttribute("aria-selected", b.getAttribute("data-tab") === tab ? "true" : "false"));
-      ["blueprint", "sequence", "matrix", "ledger"].forEach(id => {
+      ["system", "blueprint", "sequence", "matrix", "ledger"].forEach(id => {
         document.getElementById(`view-${id}`).classList.toggle("hidden", id !== tab);
       });
       if (tab !== "sequence") stopSeq();
@@ -1350,6 +1452,7 @@
     });
 
     // Boot
+    renderSystem();
     renderBlueprint();
     renderSequence();
     renderMatrixView();

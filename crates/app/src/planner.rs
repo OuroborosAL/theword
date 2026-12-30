@@ -53,6 +53,9 @@ pub struct ActionProposal {
     /// 模型自报本回合是否在重复同一计划（停滞双源的自报通道）。
     #[serde(default)]
     pub in_loop: bool,
+    /// 动作类别：走动、交谈、交易、劳作、观察。空串表示由规划结果事后归类。
+    #[serde(default)]
+    pub verb: String,
 }
 
 /// 规划器提示词版本号（KV 缓存前缀稳定标识）。
@@ -390,6 +393,17 @@ pub fn parse_proposal(raw: &str, perception: &Perception) -> Option<ActionPropos
         "act" => "act".to_string(),
         _ => return None,
     };
+    if proposal.verb.trim().is_empty() {
+        proposal.verb = if proposal.target_location.is_some() {
+            "走动".to_string()
+        } else if proposal.trade.is_some() {
+            "交易".to_string()
+        } else if proposal.kind == "speech" {
+            "交谈".to_string()
+        } else {
+            "观察".to_string()
+        };
+    }
     // 过滤非法/自身互动对象并保序去重；互动对象必须同格。
     let mut seen = std::collections::HashSet::new();
     let mut others = Vec::new();
@@ -475,6 +489,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
             target_location: target_location.cloned(),
             trade: None,
             in_loop: false,
+            verb: if target_location.is_some() { "走动".to_string() } else { "劳作".to_string() },
         };
     }
     if let Some(mem) = perception.memories.first()
@@ -487,6 +502,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
             target_location: None,
             trade: None,
             in_loop: false,
+            verb: "交谈".to_string(),
         };
     }
     ActionProposal {
@@ -496,6 +512,7 @@ pub fn deterministic_fallback(perception: &Perception, goals: &[String]) -> Acti
         target_location: None,
         trade: None,
         in_loop: false,
+        verb: "观察".to_string(),
     }
 }
 

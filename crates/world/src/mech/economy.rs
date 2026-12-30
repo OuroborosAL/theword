@@ -982,6 +982,10 @@ impl<'a, S> Deps<'a, S> {
                     report.notes.push(format!("{name} 断粮(驱力压)"));
                 }
             }
+            if consume > 0 && report.food_short.iter().any(|short| short == &name) {
+                self.transact(Mode::Work.as_str(), "", &name, FOOD, consume, when)?;
+                report.notes.push(format!("{name} 劳作得粮 {consume}"));
+            }
             let cash = self.economy.balance(&format!("money:{name}"), MONEY);
             if upkeep > 0 {
                 if cash >= upkeep {

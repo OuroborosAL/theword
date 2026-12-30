@@ -1,0 +1,4 @@
+sound shotgun_blast seed 1 gain 0.75 stereo drive 0.3 reverb 1.2 reverb_mix 0.18 room 18
+noise gain 1.2 attack 0.0005 hold 0.02 decay 0.22 low 6500 low_end 500
+sine gain 1.1 freq 130 freq_end 38 sweep 0.12 decay 0.32
+noise at 0.03 gain 0.5 decay 0.6 low 900 color 1

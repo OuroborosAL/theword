@@ -1,0 +1,12 @@
+Pack: oga-3td-industrial
+Source: https://opengameart.org/content/3td-industrial-pack
+File: https://opengameart.org/sites/default/files/3TD_IndustrialPack.zip
+License: OpenGameArt page marks CC0; included 3TD text allows use and sharing, forbids resale as your own pack
+Downloaded: 2026-12-30
+Files: 43
+GLB: 0
+FBX: 0
+DAE: 7
+BLEND: 0
+Textures: 26
+Bones: DAE is not a direct Bones import. Convert to GLB/FBX/OBJ before scene use.

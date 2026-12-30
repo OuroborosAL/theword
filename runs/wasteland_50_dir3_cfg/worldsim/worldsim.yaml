@@ -1,0 +1,97 @@
+weather:
+  enabled: true
+  period: 6.0
+  speed: 0.5
+  peak: 1.0
+  indoor_factor: 0.25
+  dose_rate: 0.1
+  dose_decay: 0.05
+  band_w: 0.3
+  tier_bounds:
+    - 0.1
+    - 0.3
+    - 0.6
+    - 0.9
+  canvas_cap: 1024
+  forced_level: null
+economy:
+  evidence_threshold: 0.5
+  attention_cost: 1.0
+  boost_per_round: 1.0
+  boost_max_stock: 5.0
+  deposit_rate: 0.01
+  loan_rate: 0.02
+  ledger_sources:
+    - bank
+  reputation_decay: 0.01
+  reputation_min: -1.0
+  reputation_max: 1.0
+  pitch_reward: 1.0
+  pitch_period_rounds: 3
+  pitch_vote_enabled: false
+  steal_hostility_threshold: 0.5
+  consume_per_agent: 1
+  upkeep_fee: 1
+  overdue_rep_penalty: 0.3
+judge:
+  steps:
+    - classify
+    - cause
+    - consequences
+    - agency
+  votes_high_enabled: false
+  votes_high: 3
+  drive_delta_limit: 0.5
+agents:
+  needs_baseline:
+    libido_supply: 0.5
+    narcissistic_supply: 0.5
+    safety: 0.5
+    superego_pressure: 0.5
+  decay_per_hour:
+    libido_supply: 0.01
+    narcissistic_supply: 0.01
+    safety: 0.01
+    superego_pressure: 0.01
+  threshold:
+    libido_supply: 0.2
+    narcissistic_supply: 0.2
+    safety: 0.2
+    superego_pressure: 0.2
+  goal_cap: 3
+  anxiety_max: 1.0
+  aggression_max: 1.0
+  upkeep_safety_drop: 0.1
+  upkeep_aggression_bump: 0.1
+consistency:
+  conf:
+    时间线: 0.9
+    事实: 0.9
+    世界观: 0.9
+    人物: 0.9
+  period_words:
+    清晨:
+      lo: 5.0
+      hi: 8.0
+    上午:
+      lo: 8.0
+      hi: 11.0
+    中午:
+      lo: 11.0
+      hi: 13.0
+    下午:
+      lo: 13.0
+      hi: 17.0
+    傍晚:
+      lo: 17.0
+      hi: 19.0
+    夜晚:
+      lo: 19.0
+      hi: 23.0
+    深夜:
+      lo: 23.0
+      hi: 5.0
+  digest_cap: 200
+limits:
+  neighborhood_visits: 8
+  cascade_passes: 3

@@ -1,0 +1,8 @@
+Pack: scifi-pack
+Source: https://poly.pizza/bundle/Sci-fi-Pack-VvUkGmMQWT
+Host: poly.pizza
+Authors: Dipper98
+License: CC0
+Downloaded: 2026-12-30
+GLB kept: 12
+Per-model license list: MODELS.csv

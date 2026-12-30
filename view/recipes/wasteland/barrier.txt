@@ -1,0 +1,7 @@
+# 路障: a concrete road barrier with a rusted rail on top.
+model barrier ground=yes
+param long=2.4
+style mat=concrete old
+foot: box (long,0.3,0.7) at=(0,0.15,0) taper=0.9
+wall: box (long,0.6,0.3) at=(0,0.6,0)
+rail: cylinder 0.03 from=(-long/2,0.92,0) to=(long/2,0.92,0) rust

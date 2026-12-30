@@ -1,0 +1,5 @@
+sound warp_in seed 1 gain 0.58 stereo reverb 1.8 reverb_mix 0.25 room 12
+sine gain 0.5 freq 160 freq_end 1500 sweep 0.6 attack 0.25 hold 0.3 decay 0.25 vibrato 0.05 vibrato_hz 18
+noise gain 0.5 attack 0.5 hold 0.05 decay 0.15 band 600 band_end 5000 sweep 0.6 q 3
+sine at 0.6 gain 0.8 freq 220 freq_end 55 decay 0.45
+tones at 0.6 gain 0.4 freq 1800 freq_end 6500 decay 0.9 density 50 grain 0.05

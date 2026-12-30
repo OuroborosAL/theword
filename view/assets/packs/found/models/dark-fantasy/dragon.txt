@@ -1,0 +1,63 @@
+model dragon
+material hide = scales color=#2f8a5b
+material horn1 = horn color=#e6d6ae
+material skinw = skin color=#d0703a
+style mat=hide
+blob body skin=yes blend=0.09 cell=0.03 mat=hide
+  chest: ball (0.34,0.36,0.42) at=(0,0.92,-0.1)
+  belly: ball (0.28,0.3,0.36) at=(0,0.78,0.3)
+  plate: ball (0.2,0.27,0.5) at=(0,0.7,0.02) color=#e8cf8e blend=0.05
+  hips: ball (0.3,0.28,0.3) at=(0,0.74,0.62)
+  tail: limb points=[(0,0.74,0.8),(0,0.5,1.25),(0.1,0.24,1.7),(0.34,0.14,2.1),(0.62,0.16,2.3)] r=[0.22,0.16,0.11,0.06,0.03]
+  neck: limb points=[(0,1.05,-0.3),(0,1.4,-0.5),(0,1.72,-0.55),(0,1.86,-0.72)] r=[0.24,0.17,0.145,0.16]
+  throat: limb points=[(0,0.95,-0.5),(0,1.3,-0.65),(0,1.62,-0.68)] r=[0.14,0.1,0.08] color=#e8cf8e blend=0.05
+  head: ball (0.2,0.17,0.22) at=(0,1.93,-0.8)
+  snout: limb from=(0,1.89,-0.92) to=(0,1.84,-1.18) r=[0.135,0.1]
+  jaw: limb from=(0,1.8,-0.85) to=(0,1.755,-1.12) r=[0.09,0.065] blend=0.03
+  cut mouth: box (0.26,0.012,0.36) at=(0,1.805,-1.14) rot=(7,0,0) blend=0.008
+  mirror x
+    brow: limb from=(0.1,2.02,-0.96) to=(0.15,2.05,-0.76) r=[0.035,0.05] blend=0.03
+    nose: ball 0.035 at=(0.05,1.92,-1.22) blend=0.03
+    shoulder: ball (0.13,0.2,0.18) at=(0.28,0.82,-0.22)
+    foreleg: limb points=[(0.33,0.72,-0.25),(0.37,0.42,-0.16),(0.35,0.13,-0.27),(0.35,0.08,-0.34)] r=[0.14,0.09,0.07,0.09]
+    thigh: ball (0.16,0.27,0.25) at=(0.3,0.62,0.66)
+    hindleg: limb points=[(0.35,0.5,0.6),(0.39,0.3,0.78),(0.37,0.12,0.6),(0.37,0.08,0.5)] r=[0.15,0.09,0.075,0.1]
+    root: ball (0.12,0.12,0.16) at=(0.2,1.18,-0.02)
+bone hips from=(0,0.8,0.7) to=(0,0.95,-0.1)
+bone neck1 to=(0,1.45,-0.5) in=hips
+bone head1 to=(0,1.9,-0.72) in=neck1
+bone jawb to=(0,1.8,-1.2) in=head1
+bone tail1 from=(0,0.7,0.85) to=(0,0.45,1.35) in=hips
+bone tail2 to=(0.15,0.2,1.75) in=tail1
+bone tail3 to=(0.62,0.16,2.3) in=tail2
+mirror x
+  eye: ball 0.042 at=(0.155,1.965,-0.92) mat=glow color=#ffc020 bone=head1
+  pupil: ball (0.008,0.034,0.014) at=(0.19,1.966,-0.94) rot=(0,-25,0) mat=black bone=head1
+  horn: pipe [(0.09,2.05,-0.72),(0.15,2.2,-0.58),(0.2,2.28,-0.38),(0.19,2.42,-0.24)] r=0.045 size=[1,0.85,0.55,0.08] smooth=6 mat=horn1 bone=head1
+  horn2: pipe [(0.15,1.9,-0.7),(0.25,1.94,-0.6),(0.3,2.03,-0.5)] r=0.028 size=[1,0.7,0.08] smooth=5 mat=horn1 bone=head1
+  fang: cone 0.014 0.06 at=(0.065,1.785,-1.15) rot=(180,0,0) mat=horn1 bone=head1
+  fang2: cone 0.011 0.045 at=(0.08,1.79,-1.06) rot=(180,0,0) mat=horn1 bone=head1
+  nostril: ball (0.012,0.012,0.01) at=(0.055,1.935,-1.25) mat=black bone=head1
+  repeat i 3
+    claw: cone 0.024 0.09 at=(0.3+i*0.05,0.045,-0.43-(i==1)*0.02) rot=(-105,0,0) mat=horn1
+    claw2: cone 0.026 0.09 at=(0.31+i*0.055,0.045,0.4-(i==1)*0.02) rot=(-105,0,0) mat=horn1
+  group wing at=(0.22,1.22,0)
+    arm: pipe [(0,0,0),(0.42,0.42,0.12),(0.62,0.95,0.02)] r=0.05 size=[1.2,0.8,0.6] smooth=3
+    knob: ball 0.045 at=(0.62,0.95,0.02)
+    thumb: cone 0.025 0.12 at=(0.61,1.02,-0.03) rot=(-20,0,0) mat=horn1
+    f1: pipe [(0.62,0.95,0.02),(1.15,1.05,0.1),(1.75,0.72,0.3)] r=0.026 size=[1,0.7,0.2] smooth=4
+    f2: pipe [(0.62,0.95,0.02),(1.05,0.75,0.3),(1.38,0.22,0.62)] r=0.024 size=[1,0.7,0.2] smooth=4
+    f3: pipe [(0.62,0.95,0.02),(0.78,0.5,0.4),(0.88,-0.12,0.78)] r=0.022 size=[1,0.7,0.2] smooth=4
+    web: sheet [[(0.62,0.95,0.02),(1.15,1.05,0.1),(1.75,0.72,0.3)],[(0.62,0.93,0.03),(1.1,0.88,0.16),(1.42,0.55,0.36)],[(0.62,0.95,0.02),(1.05,0.75,0.3),(1.38,0.22,0.62)]] thick=0.012 smooth=4 mat=skinw
+    web2: sheet [[(0.62,0.95,0.02),(1.05,0.75,0.3),(1.38,0.22,0.62)],[(0.62,0.92,0.05),(0.92,0.6,0.33),(1.06,0.18,0.6)],[(0.62,0.95,0.02),(0.78,0.5,0.4),(0.88,-0.12,0.78)]] thick=0.012 smooth=4 mat=skinw
+    web3: sheet [[(0.62,0.95,0.02),(0.78,0.5,0.4),(0.88,-0.12,0.78)],[(0.5,0.66,0.09),(0.52,0.35,0.36),(0.48,0.0,0.6)],[(0,0,0),(0.06,0,0.3),(0.02,-0.1,0.55)]] thick=0.012 smooth=4 mat=skinw
+along i 15 points=[(0,1.98,-0.66),(0,1.72,-0.38),(0,1.4,-0.32),(0,1.24,-0.05),(0,1.12,0.35),(0,0.98,0.7),(0,0.68,1.15),(0.08,0.38,1.62),(0.3,0.22,2.05)]
+  let s = 0.6+0.6*sin(20+i*11)
+  spike: extrude points=[(-0.06,-0.04),(0.07,-0.04),(-0.05,0.12)] depth=0.03 scale=s bevel=0.008 mat=horn1 color=#e8a03c
+anim fly wing swing=(z,24) time=1.4
+anim idle neck1 swing=(y,6) time=4
+anim idle head1 swing=(x,5) time=4 phase=0.2
+anim idle tail1 swing=(y,8) time=3
+anim idle tail2 swing=(y,12) time=3 phase=0.15
+anim idle tail3 swing=(y,14) time=3 phase=0.3
+anim idle wing swing=(z,6) time=4

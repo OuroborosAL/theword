@@ -1,0 +1,4 @@
+sound cannon_fire seed 1 gain 0.78 stereo drive 0.35 reverb 2.2 reverb_mix 0.22 room 30
+sine gain 1.2 freq 95 freq_end 26 sweep 0.35 decay 0.8
+noise gain 1 attack 0.001 hold 0.03 decay 0.5 low 3500 low_end 180 color 0.6
+noise at 0.05 gain 0.5 attack 0.03 decay 1.4 low 260 color 2

@@ -1,0 +1,11 @@
+model lowpoly_barrel ground=yes
+style art=low-poly
+# 0.95 m high. Every other stave is of darker wood. far is 0 near by, 1 and 2 for the levels further away: then the top is closed and a pair of hoops goes
+body: lathe if(far>1,[(0.27,0),(0.42,0.3),(0.42,0.65),(0.27,0.95)],[(0.27,0),(0.4,0.25),(0.43,0.475),(0.4,0.7),(0.27,0.95),(0.2,0.95),(0.2,0.86)]) sides=8 rot=(0,22.5,0) color=#b9854c paint=(odd,#8a5a33)
+mirror y at=0.475
+  hoop: cylinder 0.4 0.07 bottom=0.41 top=0.385 at=(0,0.74,0) sides=8 rot=(0,22.5,0) color=#59606e
+  if far<2
+    band: cylinder 0.4 0.06 bottom=0.36 top=0.33 at=(0,0.87,0) sides=8 rot=(0,22.5,0) color=#59606e
+if far==0
+  tap: prism 6 0.05 0.2 at=(0,0.3,-0.45) rot=(90,0,0) color=#e0a83a
+  key: box (0.14,0.06,0.06) at=(0,0.36,-0.5) color=#e0a83a

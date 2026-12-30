@@ -1,0 +1,5 @@
+sound axe_chop seed 1 gain 0.62
+modal wood gain 1 freq 280 decay 0.09 hard 0.9
+noise gain 0.7 attack 0.001 decay 0.045 band 1500 q 0.8
+bursts at 0.025 gain 0.5 freq 900 freq_end 4000 decay 0.16 density 90 grain 0.007
+sine gain 0.5 freq 110 freq_end 65 decay 0.09

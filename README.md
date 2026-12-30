@@ -31,7 +31,8 @@ Pure `worldsim` workspace organized as **4 cohesive domain modules + 1 thin trun
 ## Documentation & Handoff
 
 - **项目交接书（重装/接手必读）**：[`docs/HANDOFF_20261229.md`](docs/HANDOFF_20261229.md)
-- **交互式动态架构蓝图（浏览器直接打开）**：[`docs/worldsim_architecture_map.html`](docs/worldsim_architecture_map.html)
+- **Bones Windows 编译环境**：[`docs/BONES_WINDOWS_TOOLCHAIN.md`](docs/BONES_WINDOWS_TOOLCHAIN.md)。当前用 MSYS2 Clang 23.1.8；LLVM 官方发布 x64 Windows 的 23.1.8 或更新包后，验证通过再换成官方编译器。
+- **交互式动态架构蓝图（浏览器直接打开）**：[`docs/worldsim_architecture_map.html`](docs/worldsim_architecture_map.html)。首页「00 · 系统全景」给出推演、运行产物、Bones 画面层与玩家之间的现状和预期；01–04 是 theword 内部的分层蓝图、回合时序、依赖矩阵与模块台账。
 - **实跑前 4 路总审查报告**：[`docs/WORLDSIM_FULL_PRERUN_AUDIT_20261227.md`](docs/WORLDSIM_FULL_PRERUN_AUDIT_20261227.md)
 - **架构缺口分析与 Phase 1–4 闭环记录**：[`docs/WORLDSIM_ARCHITECTURE_GAP_ANALYSIS_20261227.md`](docs/WORLDSIM_ARCHITECTURE_GAP_ANALYSIS_20261227.md)
 - **历史审计与拆分档案**：`docs/history/`
@@ -49,3 +50,13 @@ Baseline (`feba824`): **`983 passed; 0 failed; 2 ignored`**.
 ## Scope
 
 `novel` (`storygen`), `decon_next` / `psychepipe` (sibling repo [OuroborosAL/decon](https://github.com/OuroborosAL/decon)), `face_bevy`, deferred combat modules (`combat*`, `mini_goap`, `psychodynamics`), and upstream gate tooling (`tools`) are excluded.
+
+## Picture
+
+The old Bevy picture crate is archived and no longer in this tree. The current read-only picture layer is the Bones game in [`view/`](view/README.md). It reads `material_pack.json`, or `events.jsonl` plus `state.json`, and never writes the run.
+
+```powershell
+node view/sync-run.mjs .\runs\demo
+# then, from the Bones checkout:
+# node tools/bones check theword_view.main
+```

@@ -1,0 +1,5 @@
+sound door_slam seed 1 gain 0.7 reverb 1 reverb_mix 0.18 room 9
+modal wood gain 1.1 freq 98 decay 0.3 hard 0.5
+sine gain 0.9 freq 76 freq_end 42 decay 0.22
+noise gain 0.7 decay 0.07 low 1800 color 0.8
+modal bar at 0.04 gain 0.3 freq 1050 decay 0.1 hard 0.9 repeat 3 every 0.045 fade 0.6 jitter 0.4

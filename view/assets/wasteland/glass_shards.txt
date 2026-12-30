@@ -1,0 +1,7 @@
+# 碎玻璃: broken panes lying on the ground, spread over about 2 m.
+model glass_shards ground=yes
+param n=6 seed=1
+style mat=glass color=#9fb8b4 seed=seed
+repeat i n
+  let s = rand(0.25,0.7)
+  shard: box (s,0.02,s*0.7) at=(rand(-1,1),0.01,rand(-1,1)) rot=(0,rand(-180,180),0) opacity=0.35

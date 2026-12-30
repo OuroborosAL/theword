@@ -1,0 +1,8 @@
+Pack: barriers-set
+Source: https://poly.pizza/bundle/barriers-set-NoH5fs1ePD
+Host: poly.pizza
+Authors: Vasu
+License: CC-BY
+Downloaded: 2026-12-30
+GLB kept: 1
+Per-model license list: MODELS.csv

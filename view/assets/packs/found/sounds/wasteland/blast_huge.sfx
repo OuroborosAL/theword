@@ -1,0 +1,5 @@
+sound blast_huge seed 1 gain 0.8 stereo drive 0.4 reverb 3 reverb_mix 0.25 room 40
+noise gain 1.1 attack 0.002 hold 0.1 decay 2.4 low 6000 low_end 110 sweep 1.6 color 0.6
+sine gain 1.2 freq 80 freq_end 20 sweep 0.9 decay 1.8
+noise at 0.08 gain 1 attack 0.05 hold 0.3 decay 3 low 150 color 2 drift_hz 7 drift 0.3
+bursts at 0.3 gain 0.45 freq 300 freq_end 3500 attack 0.1 decay 2.4 density 60 grain 0.03

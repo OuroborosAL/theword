@@ -1,0 +1,8 @@
+Pack: pipe-kit
+Source: https://poly.pizza/bundle/Pipe-Kit-wrJuELDvic
+Host: poly.pizza
+Authors: J-Toastie
+License: CC-BY
+Downloaded: 2026-12-30
+GLB kept: 5
+Per-model license list: MODELS.csv

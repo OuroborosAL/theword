@@ -1,0 +1,19 @@
+model traffic_light ground=yes
+material box1 = enamel color=#23272b wear=0.3
+style mat=box1
+pole: cylinder 0.05 3.2 at=(0,1.6,0.12) mat=steel sides=20
+foot: lathe [(0,0),(0.16,0),(0.16,0.03),(0.08,0.05),(0.07,0.22),(0,0.22)] at=(0,0,0.12) sides=24 mat=steel
+repeat i 2
+  clamp: box (0.12,0.05,0.14) at=(0,2.42+i*0.56,0.06) bevel=0.006 mat=steel
+back: box (0.46,1.06,0.02) at=(0,2.7,0.0) round=(0.009,2)
+border: box (0.48,1.08,0.012) at=(0,2.7,0.003) round=(0.005,2) mat=paint color=#efefe8
+case1: box (0.3,0.88,0.2) at=(0,2.7,-0.07) round=(0.03,4)
+repeat i 3
+  let y = 2.97-i*0.27
+  lens: ball (0.098,0.098,0.03) at=(0,y,-0.165) mat=glow color=at([#ff3526,#6a4a0a,#0c4a20],i) glow=at([3,0.25,0.25],i)
+  rim: torus 0.1 0.01 at=(0,y,-0.17) rot=(90,0,0)
+  hood: tube 0.117 0.106 0.17 at=(0,y,-0.245) rot=(90,0,0) sides=32
+  cut hood: box (0.4,0.15,0.4) at=(0,y-0.115,-0.29) rot=(16,0,0) bevel=0
+button: box (0.12,0.2,0.09) at=(0,1.1,0.05) round=(0.012,3) mat=paint color=#e2b52c
+press: cylinder 0.026 0.02 at=(0,1.06,0.0) rot=(90,0,0) round=0.005 mat=chrome
+sign1: box (0.08,0.06,0.006) at=(0,1.14,0.003) mat=paint color=#efefe8

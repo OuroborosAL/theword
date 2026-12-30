@@ -1,0 +1,3 @@
+sound car_horn seed 1 gain 0.55
+saw gain 0.6 freq 415 attack 0.02 hold 0.45 decay 0.09 low 2600 drive 0.3
+saw gain 0.6 freq 523 attack 0.02 hold 0.45 decay 0.09 low 2600 drive 0.3

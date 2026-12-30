@@ -1,0 +1,7 @@
+Pack: Kenney modular-buildings
+Source: https://kenney.nl/assets/modular-buildings
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB: 108
+GLTF: 0
+Texture images kept: 106

@@ -1,0 +1,55 @@
+weight	1844496	0	0
+map	hips = Body  # by where it is
+map	spine = Hips
+map	chest = Chest
+map	neck = Neck
+map	head = Head
+map	clavicle_l = Shoulder.L
+map	clavicle_r = Shoulder.R
+map	arm_l = UpperArm.L
+map	arm_r = UpperArm.R
+map	fore_l = LowerArm.L
+map	fore_r = LowerArm.R
+map	hand_l = Wrist.L
+map	hand_r = Wrist.R
+map	thumb_base_l = Thumb1.L
+map	thumb_base_r = Thumb1.R
+map	thumb_l = Thumb2.L
+map	thumb_r = Thumb2.R
+map	thumb_tip_l = Thumb3.L
+map	thumb_tip_r = Thumb3.R
+map	index_l = Index1.L
+map	index_r = Index1.R
+map	index_mid_l = Index2.L
+map	index_mid_r = Index2.R
+map	index_tip_l = Index3.L
+map	index_tip_r = Index3.R
+map	fingers_l = Middle1.L
+map	fingers_r = Middle1.R
+map	curl_l = Middle2.L
+map	curl_r = Middle2.R
+map	fingers_tip_l = Middle3.L
+map	fingers_tip_r = Middle3.R
+map	ring_l = Ring1.L
+map	ring_r = Ring1.R
+map	ring_mid_l = Ring2.L
+map	ring_mid_r = Ring2.R
+map	ring_tip_l = Ring3.L
+map	ring_tip_r = Ring3.R
+map	pinky_l = Pinky1.L
+map	pinky_r = Pinky1.R
+map	pinky_mid_l = Pinky2.L
+map	pinky_mid_r = Pinky2.R
+map	pinky_tip_l = Pinky3.L
+map	pinky_tip_r = Pinky3.R
+map	thigh_l = UpperLeg.L
+map	thigh_r = UpperLeg.R
+map	shin_l = LowerLeg.L
+map	shin_r = LowerLeg.R
+map	foot_l = Foot.L
+map	foot_r = Foot.R
+note	not in the file, so placed by the proportions of the body: toe_l, toe_r
+note	Skin: skin, hair or eyes by name; a line `skin = auto` in the table makes them look alive
+note	no jaw, lids or known shapes: the face stays still. A table can name shapes, `shape blink_l = NAME`
+note	no joints for the eyes: only the head follows what it looks at
+size	1.8306652	57	8794

@@ -1,0 +1,6 @@
+Pack: Kenney fantasy-town-kit
+Setting: medieval
+Source: https://kenney.nl/assets/fantasy-town-kit
+License: CC0
+Downloaded: 2026-12-30
+GLB files kept: 167

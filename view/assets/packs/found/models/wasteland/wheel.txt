@@ -1,0 +1,21 @@
+model road_wheel ground=yes
+param r=0.32 w=0.21
+material tyre = rubber color=#1c1d20
+style mat=tyre
+group whole at=(0,r,0) rot=(0,0,-90)
+  tread: lathe [(r*0.62,-w*0.42),(r*0.72,-w*0.5),(r*0.92,-w*0.48),(r*0.985,-w*0.4),(r*0.985,w*0.4),(r*0.92,w*0.48),(r*0.72,w*0.5),(r*0.62,w*0.42)] closed=1 sides=60
+  ring i 44
+    mirror y
+      lug: box (0.012,w*0.3,0.018) at=(r*0.99,w*0.26,0) rot=(24,0,0) bevel=0.002
+    mid: box (0.01,w*0.2,0.024) at=(r*0.99,0,0) bevel=0.002
+  mirror y
+    letter: torus r*0.8 0.003 at=(0,w*0.503,0) sides=60
+  rim: lathe [(r*0.55,-w*0.42),(r*0.64,-w*0.44),(r*0.655,-w*0.4),(r*0.6,-w*0.3),(r*0.6,w*0.3),(r*0.655,w*0.4),(r*0.64,w*0.45),(r*0.6,w*0.4),(r*0.56,w*0.28),(r*0.55,w*0.1)] closed=1 sides=60 mat=aluminium
+  ring i 5
+    spoke: loft [(r*0.08,0.075,0.03,w*0.26),(r*0.3,0.05,0.026,w*0.3),(r*0.6,0.07,0.03,w*0.24)] axis=x square=4 smooth=3 mat=aluminium
+    nut: prism 6 0.0095 0.016 at=(r*0.17,w*0.36,0) rot=(0,36,0) mat=chrome
+  hub: cylinder r*0.24 0.05 at=(0,w*0.24,0) round=0.008 mat=aluminium
+  cap: cylinder r*0.09 0.02 at=(0,w*0.38,0) round=0.004 mat=carpaint color=#b8221c
+  disc: cylinder r*0.5 0.014 at=(0,0.0,0) sides=48 mat=steel
+  axle: cylinder r*0.2 w*0.6 at=(0,-w*0.05,0) mat=gunmetal
+  caliper: box (0.07,0.05,0.13) at=(-r*0.42,0,0) round=0.01 mat=paint color=#c8322c

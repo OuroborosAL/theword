@@ -1,0 +1,8 @@
+Pack: city-pack-a
+Source: https://poly.pizza/bundle/City-Pack-kJqRAIGsw0
+Host: poly.pizza
+Authors: Quaternius, Poly by Google, J-Toastie, Danni Bittman, Kay Lousberg, Zsky, dook, jeremy, Jens Kull, Zack Huang
+License: CC0+CC-BY
+Downloaded: 2026-12-30
+GLB kept: 57
+Per-model license list: MODELS.csv

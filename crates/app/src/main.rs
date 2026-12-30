@@ -24,7 +24,7 @@ use crate::commands::{
     run_inspect, run_rewind, run_validate,
 };
 use crate::runner::{
-    RunContext, RunOptions, acquire_lease, run_live_command, run_replay_command,
+    RunContext, RunOptions, acquire_lease, run_live_command, run_offline_command, run_replay_command,
     spawn_lease_renewer, spawn_stop, wait_cancelled,
 };
 
@@ -182,6 +182,9 @@ async fn main() -> ExitCode {
     // 离线回放模式：零网络、零拉起推理服务。
     if opts.cassette_replay.is_some() {
         return run_replay_command(&cli.cmd, &run_dir, seed, &opts, &cfg).await;
+    }
+    if opts.offline {
+        return run_offline_command(&cli.cmd, &run_dir, seed, &opts, &cfg).await;
     }
 
     // ③ 先取租约，再拉起推理服务，避免未持锁进程影响推理端点。

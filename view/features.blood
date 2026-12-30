@@ -1,0 +1,12 @@
+/// The features of theword_view: a file each, and here two lines each, which `bones feature add theword_view shop` writes.
+namespace theword_view
+
+/// What they remember, and the screens of `bones ui add`.
+pub struct Features {
+    screens: kit.Screens = kit.Screens {}
+}
+/// Open: once, for keys, sounds, models. Step: 60 times a second, before the rules count. Draw: every picture. Hud: the same while one plays, for words.
+@derive(Copy) pub enum When { Open, Step, Draw, Hud }
+/// Calls them, one after the other.
+fn Game.run_features(mut g: Game, now: When) needs { rhi.Host, plat.Plat } {
+}

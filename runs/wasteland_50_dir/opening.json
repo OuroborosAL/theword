@@ -1,0 +1,44 @@
+{
+  "agents": [
+    {
+      "alive": true,
+      "location": "中央车站",
+      "name": "顾衡"
+    },
+    {
+      "alive": true,
+      "location": "封锁桥",
+      "name": "梁朔"
+    },
+    {
+      "alive": true,
+      "location": "净水站",
+      "name": "江澄"
+    },
+    {
+      "alive": true,
+      "location": "废弃商场",
+      "name": "阿棘"
+    },
+    {
+      "alive": true,
+      "location": "黑市巷",
+      "name": "铜牙"
+    },
+    {
+      "alive": true,
+      "location": "地下诊所",
+      "name": "沈慈"
+    },
+    {
+      "alive": true,
+      "location": "屋顶农场",
+      "name": "林禾"
+    },
+    {
+      "alive": true,
+      "location": "数据塔",
+      "name": "祁灯"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+model control_console ground=yes
+material shell1 = plastic color=#c9d0d8 wear=0.4
+material dark1 = gunmetal color=#343b48
+material blue1 = glow color=#2fb8ff glow=1.6
+style mat=shell1
+foot: box (1.3,0.07,0.62) at=(0,0.035,0.02) bevel=0.02 mat=dark1
+body: extrude points=[(0.24,0.05),(0.3,0.62),(0.42,0.72),(0.42,0.79),(-0.06,0.98),(-0.22,0.98),(-0.26,0.05)] depth=1.16 axis=x bevel=0.02
+mirror x
+  cheek: extrude points=[(0.28,0.02),(0.34,0.6),(0.47,0.71),(0.47,0.82),(-0.06,1.03),(-0.12,1.62),(-0.24,1.62),(-0.3,0.02)] depth=0.08 axis=x at=(0.62,0,0) mat=dark1 bevel=0.018
+  stripe: box (0.012,0.5,0.03) at=(0.663,0.35,-0.1) mat=blue1
+back: box (1.18,0.66,0.09) at=(0,1.29,0.16) rot=(7,0,0) bevel=0.015
+screen: box (0.76,0.42,0.02) at=(-0.14,1.32,0.108) rot=(7,0,0) bevel=0.01 mat=darkglass
+display: box (0.72,0.38,0.02) at=(-0.14,1.32,0.105) rot=(7,0,0) bevel=0.008 mat=glow color=#0c3f66 glow=0.8
+group plot at=(-0.14,1.32,0.093) rot=(7,0,0)
+  repeat i 9
+    bar: box (0.03,0.05+abs(sin(i*47))*0.2,0.004) at=((i-4)*0.045-0.13,-0.12+abs(sin(i*47))*0.1,0) mat=blue1 bevel=0
+  ring1: torus 0.075 0.004 rot=(90,0,0) at=(0.22,0.03,0) mat=blue1
+  ring2: torus 0.045 0.003 rot=(90,0,0) at=(0.22,0.03,0) mat=blue1
+  dot: ball (0.01,0.01,0.004) at=(0.245,0.06,0) mat=glow color=#ff7a30 glow=3
+  line: box (0.66,0.003,0.004) at=(0,-0.13,0) mat=blue1 bevel=0
+repeat i 3
+  small: box (0.22,0.1,0.02) at=(0.42,1.44-i*0.13,0.123-i*0.016) rot=(7,0,0) mat=glow color=at([#0f5a4a,#6a3a10,#0c3f66],i) glow=1 bevel=0.006
+group desk at=(0,0.885,-0.18) rot=(-21.5,0,0)
+  repeat j 3
+    repeat i 8
+      key: box (0.05,0.014,0.035) at=(-0.4+i*0.062,0.004,-0.075+j*0.045) bevel=0.004 mat=at([dark1,dark1,shell1,dark1,blue1],i*2+j*3)
+  repeat i 4
+    slot: box (0.016,0.006,0.16) at=(0.17+i*0.075,0.003,-0.02) mat=black bevel=0
+    slider: box (0.04,0.03,0.022) at=(0.17+i*0.075,0.016,-0.07+at([0.02,0.09,0.05,0.11],i)) mat=dark1 bevel=0.004
+    cap: box (0.04,0.006,0.005) at=(0.17+i*0.075,0.032,-0.07+at([0.02,0.09,0.05,0.11],i)) mat=paint color=#f0b020 bevel=0
+  alarm: cylinder 0.03 0.03 at=(0.5,0.015,0.0) round=0.006 mat=glow color=#ff3020 glow=1.2

@@ -1,0 +1,7 @@
+Pack: Kenney modular-space-kit
+Source: https://kenney.nl/assets/modular-space-kit
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB: 40
+GLTF: 0
+Texture images kept: 45

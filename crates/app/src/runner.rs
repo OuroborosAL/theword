@@ -59,6 +59,7 @@ pub(crate) struct RunOptions {
     pub(crate) bootstrap_baseline: bool,
     pub(crate) cassette_record: Option<PathBuf>,
     pub(crate) cassette_replay: Option<PathBuf>,
+    pub(crate) offline: bool,
 }
 
 impl RunOptions {
@@ -85,6 +86,7 @@ impl RunOptions {
                 bootstrap_baseline,
                 cassette_record,
                 cassette_replay,
+                offline,
                 ..
             } => Some((
                 run_dir.clone(),
@@ -102,6 +104,7 @@ impl RunOptions {
                     bootstrap_baseline: *bootstrap_baseline,
                     cassette_record: cassette_record.clone(),
                     cassette_replay: cassette_replay.clone(),
+                    offline: *offline,
                 },
             )),
             Command::Resume {
@@ -117,6 +120,7 @@ impl RunOptions {
                 max_cache_mb,
                 cassette_record,
                 cassette_replay,
+                offline,
                 ..
             } => Some((
                 run_dir.clone(),
@@ -134,6 +138,7 @@ impl RunOptions {
                     bootstrap_baseline: false,
                     cassette_record: cassette_record.clone(),
                     cassette_replay: cassette_replay.clone(),
+                    offline: *offline,
                 },
             )),
             Command::Init { .. }
@@ -388,6 +393,66 @@ pub(crate) async fn run_live_command(
         )
         .await
     }
+}
+
+/// 规则局：不拉起推理服务，规划走回退，裁决由 [`crate::commands::RuleAsk`] 给出。
+pub(crate) async fn run_offline_command(
+    cmd: &Command,
+    run_dir: &Path,
+    seed: Option<i64>,
+    opts: &RunOptions,
+    cfg: &Config,
+) -> ExitCode {
+    let lease = match acquire_lease(cmd) {
+        Ok(lease) => lease,
+        Err(err) => {
+            eprintln!("app: wiring: 运行目录租约取得失败：{err}");
+            return finish(Exit::Failure);
+        }
+    };
+    let lease_ttl_ms = lease.lease.ttl_ms;
+    let lease_arc = Arc::new(Mutex::new(lease));
+    let lease_lost = Arc::new(AtomicBool::new(false));
+    let cancel_slot: Arc<Mutex<Option<Cancel>>> = Arc::new(Mutex::new(None));
+    let shutdown_cancel = Cancel::new();
+    let force_cancel = Cancel::new();
+    let stop = spawn_stop(shutdown_cancel.clone(), force_cancel);
+    let renew_task = spawn_lease_renewer(
+        Arc::clone(&lease_arc),
+        lease_ttl_ms,
+        Arc::clone(&cancel_slot),
+        Arc::clone(&lease_lost),
+        shutdown_cancel.clone(),
+    );
+    let (_health_tx, health_rx) = tokio::sync::watch::channel(Health::Ok);
+    let (_vram_tx, vram_rx) = tokio::sync::watch::channel(None);
+    let ctx = RunContext {
+        health_rx: &health_rx,
+        vram_rx: &vram_rx,
+        lease_lost: &lease_lost,
+        cancel_slot: &cancel_slot,
+        shutdown_cancel,
+    };
+    let gate = app::wiring::Gate::new(app::config::degrade_strict());
+    let mut ledger = app::wiring::decon_ledger();
+    let label = if seed.is_some() { "chain" } else { "resume" };
+    let mut metrics = RunMetrics::new(label, gate.strict());
+    let port = crate::commands::RuleAsk;
+    let outcome = dispatch_run(
+        run_dir, seed, opts, cfg, &port, None, &gate, &mut ledger, &mut metrics, &ctx,
+    )
+    .await;
+    stop.abort();
+    renew_task.abort();
+    let _ = renew_task.await;
+    report_ledger(&ledger);
+    if let Ok(mut guard) = lease_arc.lock()
+        && let Err(err) = app::roundlock::release_round_lock(&mut guard)
+    {
+        eprintln!("app: wiring: 运行目录租约释放失败：{err}");
+    }
+    drop(lease_arc);
+    outcome
 }
 
 /// 离线回放入口（零网络、零拉起推理服务，严格按 `--cassette-replay` 磁带复现）。
@@ -761,6 +826,16 @@ async fn step_turn(
             Ok(steps) if steps > 0 => {
                 moved = true;
                 moved_from = perception.location.clone();
+                let from = perception.location.clone().unwrap_or_default();
+                if let Err(err) = app::wiring::append_view_move(
+                    run_dir,
+                    u32::try_from(world.clock_snapshot().2).unwrap_or(0),
+                    &actor,
+                    &from,
+                    dest,
+                ) {
+                    tracing::warn!(actor, dest, error = %err, "view move log failed");
+                }
                 let weather_mult =
                     1.0 + world.weather_level().clamp(0.0, 1.0) * TRAVEL_WEATHER_WEIGHT;
                 let travel_h = (f64::from(u32::try_from(steps).unwrap_or(u32::MAX))

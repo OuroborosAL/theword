@@ -1,0 +1,5 @@
+KayKit Character Pack: Skeletons 1.0 by Kay Lousberg, CC0 (LICENSE.txt).
+Official mirror: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0
+Files from addons/kaykit_character_pack_skeletons: Characters/gltf (GLB), Assets (glTF and FBX), Textures.
+Skeleton_Warrior, Skeleton_Mage, Skeleton_Rogue, Skeleton_Minion; 95 clips each.
+The character FBX files are missing; see Characters/fbx/MISSING.txt.

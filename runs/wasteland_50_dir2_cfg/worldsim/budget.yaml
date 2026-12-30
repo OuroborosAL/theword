@@ -1,0 +1,13 @@
+budget:
+  tiers:
+    regular:
+      max_calls: 4
+    reaction:
+      max_calls: 4
+    boost:
+      max_calls: 4
+    director:
+      max_calls: 4
+    attendee:
+      max_calls: 4
+  default_class: regular

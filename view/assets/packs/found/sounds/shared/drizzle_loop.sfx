@@ -1,0 +1,4 @@
+sound drizzle_loop seed 1 stereo loops seconds 8 gain 0.35
+noise gain 0.35 sustain 1 band 5200 q 0.4 drift_hz 0.5 drift 0.15
+bursts gain 0.8 sustain 1 freq 2200 freq_end 9000 density 170 grain 0.003
+tones gain 0.2 sustain 1 freq 900 freq_end 2400 density 9 grain 0.02 bend 0.4

@@ -1,0 +1,21 @@
+model street_lamp ground=yes
+param h=3.6
+material iron1 = iron color=#24332f wear=0.4
+style mat=iron1
+foot: lathe [(0,0),(0.24,0),(0.24,0.07),(0.19,0.1),(0.17,0.3),(0.12,0.42),(0.1,0.5),(0.13,0.54),(0.07,0.6),(0,0.6)] smooth=2 sides=8 bevel=0.006
+column: lathe [(0.062,0.55),(0.05,h*0.5),(0.043,h-0.55)] sides=16
+ring i 8 r=0.052
+  flute: cylinder 0.009 h-1.35 at=(0,h*0.5+0.05,0) sides=6
+collar: lathe [(0.045,0),(0.085,0.03),(0.06,0.07),(0.08,0.1),(0.045,0.13)] smooth=2 sides=20 at=(0,h-0.68,0)
+collar2: torus 0.065 0.02 at=(0,1.0,0)
+bar: cylinder 0.017 0.62 at=(0,h-0.78,0) rot=(0,0,90)
+mirror x
+  knob: ball 0.03 at=(0.32,h-0.78,0)
+  curl: pipe [(0.05,h-0.98,0),(0.15,h-0.98,0),(0.2,h-0.88,0),(0.14,h-0.82,0),(0.1,h-0.86,0)] r=0.011 smooth=6
+cradle: lathe [(0,0),(0.05,0),(0.11,0.05),(0.125,0.1),(0,0.1)] smooth=2 sides=6 at=(0,h-0.58,0)
+glass1: loft [(0,0.24,0.24),(0.42,0.38,0.38)] axis=y sides=6 smooth=0 at=(0,h-0.48,0) mat=glass color=#fff0c8
+ring i 6
+  rib: cylinder 0.011 from=(0.124,h-0.49,0) to=(0.192,h-0.05,0) sides=6
+bulb: ball (0.06,0.09,0.06) at=(0,h-0.3,0) mat=glow color=#ffd591 glow=4
+rim: cylinder 0.215 0.035 at=(0,h-0.04,0) sides=6 bevel=0.006
+roof: lathe [(0.24,0),(0.22,0.03),(0.12,0.16),(0.06,0.2),(0.06,0.25),(0.03,0.27),(0.02,0.33),(0,0.36)] sides=6 smooth=0 at=(0,h-0.03,0)

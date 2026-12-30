@@ -1,0 +1,6 @@
+KayKit Character Animations 1.2 by Kay Lousberg, CC0. License.txt is inside the pack.
+Page: https://opengameart.org/content/kaykit-character-animations
+Download: https://opengameart.org/sites/default/files/kaykit_character_animations_1.2.zip
+Animations/gltf/KayKit_AnimatedCharacter_v1.2.glb is skinned and holds 30 clips, including Attack(1h), AttackCombo, Block, Idle, Run, Defeat.
+Single-animation FBX files sit in Animations/fbx/Single Animations.
+This rig is KayKit's own. It is not the same skeleton as the Adventurers pack until retargeted.

@@ -1,0 +1,6 @@
+Models from https://poly.pizza/bundle/Survival-Pack-XzvQPP0yWB
+Authors: Quaternius
+Licenses present: CC0
+CC0: https://creativecommons.org/publicdomain/zero/1.0/
+CC-BY: attribution required. See MODELS.csv for the author of each file.
+CC-BY 3.0: https://creativecommons.org/licenses/by/3.0/

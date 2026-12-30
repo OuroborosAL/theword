@@ -1,0 +1,14 @@
+Quaternius packs, CC0 1.0 (pack pages checked 2026-12-30):
+- Universal Animation Library: https://quaternius.com/packs/universalanimationlibrary.html  -> animations/UAL1.glb
+- Universal Animation Library 2: https://quaternius.com/packs/universalanimationlibrary2.html -> animations/UAL2.glb
+- Universal Base Characters: https://quaternius.com/packs/universalbasecharacters.html -> characters/, hair/
+- Modular Character Outfits - Fantasy: https://quaternius.com/packs/modularcharacteroutfitsfantasy.html -> outfits/
+- weapons/: Quaternius weapon models, converted OBJ to GLB by the mirror.
+
+These are GLB re-exports, not the original archives. They came from a third-party mirror,
+https://github.com/Dallolz/moorfall-assets (its LICENSE.md is kept beside this file), because
+quaternius.itch.io did not answer from this network. Only part of each pack is here: 2 of 6 base
+bodies, 4 of 12 outfits, 43 clips per library. Replace with the official downloads when possible.
+
+Bones notes: Superhero bodies, Male_Peasant and both UAL mannequins carry TEXCOORD_1; Bones reads
+only TEXCOORD_0. Outfits and bodies carry COLOR_0. No face shape keys.

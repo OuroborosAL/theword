@@ -1,0 +1,6 @@
+Pack: Kenney city-kit-roads
+Setting: wasteland
+Source: https://kenney.nl/assets/city-kit-roads
+License: CC0
+Downloaded: 2026-12-30
+GLB files kept: 95

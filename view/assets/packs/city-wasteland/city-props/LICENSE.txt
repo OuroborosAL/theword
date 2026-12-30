@@ -1,0 +1,6 @@
+Models from https://poly.pizza/bundle/City-Props-oiCnu8AuUP
+Authors: J-Toastie
+Licenses present: CC-BY
+CC0: https://creativecommons.org/publicdomain/zero/1.0/
+CC-BY: attribution required. See MODELS.csv for the author of each file.
+CC-BY 3.0: https://creativecommons.org/licenses/by/3.0/

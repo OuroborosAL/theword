@@ -1,0 +1,4 @@
+sound step_wood seed 1 gain 0.5
+modal wood gain 0.9 freq 165 decay 0.13 hard 0.35
+noise gain 0.35 decay 0.03 band 1500
+modal wood at 0.055 gain 0.4 freq 210 decay 0.09 hard 0.5

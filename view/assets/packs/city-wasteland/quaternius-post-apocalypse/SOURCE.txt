@@ -1,0 +1,8 @@
+Pack: quaternius-post-apocalypse
+Source: https://poly.pizza/bundle/Post-Apocolypse-Pack-jg0We8Clu0
+Host: poly.pizza
+Authors: Quaternius
+License: CC0+CC-BY
+Downloaded: 2026-12-30
+GLB kept: 54
+Per-model license list: MODELS.csv

@@ -1,0 +1,8 @@
+sound gun_reload seed 1 gain 0.55
+modal bar gain 0.7 freq 1300 decay 0.06 hard 0.9
+noise gain 0.5 decay 0.04 band 2600
+noise at 0.18 gain 0.4 attack 0.05 decay 0.08 band 1900 band_end 3200 q 2
+modal bar at 0.32 gain 0.9 freq 880 decay 0.08 hard 0.9
+noise at 0.32 gain 0.6 decay 0.05 band 1800
+modal bar at 0.52 gain 0.8 freq 1500 decay 0.06 hard 1
+noise at 0.52 gain 0.6 decay 0.035 band 3200

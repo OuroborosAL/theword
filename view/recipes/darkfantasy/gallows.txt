@@ -1,0 +1,17 @@
+model gallows ground=yes
+# 绞刑场: timber platform, beam, noose, torch. Graybox only.
+material wood = planks color=#3d2c1c
+style art=low-poly mat=wood
+material dark = darkstone color=#2a2824
+pad: box (5.4,0.22,4.2) at=(0,0.11,0) mat=dark
+deck: box (3.6,0.22,2.6) at=(0,0.85,0)
+step: box (1.2,0.22,0.7) at=(0,0.33,-1.55)
+post_l: box (0.22,3.6,0.22) at=(-1.4,2.6,0.7)
+post_r: box (0.22,3.6,0.22) at=(1.4,2.6,0.7)
+beam: box (3.2,0.22,0.22) at=(0,4.4,0.7)
+brace_l: box (0.12,1.4,0.12) at=(-1.4,3.6,0.15) rot=(28,0,0)
+brace_r: box (0.12,1.4,0.12) at=(1.4,3.6,0.15) rot=(28,0,0)
+rope: cylinder 0.035 1.15 at=(0,3.75,0.7) mat=rope
+noose: torus 0.16 0.03 at=(0,3.1,0.7) rot=(90,0,0) mat=rope
+torch_p: box (0.12,1.8,0.12) at=(-2.2,0.9,-1.4)
+flame: box (0.16,0.24,0.16) at=(-2.2,1.95,-1.4) mat=glow color=#ff9a30

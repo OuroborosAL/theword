@@ -1,0 +1,10 @@
+Kenney Animated Characters Protagonists 1.2, CC0. License.txt is inside the pack.
+Page: https://kenney.nl/assets/animated-characters-protagonists
+OpenGameArt mirror used: https://opengameart.org/sites/default/files/kenney_animated-characters-protanogists-1.2.zip
+(the mirror filename spells protagonists as protanogists).
+Models: character-feminine, character-large, character-medium, character-small, as FBX and GLB.
+The model GLB is skinned, 45 joints, no clips inside the model file.
+Clips are separate GLB/FBX files: idle, walk, run, attack, death, crouch, jump, kick, punch, shoot.
+No dedicated hit-react clip.
+Native adopt of Models/GLB format/character-medium.glb succeeded. See ../adopt/kenney-medium.map.
+The adopted height was 3.79 m, so a game should pass a smaller height.

@@ -1,0 +1,6 @@
+sound factory_loop seed 1 stereo loops seconds 8 gain 0.48
+saw gain 0.4 sustain 1 freq 50 low 420 unison 3 detune 8
+noise gain 0.35 sustain 1 low 500 color 1.2 trem_hz 1 trem 0.5
+modal plate at 0.2 gain 0.8 freq 160 decay 0.3 hard 0.7 repeat 8 every 1
+noise at 0.7 gain 0.35 attack 0.05 decay 0.2 band 3200 repeat 8 every 1
+modal bar at 0.45 gain 0.25 pan 0.4 freq 920 decay 0.12 hard 0.8 repeat 8 every 1

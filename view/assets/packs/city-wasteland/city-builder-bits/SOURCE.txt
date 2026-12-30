@@ -1,0 +1,8 @@
+Pack: city-builder-bits
+Source: https://poly.pizza/bundle/City-Builder-Bits-1wLdnIddSx
+Host: poly.pizza
+Authors: Kay Lousberg
+License: CC0
+Downloaded: 2026-12-30
+GLB kept: 26
+Per-model license list: MODELS.csv

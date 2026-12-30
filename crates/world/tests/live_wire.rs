@@ -207,6 +207,26 @@ fn move_carries_owned_items_and_named_trade_transfers_them() {
 }
 
 #[test]
+fn named_steal_takes_item_from_victim() {
+    let dir = tmp_dir("named-steal");
+    let mut world = assemble(&dir);
+    world
+        .create_item("钥", "铜钥匙", Some("甲"), Some("茶馆"), false, &[])
+        .expect("create item");
+    world
+        .apply_trade("steal", "乙", "甲", "铜钥匙", 1)
+        .expect("named steal");
+    assert!(world.items_of("甲").is_empty());
+    assert_eq!(world.items_of("乙").len(), 1);
+    assert_eq!(
+        world.items_of("乙")[0]
+            .get("id")
+            .and_then(serde_json::Value::as_str),
+        Some("钥")
+    );
+}
+
+#[test]
 fn seed_faction_stances_writes_cross_faction_defaults() {
     let dir = tmp_dir("stance");
     let mut world = assemble(&dir);

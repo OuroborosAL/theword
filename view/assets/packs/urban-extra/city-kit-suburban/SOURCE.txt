@@ -1,0 +1,7 @@
+﻿Pack: Kenney city-kit-suburban
+Source: https://kenney.nl/assets/city-kit-suburban (mirror https://opengameart.org/sites/default/files/kenney_city-kit-suburban_2.0.zip)
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 40
+PNG files: 1
+Note: Suburban / outer-city blocks for urban wasteland

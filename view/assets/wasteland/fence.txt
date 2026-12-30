@@ -1,0 +1,8 @@
+# 铁丝网: a chain-link fence panel, long metres, with a leaning post when lean=1.
+model fence ground=yes
+param long=3 high=2.4 lean=0
+style mat=gunmetal old
+post_l: cylinder 0.04 high at=(-long/2,high/2,0) rot=(0,0,lean*12)
+post_r: cylinder 0.04 high at=(long/2,high/2,0)
+mesh: box (long,high-0.1,0.02) at=(0,high/2,0) opacity=0.35 color=#6a7078
+wire: cylinder 0.01 long at=(0,high,0) rot=(0,0,90) rust

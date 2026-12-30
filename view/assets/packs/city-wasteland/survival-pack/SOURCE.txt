@@ -1,0 +1,8 @@
+Pack: survival-pack
+Source: https://poly.pizza/bundle/Survival-Pack-XzvQPP0yWB
+Host: poly.pizza
+Authors: Quaternius
+License: CC0
+Downloaded: 2026-12-30
+GLB kept: 32
+Per-model license list: MODELS.csv

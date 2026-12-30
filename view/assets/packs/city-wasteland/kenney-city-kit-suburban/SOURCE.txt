@@ -1,0 +1,7 @@
+Pack: Kenney city-kit-suburban
+Source: https://kenney.nl/assets/city-kit-suburban
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB: 40
+GLTF: 0
+Texture images kept: 46

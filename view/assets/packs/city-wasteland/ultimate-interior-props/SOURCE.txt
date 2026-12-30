@@ -1,0 +1,8 @@
+Pack: ultimate-interior-props
+Source: https://poly.pizza/bundle/Ultimate-Interior-Props-Pack-9KfkK2H0ve
+Host: poly.pizza
+Authors: Zsky
+License: CC-BY
+Downloaded: 2026-12-30
+GLB kept: 111
+Per-model license list: MODELS.csv

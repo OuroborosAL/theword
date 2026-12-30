@@ -249,6 +249,19 @@ impl Ask for OfflineAsk {
     }
 }
 
+fn roads_text(places: &[String]) -> String {
+    let mut roads = Vec::new();
+    for pair in places.windows(2) {
+        roads.push(format!("- [{}, {}]", pair[0], pair[1]));
+    }
+    if places.len() > 2 {
+        roads.push(format!("- [{}, {}]", places[places.len() - 1], places[0]));
+    }
+    let mut text = roads.join("\n");
+    text.push('\n');
+    text
+}
+
 /// 初始化可运行的 `config_dir` 与 `run_dir`（支持从零或从用户提供的部分设定 YAML 补全）。
 ///
 /// # Errors
@@ -356,6 +369,7 @@ pub fn init_project(
         ),
         (run_dir.join(crate::wiring::AF_WORLD_FILE), af_world_text),
         (run_dir.join("places.yaml"), places_text),
+        (run_dir.join("roads.yaml"), roads_text(&places)),
         (run_dir.join(crate::wiring::CARDS_FILE), cards_text),
     ];
 

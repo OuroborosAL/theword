@@ -1,0 +1,143 @@
+/// Rules of the read-only viewer, played without a window: bones test theword_view.
+namespace theword_view
+
+test "the five-key frame follows the archived daylight text" {
+    let f = frame_of(8.0)
+    assert f.phase == "辰时"
+    assert !f.night
+    assert f.text.starts_with("辰时(食时), 天光 0.")
+    assert light_text(0.5) == "0.50" && light_text(0.045) == "0.05" && light_text(0.045 + 0.0) == "0.05" && light_text(0.125) == "0.13"
+    assert frame_of(0.0).night
+}
+
+test "opening replay moves actors and death marks them gone" {
+    let run = Run {
+        hour: 8.0,
+        actors: [Actor { name: "甲", alive: true, location: "码头" }, Actor { name: "乙", alive: false, location: "码头" }],
+        opening: [Actor { name: "甲", alive: true, location: "茶馆" }, Actor { name: "乙", alive: true, location: "码头" }],
+        events: [
+            Beat { eid: 1, turn: 1, kind: "act", who: ["甲"], place: "码头", text: "甲走到码头" },
+            Beat { eid: 2, turn: 2, kind: "death", who: ["乙"], place: "码头", text: "乙倒下" }
+        ],
+        places: ["茶馆", "码头"]
+    }
+    let start = locate(run, 0)
+    assert start[0].location == "茶馆"
+    let mid = locate(run, 1)
+    assert mid[0].location == "码头" && mid[0].alive
+    let end = locate(run, 2)
+    assert !end[1].alive
+}
+
+test "the fixture pack can be read without writing it" {
+    let text = """
+    { "clock": { "turn": 2, "hour": 9.0 }, "agents": [ { "name": "甲", "alive": true, "location": "码头" }, { "name": "乙", "alive": true, "location": "码头" } ], "events": [ { "eid": 1, "kind": "act", "who": ["甲"], "when": { "turn": 1 }, "where": "码头", "text": "甲从茶馆走到码头" }, { "eid": 2, "kind": "speech", "who": ["甲", "乙"], "when": { "turn": 2 }, "where": "码头", "text": "甲在码头向乙问渡船何时开" } ] }
+    """
+    let run = parse_pack(text) catch { _ => Run { error: "bad pack" } }
+    assert run.error.is_empty()
+    assert run.actors.len() >= 2
+    assert run.events.len() >= 2
+    assert run.places.contains("码头")
+}
+
+test "places.yaml gives the place order and af_world.yaml the era and setting" {
+    let places = parse_places_yaml("# 地点名表\n- 中央车站\n- 废弃商场\n\n- \"数据塔\"\n")
+    assert places.len() == 3 && places[0] == "中央车站" && places[2] == "数据塔"
+    let (era, setting) = parse_world_yaml("{ \"world_class\": { \"era\": \"高科技都市废土\", \"setting\": \"高科技都市的废土末日\" } }")
+    assert era == "高科技都市废土" && setting == "高科技都市的废土末日"
+    let (plain, none) = parse_world_yaml("world_class:\n  era: 黑暗奇幻中世纪\n")
+    assert plain == "黑暗奇幻中世纪" && none.is_empty()
+}
+
+test "the setting picks the scene, and THEWORD_SETTING wins" {
+    assert setting_kind("", "高科技都市的废土末日", "高科技都市废土") == "wasteland"
+    assert setting_kind("", "", "黑暗奇幻中世纪") == "darkfantasy"
+    assert setting_kind("darkfantasy", "高科技都市的废土末日", "") == "darkfantasy"
+    assert setting_kind("", "", "宋末") == ""
+    assert scene_of("wasteland") == "world_wasteland" && scene_of("") == "world"
+}
+
+test "the bottom line skips ledger rows and people keep human looks" {
+    let run = Run { events: [
+        Beat { eid: 1, kind: "act", text: "甲走动" },
+        Beat { eid: 2, kind: "ledger", text: "{}" },
+        Beat { eid: 3, kind: "ledger", text: "{}" }
+    ] }
+    if shown_beat(run, 3i64) is .Some(b) { assert b.eid == 1i64 } else { assert 1i64 == 0i64 }
+    assert shown_beat(Run { events: [Beat { eid: 1, kind: "ledger" }] }, 1i64).is_none()
+    let none: Option<Beat> = shown_beat(run, 0)
+    assert none.is_none()
+    assert kind_word("ledger") == "账目"
+    for i in 0..12u64 {
+        for kind in ["", "wasteland", "darkfantasy"] { let look = look_of(kind, i); assert look != "fox" && look != "giant" && look != "robot" }
+    }
+}
+
+test "left and right skip ledger rows while inspect walks the full ledger" {
+    let run = Run { events: [
+        Beat { eid: 1, kind: "act", text: "甲走动" },
+        Beat { eid: 2, kind: "ledger", text: "{}" },
+        Beat { eid: 3, kind: "ledger", text: "{}" },
+        Beat { eid: 4, kind: "speech", text: "甲说话" },
+        Beat { eid: 5, kind: "ledger", text: "{}" }
+    ] }
+    assert next_cursor(run, 1i64, false) == 4i64
+    assert prev_cursor(run, 4i64, false) == 1i64
+    assert last_cursor(run, false) == 4i64
+    assert next_cursor(run, 1i64, true) == 2i64
+    assert prev_cursor(run, 4i64, true) == 3i64
+    assert last_cursor(run, true) == 5i64
+    if beat_at(run, 2i64) is .Some(b) { assert b.kind == "ledger" } else { assert 1i64 == 0i64 }
+}
+
+test "strings.zh labels fall back when a key is missing" {
+    let labels = parse_labels("hud.title=观者\nhud.unknown_place=未知地点\nempty.events=这一局还没有事件\n")
+    assert label_of(labels, "hud.title", "fallback") == "观者"
+    assert label_of(labels, "missing.key", "这一局还没有事件") == "这一局还没有事件"
+    assert place_shown(labels, "") == "未知地点"
+    assert hud_title(labels, "") == "观者"
+}
+
+test "state.json faction rows are read and missing keys stay empty" {
+    let rows = parse_state_factions("{ \"entries\": { \"agent/顾衡/faction\": { \"value\": \"残存市政\" }, \"agent/顾衡/alive\": { \"value\": true } } }")
+    assert rows.len() == 1 && rows[0].0 == "顾衡" && rows[0].1 == "残存市政"
+    let none = parse_state_factions("{ \"entries\": { \"agent/顾衡/alive\": { \"value\": true } } }")
+    assert none.is_empty()
+}
+
+test "F cycles filters and actor mode skips events with no who" {
+    let run = Run { events: [
+        Beat { eid: 1, kind: "act", who: ["甲"], text: "甲走动" },
+        Beat { eid: 2, kind: "ledger", who: ["甲"], text: "{}" },
+        Beat { eid: 3, kind: "speech", who: [], text: "无人称" },
+        Beat { eid: 4, kind: "speech", who: ["乙"], text: "乙说话" },
+        Beat { eid: 5, kind: "act", who: ["甲", "乙"], text: "甲乙同行" }
+    ] }
+    assert next_filter(0) == 1 && next_filter(1) == 2 && next_filter(2) == 0
+    assert last_filtered(run, 0, "甲") == 5i64
+    assert next_filtered(run, 1i64, 0, "甲") == 3i64
+    assert last_filtered(run, 1, "甲") == 5i64
+    assert next_filtered(run, 1i64, 1, "甲") == 5i64
+    assert prev_filtered(run, 5i64, 1, "甲") == 1i64
+    assert last_filtered(run, 1, "乙") == 5i64
+    assert next_filtered(run, 1i64, 1, "乙") == 4i64
+    assert last_filtered(run, 2, "") == 5i64
+    assert next_filtered(run, 1i64, 2, "") == 2i64
+    assert filter_fallback(0) == "全部可见事件" && filter_fallback(1) == "只看当前角色" && filter_fallback(2) == "账目全表"
+}
+
+test "ledger stays silent and death or inject lines count as director beats" {
+    let run = Run {
+        inject: ["净水站的主泵突然停转，净水短暂停供，排队的人群开始骚动。"],
+        events: [
+            Beat { eid: 1, kind: "ledger", text: "{}" },
+            Beat { eid: 2, kind: "death", text: "乙倒下" },
+            Beat { eid: 3, kind: "speech", text: "净水站的主泵突然停转，净水短暂停供，排队的人群开始骚动。" },
+            Beat { eid: 4, kind: "act", text: "甲走动" }
+        ]
+    }
+    assert !director_beat(run, run.events[0])
+    assert director_beat(run, run.events[1])
+    assert director_beat(run, run.events[2])
+    assert !director_beat(run, run.events[3])
+}

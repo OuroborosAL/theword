@@ -1,0 +1,4 @@
+sound shield_block seed 1 gain 0.65
+modal plate gain 0.9 freq 240 decay 0.45 hard 0.7 damp 0.5
+modal wood gain 0.8 freq 130 decay 0.16 hard 0.4
+noise gain 0.6 decay 0.05 band 1700

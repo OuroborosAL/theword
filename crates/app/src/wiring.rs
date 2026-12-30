@@ -1335,7 +1335,75 @@ pub fn export_material_pack_with_day(
     };
     kernel::store::pack_export::export_pack_with_day(inputs, None, day, ledger)
         .map_err(|err| format!("export pack: {err}"))?;
+    write_view_pack(run_dir, &cards).map_err(|err| format!("export view pack: {err}"))?;
     Ok(Some(run_dir.join(MATERIAL_PACK_FILE)))
+}
+
+/// 画面层只读导出：开局位置、移动记录。不改素材包契约。
+fn write_view_pack(run_dir: &Path, cards: &[Card]) -> Result<(), String> {
+    let opening_path = run_dir.join("opening.json");
+    if !opening_path.exists() {
+        let agents: Vec<serde_json::Value> = cards
+            .iter()
+            .map(|card| {
+                serde_json::json!({
+                    "name": card.name,
+                    "alive": true,
+                    "location": card.location.clone().unwrap_or_default(),
+                })
+            })
+            .collect();
+        let text = serde_json::to_string_pretty(&serde_json::json!({ "agents": agents }))
+            .map_err(|err| err.to_string())?;
+        std::fs::write(&opening_path, text).map_err(|err| err.to_string())?;
+    }
+    let moves_path = run_dir.join("moves.jsonl");
+    let mut moves = Vec::new();
+    if let Ok(raw) = std::fs::read_to_string(&moves_path) {
+        for line in raw.lines() {
+            if line.trim().is_empty() {
+                continue;
+            }
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(line) {
+                moves.push(value);
+            }
+        }
+    }
+    let opening: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(&opening_path).map_err(|err| err.to_string())?,
+    )
+    .map_err(|err| err.to_string())?;
+    let pack = serde_json::json!({
+        "agents": opening.get("agents").cloned().unwrap_or(serde_json::json!([])),
+        "moves": moves,
+    });
+    let text = serde_json::to_string_pretty(&pack).map_err(|err| err.to_string())?;
+    std::fs::write(run_dir.join("view_pack.json"), text).map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+/// 记下一次成功移动，供画面回放。
+pub fn append_view_move(
+    run_dir: &Path,
+    turn: u32,
+    who: &str,
+    from: &str,
+    to: &str,
+) -> Result<(), String> {
+    use std::io::Write as _;
+    let line = serde_json::json!({
+        "turn": turn,
+        "who": who,
+        "from": from,
+        "to": to,
+    });
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(run_dir.join("moves.jsonl"))
+        .map_err(|err| err.to_string())?;
+    writeln!(file, "{line}").map_err(|err| err.to_string())?;
+    Ok(())
 }
 
 /// Build honest 16-key `material_pack::Row` records from `cards.yaml` + persisted `state.store`.

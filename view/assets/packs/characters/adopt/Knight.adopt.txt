@@ -1,0 +1,24 @@
+weight	3659532	1398101	5592404
+picture	colour	1024	1024	1024	false
+map	hips = hips
+map	spine = spine
+map	chest = chest
+map	head = head
+map	arm_l = upperarm.l
+map	arm_r = upperarm.r
+map	fore_l = lowerarm.l
+map	fore_r = lowerarm.r
+map	hand_l = wrist.l
+map	hand_r = wrist.r
+map	thigh_l = upperleg.l
+map	thigh_r = upperleg.r
+map	shin_l = lowerleg.l
+map	shin_r = lowerleg.r
+map	foot_l = foot.l
+map	foot_r = foot.r
+map	toe_l = toes.l
+map	toe_r = toes.r
+note	not in the file, so placed by the proportions of the body: neck, clavicle_l, fingers_l, clavicle_r, fingers_r
+note	no jaw, lids or known shapes: the face stays still. A table can name shapes, `shape blink_l = NAME`
+note	no joints for the eyes: only the head follows what it looks at
+size	2.4709923	61	6952

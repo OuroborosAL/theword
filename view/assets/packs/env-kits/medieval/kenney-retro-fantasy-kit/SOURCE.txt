@@ -1,0 +1,6 @@
+Pack: Kenney retro-fantasy-kit
+Setting: medieval
+Source: https://kenney.nl/assets/retro-fantasy-kit
+License: CC0
+Downloaded: 2026-12-30
+GLB files: 105

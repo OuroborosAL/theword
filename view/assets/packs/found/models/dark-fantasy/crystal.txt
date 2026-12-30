@@ -1,0 +1,16 @@
+model crystal_cluster ground=yes
+material shard = gem color=#7a4ae0
+style mat=shard
+bed: lathe [(0,0),(0.5,0),(0.46,0.07),(0.3,0.16),(0,0.2)] smooth=3 sides=22 mat=darkstone noise=(0.07,0.25,8)
+shape spike h=0.6 r=0.07 t=1
+  body: prism 6 r h at=(0,h/2,0) taper=(y,0.82,1.06) tint=t bevel=0.004
+  point: loft [(0,2*r*1.05,2*r*1.05),(h*0.26+r,0.004,0.004)] axis=y at=(0,h,0) sides=6 smooth=0 square=2 tint=t*1.1
+s0: spike h=0.62 r=0.1 at=(0,0.08,0) rot=(4,0,-3)
+ring i 5 start=20
+  s1: spike h=rand(0.3,0.44) r=rand(0.055,0.075) t=rand(0.8,1.25) at=(0.14,0.07,0) rot=(rand(-8,8),0,rand(-30,-20))
+ring i 7 start=50
+  s2: spike h=rand(0.12,0.22) r=rand(0.03,0.045) t=rand(0.85,1.4) at=(0.27,0.06,0) rot=(rand(-10,10),0,rand(-52,-36))
+repeat i 8
+  let a = i*137.5
+  stone1: rock rand(0.04,0.09) at=(cos(a)*rand(0.36,0.5),0.03,sin(a)*rand(0.36,0.5)) mat=darkstone tint=rand(0.8,1.25)
+glowin: ball (0.1,0.12,0.1) at=(0,0.2,0) mat=glow color=#a06bff glow=2

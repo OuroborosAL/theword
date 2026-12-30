@@ -1,0 +1,4 @@
+sound desert_wind_loop seed 1 stereo loops seconds 12 gain 0.4
+noise gain 0.7 sustain 1 band 480 q 1.6 drift_hz 0.3 drift 0.7 color 0.8
+noise gain 0.35 sustain 1 band 3600 q 0.7 drift_hz 0.5 drift 0.7
+noise gain 0.4 sustain 1 low 180 color 1.5 drift_hz 0.25 drift 0.5

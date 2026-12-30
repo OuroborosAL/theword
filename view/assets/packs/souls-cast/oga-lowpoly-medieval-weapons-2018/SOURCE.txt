@@ -1,0 +1,6 @@
+LowPoly Medieval Weapons, September 2018, CC0.
+Page: https://opengameart.org/content/lowpoly-medieval-weapons
+Download: https://opengameart.org/sites/default/files/Medieval%20Weapons%20Pack%20-%20Sept%202018.zip
+Static FBX and OBJ: swords, axes, spear, bows, shields, hammer, scythe, dagger, arrow.
+Not rigged. The names match the Quaternius weapon GLBs already copied into ../quaternius-universal/weapons.
+The OpenGameArt page license field was CC0 on 2026-12-30. No separate license file was inside the zip.

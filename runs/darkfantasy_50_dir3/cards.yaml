@@ -1,0 +1,152 @@
+- name: 韩铁衣
+  location: 城堡门
+  faction: 领主卫队
+  assets:
+    money: 90
+    food: 80
+    material: 4
+  items:
+    - id: 韩铁衣-印
+      name: 夜门铜印
+  persona:
+    freud.id: 守门如守命
+    freud.core_conflict: 职责与怜悯
+    freud.defenses:
+      - repression
+    jung.archetype: 守望者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 无印信不开夜门
+- name: 沈无咎
+  location: 绞刑场
+  faction: 领主卫队
+  assets:
+    money: 70
+    food: 80
+    material: 3
+  items:
+    - id: 沈无咎-索
+      name: 行刑麻索
+  persona:
+    freud.id: 以刑止乱
+    freud.core_conflict: 秩序与罪感
+    freud.defenses:
+      - isolation
+    jung.archetype: 审判者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 行刑须见双印之一
+- name: 白疏桐
+  location: 礼拜堂
+  faction: 教会
+  assets:
+    money: 60
+    food: 80
+    material: 2
+  items:
+    - id: 白疏桐-经
+      name: 残页祷文
+  persona:
+    freud.id: 以祷镇惧
+    freud.core_conflict: 信仰与怀疑
+    freud.defenses:
+      - reaction_formation
+    jung.archetype: 祭司
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 圣域之内劝人收刃
+- name: 陆青灯
+  location: 墓园
+  faction: 教会
+  assets:
+    money: 40
+    food: 80
+    material: 3
+  items:
+    - id: 陆青灯-铲
+      name: 守墓短铲
+  persona:
+    freud.id: 守坟即守界
+    freud.core_conflict: 哀悼与禁忌
+    freud.defenses:
+      - undoing
+    jung.archetype: 守墓人
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 新坟未满七日不开棺
+- name: 裴渡
+  location: 沼泽渡口
+  faction: 流亡者
+  assets:
+    money: 35
+    food: 80
+    material: 5
+  items:
+    - id: 裴渡-篙
+      name: 渡船竹篙
+  persona:
+    freud.id: 先渡己再渡人
+    freud.core_conflict: 求生与义气
+    freud.defenses:
+      - rationalization
+    jung.archetype: 流浪者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 无渡资不轻易开船
+- name: 阿萝
+  location: 酒馆
+  faction: 流亡者
+  assets:
+    money: 55
+    food: 80
+    material: 4
+  items:
+    - id: 阿萝-壶
+      name: 缺口酒壶
+  persona:
+    freud.id: 以笑掩逃
+    freud.core_conflict: 归属与逃亡
+    freud.defenses:
+      - displacement
+    jung.archetype: 流浪者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 不在堂上宣讲墓穴教团名讳
+- name: 乌檀
+  location: 法师塔
+  faction: 墓穴教团
+  assets:
+    money: 80
+    food: 80
+    material: 6
+  items:
+    - id: 乌檀-卷
+      name: 禁术残卷
+  persona:
+    freud.id: 以知换命
+    freud.core_conflict: 求知与亵渎
+    freud.defenses:
+      - intellectualization
+    jung.archetype: 智者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 无许可不引外人入塔
+- name: 聂骨
+  location: 铁匠铺
+  faction: 墓穴教团
+  assets:
+    money: 75
+    food: 80
+    material: 8
+  items:
+    - id: 聂骨-锤
+      name: 锻骨铁锤
+  persona:
+    freud.id: 锻器亦锻秘
+    freud.core_conflict: 手艺与隐秘
+    freud.defenses:
+      - sublimation
+    jung.archetype: 工匠
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 售刃必登记买主

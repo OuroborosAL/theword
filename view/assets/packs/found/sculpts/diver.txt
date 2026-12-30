@@ -1,0 +1,162 @@
+sculpt diver
+body age=45 sex=male build=strong height=1.82 muscle=0.7 shoulders=1.08 limbs=1.12 waist=1.1 head=0.95
+mat canvas #82775c rough=0.9 edge=0.006 wear=(0.4,#b5aa8c) dirt=(0.8,#1d170f) mottle=(0.6,#665b44) weave=0.0038 size=0.12
+mat brass #86693f rough=0.38 metal=0.85 edge=0.003 wear=(0.7,#dcc08c) dirt=(0.9,#1c1a10) mottle=(0.7,#5c4526) blotch=(0.5,#4c6a58) size=0.09
+mat lead #55585c rough=0.6 metal=0.3 edge=0.004 wear=(0.8,#a9adb2) dirt=(0.8,#141414) mottle=(0.5,#3f4246) size=0.08
+mat leather #4a2d1b rough=0.6 edge=0.003 wear=(0.7,#a0764f) dirt=(0.8,#0e0805) mottle=(0.5,#33200f) size=0.06
+mat mitt #45463c rough=0.72 edge=0.003 wear=(0.6,#8f8d78) dirt=(0.9,#0f0f0b) mottle=(0.6,#2e2f28) size=0.05
+mat rubber #242424 rough=0.7 wear=(0.5,#66645e) dirt=(0.5,#080808)
+mat glass #0d1f22 rough=0.06
+mat black #060606 rough=0.7
+age wet strong=0.5 below=0.35
+stance watch
+mat patch #6d6747 rough=0.92 edge=0.004 wear=(0.4,#a9a07a) dirt=(0.9,#1d160d) mottle=(0.6,#4f4a33) weave=0.0052 size=0.10
+part suit canvas mirror
+  flesh grow=0.010
+  cloth loose seed=3
+  ball @head+(0,0.13,0) r=(0.16,0.17,0.17) cut
+  ball @arm+(-0.004,-0.012,0) r=(0.082,0.084,0.086) blend=0.05
+  groove from=front deep=0.004 wide=0.004 (0.0,1.30) (0.0,1.02)
+  groove around=thigh deep=0.004 wide=0.004 (95,0.0) (95,1.0)
+  groove around=arm deep=0.004 wide=0.004 (180,0.0) (180,1.0)
+  raise from=front deep=0.0025 wide=0.0015 mat=patch left (0.050,1.210) (0.112,1.222) (0.118,1.152) (0.056,1.146)
+  groove from=front deep=0.0015 wide=0.0020 loop left (0.056,1.204) (0.106,1.214) (0.111,1.158) (0.062,1.152)
+  raise around=shin deep=0.0025 wide=0.0015 mat=patch right (-28,0.42) (22,0.40) (26,0.62) (-24,0.64)
+plate pocket over suit around=thigh gap=0.002 thick=0.007 canvas soft bone=thigh
+  outline corner=0.008 (55,0.34) (125,0.34) (125,0.66) (118,0.70) (62,0.70) (55,0.66)
+  groove deep=0.0020 wide=0.0025 (58,0.44) (122,0.44)
+  groove deep=0.0015 wide=0.0020 (59,0.46) (59,0.65) (64,0.68) (116,0.68) (121,0.65) (121,0.46)
+plate flap over pocket around=thigh gap=0 thick=0.005 canvas soft bone=thigh
+  outline corner=0.006 (52,0.31) (128,0.31) (128,0.42) (90,0.455) (52,0.42)
+  groove deep=0.0015 wide=0.0020 (56,0.405) (90,0.435) (124,0.405)
+  bolt wide=0.014 deep=0.003 mat=brass (90,0.415)
+part helm brass mirror bone=chest
+  ball @head+(0,0.105,-0.005) r=(0.148,0.158,0.152)
+  limb flat @head+(0,-0.075,0) @head+(0,0.02,0) r=0.122,0.128 blend=0.02
+  limb flat @head+(0,0.115,-0.08) @head+(0,0.115,-0.166) r=0.086,0.086 blend=0.001 bevel=0.0015
+  limb flat @head+(0,0.115,-0.08) @head+(0,0.115,-0.184) r=0.072,0.070 blend=0.0005 bevel=0.001
+  limb flat @head+(0.08,0.125,0) @head+(0.160,0.125,0) r=0.066,0.066 blend=0.001 bevel=0.0015
+  limb flat @head+(0.08,0.125,0) @head+(0.178,0.125,0) r=0.054,0.052 blend=0.0005 bevel=0.001
+  limb flat @head+(0,0.20,-0.02) @head+(0,0.272,-0.02) r=0.034,0.034 blend=0.001 bevel=0.0015
+  limb flat @head+(0,0.20,-0.02) @head+(0,0.296,-0.02) r=0.020,0.020 blend=0.0005 bevel=0.001
+  limb flat @head+(0.030,0.188,-0.160) @head+(0.030,0.188,-0.173) r=0.007,0.006 blend=0.0003 bevel=0.0008
+  limb flat @head+(0.073,0.146,-0.160) @head+(0.073,0.146,-0.173) r=0.007,0.006 blend=0.0003 bevel=0.0008
+  limb flat @head+(0.073,0.085,-0.160) @head+(0.073,0.085,-0.173) r=0.007,0.006 blend=0.0003 bevel=0.0008
+  limb flat @head+(0.031,0.042,-0.160) @head+(0.031,0.042,-0.173) r=0.007,0.006 blend=0.0003 bevel=0.0008
+  limb flat @head+(0,0.115,-0.165) @head+(0,0.115,-0.21) r=0.060,0.060 cut blend=0.002
+  limb flat @head+(0.162,0.125,0) @head+(0.21,0.125,0) r=0.043,0.043 cut blend=0.002
+  groove around=neck deep=0.004 wide=0.005 (-180,0.4) (180,0.4)
+part panes glass mirror bone=chest
+  limb flat @head+(0,0.115,-0.12) @head+(0,0.115,-0.170) r=0.062,0.062
+  limb flat @head+(0.12,0.125,0) @head+(0.166,0.125,0) r=0.045,0.045
+part bars brass mirror bone=chest
+  limb @head+(0.022,0.045,-0.180) @head+(0.022,0.185,-0.180) r=0.005,0.005
+  limb @head+(0,0.115,-0.182) @head+(0.068,0.115,-0.182) r=0.005,0.005
+  limb @head+(0.172,0.085,0.018) @head+(0.172,0.165,0.018) r=0.004,0.004
+  limb @head+(0.172,0.085,-0.018) @head+(0.172,0.165,-0.018) r=0.004,0.004
+form chestform brass mirror
+  loft (0,1.24,0) (0,1.34,0) (0,1.45,0) (0,1.525,0) (0,1.565,0) wide=0.200,0.216,0.232,0.206,0.150 deep=0.172,0.196,0.194,0.172,0.142 back=0.160,0.172,0.172,0.158,0.142 square=2.6
+plate breast over chestform from=front gap=0.002 thick=0.007 brass mirror bone=chest
+  outline corner=0.006 (0,1.60) (0.120,1.60) (0.196,1.545) (0.206,1.480) (0.176,1.440) (0.172,1.392) (0.136,1.340) (0.060,1.322) (0.046,1.300) (0,1.300)
+  crest high=0.008 wide=0.030 (0,1.52) (0,1.30)
+  groove deep=0.003 wide=0.003 (0.040,1.60) (0.052,1.36) (0.130,1.362)
+plate rim over breast from=front gap=0 thick=0.006 brass mirror bone=chest
+  outline corner=0.004 (0.206,1.482) (0.176,1.442) (0.172,1.394) (0.136,1.342) (0.060,1.324) (0.046,1.302) (0,1.302) (0,1.326) (0.030,1.326) (0.048,1.348) (0.124,1.364) (0.150,1.402) (0.154,1.452) (0.184,1.492)
+  bolt wide=0.012 deep=0.004 (0.016,1.314) (0.066,1.340) (0.100,1.347) (0.134,1.360) (0.158,1.392) (0.165,1.430) (0.180,1.466)
+plate backplate over chestform from=back gap=0.002 thick=0.007 brass mirror bone=chest
+  outline corner=0.006 (0,1.60) (0.120,1.60) (0.196,1.545) (0.200,1.480) (0.170,1.430) (0.150,1.350) (0.090,1.310) (0,1.300)
+  bolt wide=0.012 deep=0.004 (0.020,1.316) (0.080,1.324) (0.134,1.360) (0.156,1.420) (0.182,1.474)
+part collar brass mirror bone=chest
+  limb flat (0,1.535,0.000) (0,1.572,0.000) r=0.146,0.142 bevel=0.0015
+  limb flat (0,1.548,0.000) (0,1.558,0.000) r=0.158,0.158 bevel=0.001 blend=0.0005
+  limb flat (0.047,1.556,-0.144) (0.047,1.570,-0.144) r=0.008,0.007 bevel=0.0008 blend=0.0003
+  limb flat (0.122,1.556,-0.089) (0.122,1.570,-0.089) r=0.008,0.007 bevel=0.0008 blend=0.0003
+  limb flat (0.151,1.556,-0.000) (0.151,1.570,-0.000) r=0.008,0.007 bevel=0.0008 blend=0.0003
+  limb flat (0.122,1.556,0.089) (0.122,1.570,0.089) r=0.008,0.007 bevel=0.0008 blend=0.0003
+  limb flat (0.047,1.556,0.144) (0.047,1.570,0.144) r=0.008,0.007 bevel=0.0008 blend=0.0003
+part gasket rubber mirror bone=chest fine=1.5
+  limb flat (0,1.560,0.000) (0,1.590,0.000) r=0.137,0.134 bevel=0.002
+part clamps brass mirror bone=chest
+  limb flat (0,1.588,0.000) (0,1.600,0.000) r=0.146,0.143 bevel=0.0015
+  box (0.066,1.582,-0.137) size=(0.016,0.046,0.016) rot=(0,-25,0) bevel=0.0015 blend=0.001
+  box (0.150,1.582,-0.020) size=(0.016,0.046,0.016) rot=(0,-82,0) bevel=0.0015 blend=0.001
+  box (0.108,1.582,0.104) size=(0.016,0.046,0.016) rot=(0,-134,0) bevel=0.0015 blend=0.001
+part yoke leather mirror bone=chest
+  loft (0.150,1.455,-0.196) (0.160,1.530,-0.165) (0.168,1.580,-0.080) (0.170,1.592,0.010) (0.164,1.570,0.090) (0.152,1.500,0.160) wide=0.017 deep=0.004 square=4 up=(0,1,-0.4)
+part yokebuckle brass mirror bone=chest
+  box (0.158,1.515,-0.180) size=(0.046,0.030,0.010) rot=(28,0,0) bevel=0.0015
+part weight lead mirror bone=chest
+  slab from=front at=(0.090,1.420,-0.215) thick=0.034 bevel=0.0025 (-0.036,0.050) (0.040,0.050) (0.046,0.042) (0.046,0.0) (0.030,-0.050) (-0.026,-0.050) (-0.042,0.0) (-0.042,0.044)
+  slab from=front at=(0.090,1.420,-0.235) thick=0.012 bevel=0.0015 blend=0.0005 (-0.028,0.040) (0.032,0.040) (0.036,0.0) (0.024,-0.040) (-0.020,-0.040) (-0.032,0.0)
+  text 20 (0.114,1.400) from=front size=0.034 mat=black right
+  text KG (0.066,1.400) from=front size=0.034 mat=black left
+part straps leather mirror bone=chest
+  box (0.090,1.490,-0.194) size=(0.022,0.070,0.030) bevel=0.0015
+part belt leather mirror bone=hips
+  drawn bevel=0.001
+  row 1.000 0.193 -0.157 0.177 2.4
+  row 1.060 0.187 -0.153 0.167 2.4
+  groove around=(0,1.0,0),(0,1.06,0),0.16 deep=0.002 wide=0.002 (-180,0.008) (180,0.008)
+  groove around=(0,1.0,0),(0,1.06,0),0.16 deep=0.002 wide=0.002 (-180,0.052) (180,0.052)
+part blocks lead mirror bone=hips
+  slab from=(35,0) at=(0.115,1.028,-0.135) thick=0.040 bevel=0.0015 (-0.034,0.040) (0.034,0.040) (0.034,-0.040) (-0.034,-0.040)
+  slab from=(80,0) at=(0.192,1.028,-0.02) thick=0.040 bevel=0.0015 (-0.034,0.040) (0.034,0.040) (0.034,-0.040) (-0.034,-0.040)
+part rope canvas bone=hips
+  hoop (-0.206,0.965,0.050) r=(0.062,1,0.050) rot=(0,0,86) round=0.0075
+  hoop (-0.216,0.960,0.054) r=(0.066,1,0.054) rot=(4,0,83) round=0.0075 blend=0.001
+  hoop (-0.224,0.968,0.048) r=(0.058,1,0.052) rot=(-5,0,88) round=0.0075 blend=0.001
+part sheath leather bone=thigh
+  slab from=side at=(0.196,0,0) thick=0.020 bevel=0.002 (0.050,0.955) (0.092,0.955) (0.088,0.780) (0.072,0.752) (0.056,0.780)
+  groove from=side deep=0.0015 wide=0.002 (0.056,0.945) (0.062,0.782) (0.072,0.764) (0.082,0.782) (0.086,0.945)
+part knife brass bone=thigh
+  limb flat (0.196,0.955,0.071) (0.196,1.000,0.071) r=0.010,0.013 bevel=0.001
+  box (0.196,0.958,0.071) size=(0.022,0.008,0.052) bevel=0.001 blend=0.0005
+part buckle brass mirror bone=hips
+  slab from=front at=(0,1.030,-0.152) thick=0.016 bevel=0.001 (-0.036,0.036) (0.036,0.036) (0.036,-0.036) (-0.036,-0.036)
+  inset from=front deep=0.005 mat=leather (-0.022,1.052) (0.022,1.052) (0.022,1.008) (-0.022,1.008)
+plate shoulder over suit around=arm gap=0.004 thick=0.007 leather soft mirror bone=arm
+  outline corner=0.012 (0,-0.10) (30,-0.24) (150,-0.24) (180,-0.10) (172,0.20) (130,0.26) (90,0.36) (50,0.26) (8,0.20)
+  groove deep=0.002 wide=0.002 loop (12,-0.08) (34,-0.18) (146,-0.18) (168,-0.08) (160,0.16) (126,0.21) (90,0.30) (54,0.21) (20,0.16)
+plate spaulder over shoulder around=arm gap=0 thick=0.005 brass mirror bone=arm
+  outline corner=0.008 (44,-0.16) (136,-0.16) (136,0.10) (112,0.16) (68,0.16) (44,0.10)
+  crest high=0.005 wide=0.018 (90,-0.2) (90,0.2)
+  bolt wide=0.011 deep=0.003 (54,-0.10) (126,-0.10) (54,0.07) (126,0.07)
+plate cuff over suit around=fore gap=0.003 thick=0.006 brass mirror bone=fore
+  outline (-180,0.84) (180,0.84) (180,1.0) (-180,1.0)
+  bolt wide=0.010 deep=0.003 (0,0.92) (45,0.92) (90,0.92) (135,0.92) (180,0.92)
+part gloves mitt mirror
+  glove thick=0.0075 seams
+plate kneepad over suit around=shin gap=0.006 thick=0.008 swell=0.010 leather soft mirror bone=shin
+  outline corner=0.010 (-46,-0.17) (46,-0.17) (62,-0.04) (62,0.03) (34,0.17) (-34,0.17) (-62,0.03) (-62,-0.04)
+  groove deep=0.002 wide=0.002 loop (-40,-0.13) (40,-0.13) (44,0.03) (24,0.13) (-24,0.13) (-44,0.03)
+plate kneecap over kneepad around=shin gap=0 thick=0.004 brass mirror bone=shin
+  outline corner=0.006 (-24,-0.09) (24,-0.09) (32,0.00) (18,0.09) (-18,0.09) (-32,0.00)
+  bolt wide=0.009 deep=0.003 (-22,-0.03) (22,-0.03) (0,0.07)
+part boots leather mirror bone=foot
+  drawn long x=0.098 bevel=0.003
+  row -0.215 0.050 0.02 0.062 2.6
+  row -0.150 0.068 0.02 0.092 2.6
+  row -0.060 0.068 0.02 0.120 2.5
+  row 0.030 0.066 0.02 0.200 2.4
+  row 0.100 0.056 0.02 0.190 2.6
+  limb (0.098,0.12,0.03) (0.098,0.25,0.02) r=0.070,0.076
+  slats from=front deep=0.004 step=0.018 (0.070,0.24) (0.126,0.24) (0.126,0.10) (0.070,0.10)
+plate strap over boots around=(0.098,0.12,0.026),(0.098,0.25,0.022),0.073 gap=0 thick=0.005 leather soft mirror bone=foot n=2 step=(0,-0.052) rise=0
+  outline (-180,0.112) (180,0.112) (180,0.088) (-180,0.088)
+plate clasp over boots around=(0.098,0.12,0.026),(0.098,0.25,0.022),0.073 gap=0.005 thick=0.004 brass mirror bone=foot n=2 step=(0,-0.052) rise=0
+  outline corner=0.003 (48,0.118) (76,0.118) (76,0.082) (48,0.082)
+  inset deep=0.003 mat=leather (54,0.110) (70,0.110) (70,0.090) (54,0.090)
+part soles lead mirror bone=foot
+  drawn long x=0.098 bevel=0.001
+  row -0.235 0.056 -0.004 0.030 3
+  row -0.150 0.078 -0.004 0.030 3
+  row 0.030 0.076 -0.004 0.030 3
+  row 0.115 0.064 -0.004 0.030 3
+part toe brass mirror bone=foot
+  ball (0.098,0.055,-0.175) r=(0.074,0.052,0.070)
+part tanks brass mirror bone=chest
+  limb (0.062,1.250,0.235) (0.062,1.470,0.235) r=0.056,0.056
+  hoop (0.062,1.300,0.235) r=(0.056,1,0.056) round=0.007
+  hoop (0.062,1.430,0.235) r=(0.056,1,0.056) round=0.007
+part hoses rubber mirror bone=chest
+  pipe (0.062,1.520,0.235) (0.100,1.640,0.230) (0.120,1.740,0.170) (0.090,1.770,0.110) r=0.016 rings=(0.012,0.2) ends=1.4

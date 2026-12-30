@@ -1,0 +1,456 @@
+/// Pad-first third-person play in the cyberpunk urban wasteland. The pawn is a new person, not one of the eight residents.
+/// Walking to a place only updates the HUD. This game never writes a run directory and never calls move_agent.
+///
+/// Pad (default):
+///   left stick     walk
+///   right stick    camera / orbit
+///   PAD_L3         run
+///   PAD_A          dodge / roll
+///   PAD_B          backstep
+///   PAD_X / PAD_R2 light attack
+///   PAD_Y          heavy attack
+///   PAD_LB         lock-on
+///   PAD_START      Bones pause / pad settings
+/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q
+namespace theword_walk
+
+const PLACE_REACH: f32 = 24.0
+const WILD: str = "灰港"
+const ROLL: f32 = 0.55
+const BACK: f32 = 0.36
+const ME: u32 = 1
+const FOE: u32 = 2
+const PLAYER_HP: u32 = 5
+const ENEMY_HP: u32 = 4
+const LIGHT_LANDS: f32 = 0.22
+const HEAVY_LANDS: f32 = 0.34
+const STRIKE_REACH: f32 = 2.1
+const LOCK_REACH: f32 = 16.0
+
+pub struct Game {
+    k: kit.Kit
+    level: kit.Level
+    hero: kit.Hero
+    foe: kit.Hero
+    stride: f32 = 0.0
+    tilt: f32 = -0.2
+    here: str = WILD
+    seen: u32 = 0
+    pad_logged: bool = false
+    pad_lx: f32 = 0.0
+    pad_ly: f32 = 0.0
+    pad_rx: f32 = 0.0
+    pad_ry: f32 = 0.0
+    rolled: f32 = 9.0
+    backed: f32 = 9.0
+    safe: f32 = 0.0
+    hp: u32 = PLAYER_HP
+    foe_hp: u32 = ENEMY_HP
+    foe_rest: f32 = 0.0
+    foe_safe: f32 = 0.0
+    locked: bool = false
+    light_armed: bool = false
+    heavy_armed: bool = false
+    dead_wait: f32 = 0.0
+    last_place: str = WILD
+}
+
+fn place_count() -> u64 { 8 }
+
+fn place_name(i: u64) -> str {
+    if i == 0 { "中央车站" }
+    else if i == 1 { "废弃商场" }
+    else if i == 2 { "地下诊所" }
+    else if i == 3 { "数据塔" }
+    else if i == 4 { "净水站" }
+    else if i == 5 { "黑市巷" }
+    else if i == 6 { "屋顶农场" }
+    else if i == 7 { "封锁桥" }
+    else { WILD }
+}
+
+fn place_pos(i: u64) -> math.Vec3 {
+    // Landmark origins from world_wasteland_city.scene, not the old 36 m ring.
+    if i == 0 { math.Vec3.new(0.0, 0.0, -156.0) }       // 中央车站
+    else if i == 1 { math.Vec3.new(156.0, 0.0, -28.0) }  // 废弃商场
+    else if i == 2 { math.Vec3.new(18.0, 0.0, 62.0) }    // 地下诊所
+    else if i == 3 { math.Vec3.new(-156.0, 0.0, -48.0) } // 数据塔
+    else if i == 4 { math.Vec3.new(-132.0, 0.0, 148.0) } // 净水站
+    else if i == 5 { math.Vec3.new(118.0, 0.0, 108.0) }  // 黑市巷
+    else if i == 6 { math.Vec3.new(162.0, 0.0, -156.0) } // 屋顶农场
+    else if i == 7 { math.Vec3.new(-96.0, 0.0, -168.0) } // 封锁桥
+    else { math.Vec3.ZERO }
+}
+
+fn flat_gap(a: math.Vec3, b: math.Vec3) -> f32 {
+    math.Vec3.new(a.x, 0.0, a.z).distance(math.Vec3.new(b.x, 0.0, b.z))
+}
+
+fn nearest_place(feet: math.Vec3) -> (str, u64) {
+    let best = WILD
+    let which: u64 = 8
+    let gap = PLACE_REACH
+    for i in 0..place_count() {
+        let d = flat_gap(feet, place_pos(i))
+        if d < gap {
+            gap = d
+            best = place_name(i)
+            which = i
+        }
+    }
+    (best, which)
+}
+
+fn pad_on(k: kit.Kit) -> bool {
+    k.pads.lead < k.pads.list.len() && k.pads.list[k.pads.lead].on
+}
+
+fn family_word(f: app.Family) -> str {
+    if f == .Xbox { "Xbox" } else if f == .PlayStation { "PlayStation" } else if f == .Nintendo { "Nintendo" } else if f == .Deck { "Deck" } else { "Generic" }
+}
+
+fn pad_axis(k: kit.Kit, i: u64) -> f32 {
+    if !pad_on(k) || i >= k.pads.list[k.pads.lead].v.len() { 0.0 } else { k.pads.list[k.pads.lead].v[i] }
+}
+
+fn Game.log_pad(mut g: Game) needs { plat.Plat } {
+    if !pad_on(g.k) {
+        app.log("walk: no pad")
+        return
+    }
+    let p = g.k.pads.list[g.k.pads.lead]
+    app.log("walk: pad detected name=${p.info.name} id=${p.info.id} family=${family_word(p.info.family)} lx=${p.v[0]} ly=${p.v[1]} rx=${p.v[2]} ry=${p.v[3]} lt=${p.v[4]} rt=${p.v[5]}")
+}
+
+fn foe_home() -> math.Vec3 {
+    // 灰港 spawn street, a few metres north of (0, 58) toward the city spine.
+    math.Vec3.new(0.0, 0.0, 50.0)
+}
+
+pub fn init() -> Game needs { rhi.Host, plat.Plat } {
+    let k = kit.Kit.open(kit.KitDesc {
+        title: "废土行者", tagline: "手柄优先：灰港街上的魂类战斗", assets: "games/theword_walk/assets"
+        camera: "orbit distance 7.0 height 1.8 pitch -12 recenter 2.5", song: .Some(mixer.SongDesc { mood: .Calm })
+    })
+    k.bind("run", "奔跑", app.KEY_LSHIFT, kit.PAD_L3)
+    k.bind("dodge", "翻滚", app.KEY_SPACE, kit.PAD_A)
+    k.bind("backstep", "后撤", app.KEY_C, kit.PAD_B)
+    k.bind("light", "轻击", app.KEY_J, kit.PAD_X)
+    k.bind("light_rt", "轻击", app.KEY_U, kit.PAD_R2)
+    k.bind("heavy", "重击", app.KEY_K, kit.PAD_Y)
+    k.bind("lock", "锁定", app.KEY_Q, kit.PAD_LB)
+    k.hits("")
+    k.ready()
+    k.frame.lamps_yield = true
+    k.sound("step", "soft footstep on gravel")
+    k.sound("roll", "whoosh")
+    k.sound("swing", "sword")
+    k.sound("hurt", "hurt")
+    let l = kit.Level.open(k, "world_wasteland_city")
+    let h = kit.Hero.cast(mut k, mut l.world, "explorer", cast.Options { height: 1.7 }, math.Vec3.ZERO, 0.0)
+    h.who = ME
+    h.learn_whole("roll", "roll", false)
+    h.learn_whole("dodge", "dodge", false)
+    h.learn("light", kit.SLASH)
+    h.learn_whole("heavy", "punch", false)
+    h.learn_whole("hurt", "hit", false)
+    h.learn_whole("dead", "death", true)
+    let foe = kit.Hero.cast(mut k, mut l.world, "knight", cast.Options { height: 1.78, colours: [("steel", math.Vec3.new(0.08, 0.07, 0.07)), ("cloak", math.Vec3.new(0.18, 0.04, 0.04))] }, math.Vec3.ZERO, 3.14)
+    foe.who = FOE
+    foe.walk = 1.7
+    foe.run = 3.2
+    foe.learn_whole("light", "punch", false)
+    foe.learn_whole("hurt", "hit", false)
+    foe.learn_whole("dead", "death", true)
+    foe.look.behind = .Outline
+    foe.look.line = math.Vec3.new(1.0, 0.28, 0.16)
+    Game { k, level: l, hero: h, foe }
+}
+
+fn Game.spawn_hero(mut g: Game) {
+    let (pos, yaw) = g.level.spawn_of("player")
+    let y = g.level.height(pos.x, pos.z)
+    g.hero.place(mut g.level.world, math.Vec3.new(pos.x, y, pos.z), yaw)
+    g.k.rig.face(yaw, g.tilt)
+}
+
+fn Game.spawn_foe(mut g: Game) {
+    let home = foe_home()
+    let y = g.level.height(home.x, home.z)
+    g.foe.place(mut g.level.world, math.Vec3.new(home.x, y, home.z), 3.14)
+    g.foe_hp = ENEMY_HP
+    g.foe_rest = 0.8
+    g.foe_safe = 0.0
+}
+
+pub fn Game.restart(mut g: Game) {
+    g.spawn_hero()
+    g.level.reset()
+    g.spawn_foe()
+    g.stride = 0.0
+    g.here = WILD
+    g.rolled = 9.0
+    g.backed = 9.0
+    g.safe = 0.0
+    g.hp = PLAYER_HP
+    g.locked = false
+    g.light_armed = false
+    g.heavy_armed = false
+    g.dead_wait = 0.0
+}
+
+fn Game.keep_shot(mut g: Game) needs { plat.Plat } {
+    let feet = g.hero.body.pos
+    let chest = feet.add(math.Vec3.new(0.0, 1.35, 0.0))
+    let eye = g.k.view.eye
+    let ground = g.level.height(eye.x, eye.z)
+    let min_y = ground + 1.25
+    let flat = math.Vec3.new(eye.x - feet.x, 0.0, eye.z - feet.z)
+    let dist = flat.length()
+    if eye.y < min_y || dist < 1.6 {
+        let back = if dist > 0.05 { flat.normalize_or_zero() } else { seq.heading(g.hero.yaw + std.f32.PI, 0.0) }
+        let away = if dist < 1.6 { 4.8 } else { dist.max(3.2) }
+        let lifted = math.Vec3.new(feet.x + back.x * away, std.f32.max(min_y, feet.y + 1.7), feet.z + back.z * away)
+        g.k.view = seq.View.look(lifted, chest, g.k.view.fov)
+    }
+}
+
+fn Game.face_lock(mut g: Game) {
+    if !g.locked || g.foe_hp == 0 { return }
+    let to = g.foe.body.pos
+    g.hero.yaw += seq.wrap(seq.yaw_of(to.sub(g.hero.body.pos)) - g.hero.yaw).clamp(-0.18, 0.18)
+    let yaw = seq.yaw_of(to.sub(g.hero.body.pos))
+    g.k.rig.face(yaw, g.tilt)
+}
+
+pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
+    if g.k.ticks == 1 {
+        g.restart()
+        g.log_pad()
+        g.pad_logged = pad_on(g.k)
+    } else if !g.pad_logged && pad_on(g.k) {
+        g.log_pad()
+        g.pad_logged = true
+    }
+    if pad_on(g.k) {
+        let lx = pad_axis(g.k, 0)
+        let ly = pad_axis(g.k, 1)
+        let rx = pad_axis(g.k, 2)
+        let ry = pad_axis(g.k, 3)
+        if (lx - g.pad_lx).abs() > 0.2 || (ly - g.pad_ly).abs() > 0.2 || (rx - g.pad_rx).abs() > 0.2 || (ry - g.pad_ry).abs() > 0.2 {
+            app.log("walk: pad axes lx=$lx ly=$ly rx=$rx ry=$ry x=${g.hero.body.pos.x} z=${g.hero.body.pos.z}")
+            g.pad_lx = lx
+            g.pad_ly = ly
+            g.pad_rx = rx
+            g.pad_ry = ry
+        }
+        if g.k.actions.pressed("dodge") { app.log("walk: pad/key dodge") }
+        if g.k.actions.pressed("backstep") { app.log("walk: pad/key backstep") }
+        if g.k.actions.pressed("light") { app.log("walk: pad/key light") }
+        if g.k.actions.pressed("light_rt") { app.log("walk: pad RT light") }
+        if g.k.actions.pressed("heavy") { app.log("walk: pad/key heavy") }
+        if g.k.actions.pressed("lock") { app.log("walk: pad/key lock") }
+        if g.k.actions.pressed("run") { app.log("walk: pad/key run") }
+    }
+    if g.hp == 0 {
+        g.dead_wait += kit.TICK
+        g.hero.rest()
+        if g.foe_hp > 0 { g.foe.step(mut g.level.world, math.Vec3.ZERO, false, false, true) }
+        g.level.step(mut g.k, g.hero.body.pos)
+        if g.dead_wait > 1.6 {
+            app.log("walk: restart after death at ${g.last_place}")
+            g.restart()
+        }
+        return
+    }
+    g.rolled += kit.TICK
+    g.backed += kit.TICK
+    g.safe = (g.safe - kit.TICK).max(0.0)
+    g.foe_rest = (g.foe_rest - kit.TICK).max(0.0)
+    g.foe_safe = (g.foe_safe - kit.TICK).max(0.0)
+    if g.k.actions.pressed("lock") {
+        if g.foe_hp > 0 && flat_gap(g.hero.body.pos, g.foe.body.pos) < LOCK_REACH {
+            g.locked = !g.locked
+            app.log(if g.locked { "walk: lock on" } else { "walk: lock off" })
+        } else { g.locked = false }
+    }
+    if g.locked && (g.foe_hp == 0 || flat_gap(g.hero.body.pos, g.foe.body.pos) > LOCK_REACH + 2.0) { g.locked = false }
+    let go_in = g.k.move_world()
+    if g.k.actions.pressed("dodge") && g.rolled > 0.7 && g.hero.body.grounded && g.hero.doing().is_empty() {
+        g.rolled = 0.0
+        g.safe = g.safe.max(ROLL + 0.08)
+        if go_in.length() > 0.1 { g.hero.yaw = seq.yaw_of(go_in) }
+        g.hero.act("roll")
+        g.k.hear("roll")
+    }
+    if g.k.actions.pressed("backstep") && g.backed > 0.55 && g.hero.body.grounded && g.hero.doing().is_empty() {
+        g.backed = 0.0
+        g.safe = g.safe.max(BACK)
+        g.hero.act("dodge")
+        g.k.hear("roll")
+    }
+    let light = g.k.actions.pressed("light") || g.k.actions.pressed("light_rt") || g.k.actions.buffered("light") || g.k.clicked()
+    let heavy = g.k.actions.pressed("heavy") || g.k.actions.buffered("heavy")
+    let busy = g.hero.doing() == "roll" || g.hero.doing() == "dodge" || g.hero.doing() == "dead" || g.hero.doing() == "light" || g.hero.doing() == "heavy"
+    if light && !busy && g.rolled > 0.2 && g.backed > 0.15 {
+        if g.locked { g.face_lock() }
+        g.hero.act("light")
+        g.light_armed = true
+        g.heavy_armed = false
+        g.k.hear_at("swing", g.hero.body.pos)
+        app.log("walk: light swing")
+    } else if heavy && !busy && g.rolled > 0.2 && g.backed > 0.15 {
+        if g.locked { g.face_lock() }
+        g.hero.act("heavy")
+        g.heavy_armed = true
+        g.light_armed = false
+        g.k.hear_at("swing", g.hero.body.pos)
+    }
+    let rolling = g.rolled < ROLL
+    let backing = g.backed < BACK
+    let striking = g.hero.doing() == "light" || g.hero.doing() == "heavy"
+    let go = if rolling { seq.heading(g.hero.yaw, 0.0) } else if backing { seq.heading(g.hero.yaw + std.f32.PI, 0.0) } else if striking { math.Vec3.ZERO } else { go_in }
+    let before = g.hero.body.pos
+    g.hero.run = if rolling { 9.5 } else if backing { 6.2 } else { 5.4 }
+    g.hero.step(mut g.level.world, go, g.k.actions.held("run") && !rolling && !backing, false, !g.locked && !striking)
+    if g.locked { g.face_lock() }
+    let swung = g.hero.acting()
+    if g.light_armed && g.hero.doing() == "light" && swung >= LIGHT_LANDS {
+        g.light_armed = false
+        g.try_hit(1, "light")
+    }
+    if g.heavy_armed && g.hero.doing() == "heavy" && swung >= HEAVY_LANDS {
+        g.heavy_armed = false
+        g.try_hit(2, "heavy")
+    }
+    g.step_foe()
+    let feet = g.hero.body.pos
+    g.level.step(mut g.k, feet)
+    if g.hero.body.grounded { g.stride += feet.distance(before) }
+    if g.stride > 1.1 {
+        g.stride = 0.0
+        g.k.hear_at("step", feet)
+    }
+    let (name, which) = nearest_place(feet)
+    if name != g.here {
+        g.here = name.clone()
+        app.log("walk: 你在：$name  x=${feet.x} z=${feet.z}")
+    }
+    if which < 8 {
+        g.last_place = name.clone()
+        let bit = 1u32 << which.to_u32()
+        if g.seen & bit == 0 {
+            g.seen = g.seen | bit
+            app.log("walk: reached $name")
+        }
+    }
+    if g.k.ticks == 1 || g.k.ticks % 120 == 0 {
+        app.log("walk: tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} here=${g.here} hp=${g.hp} foe=${g.foe_hp} pad=${pad_on(g.k)} lock=${g.locked}")
+    }
+}
+
+fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
+    if g.foe_hp == 0 { return }
+    let front = g.hero.body.pos.add(seq.heading(g.hero.yaw, 0.0).scale(0.95))
+    if flat_gap(front, g.foe.body.pos) > STRIKE_REACH && flat_gap(g.hero.body.pos, g.foe.body.pos) > STRIKE_REACH {
+        app.log("walk: light missed gap=${flat_gap(g.hero.body.pos, g.foe.body.pos)}")
+        return
+    }
+    if g.foe_safe > 0.0 { return }
+    g.foe_hp = if g.foe_hp > dmg { g.foe_hp - dmg } else { 0 }
+    g.foe_safe = 0.35
+    let dir = g.foe.body.pos.sub(g.hero.body.pos)
+    let still = g.k.hit(kind, kit.Hit { pos: g.foe.body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir, of: "flesh", who: FOE })
+    g.foe.still = still
+    if g.foe_hp == 0 {
+        g.foe.act("dead")
+        g.locked = false
+        app.log("walk: foe down")
+    } else { g.foe.act("hurt") }
+    app.log("walk: hit foe hp=${g.foe_hp}")
+}
+
+fn Game.step_foe(mut g: Game) needs { plat.Plat } {
+    if g.foe_hp == 0 {
+        g.foe.rest()
+        return
+    }
+    let hero = g.hero.body.pos
+    let at = g.foe.body.pos
+    let gap = flat_gap(at, hero)
+    let awake = gap < 11.0
+    let near = gap < 1.85
+    let go = math.Vec3.ZERO
+    if awake && !near { go = math.Vec3.new(hero.x - at.x, 0.0, hero.z - at.z).normalize_or_zero() }
+    if awake && near && g.foe.doing().is_empty() && g.foe_rest == 0.0 {
+        g.foe.yaw = seq.yaw_of(hero.sub(at))
+        g.foe.act("light")
+        g.foe_rest = 1.15
+        g.k.hear_at("swing", at)
+    }
+    let acting = g.foe.acting()
+    g.foe.step(mut g.level.world, if g.foe.doing().is_empty() { go } else { math.Vec3.ZERO }, false, false, true)
+    if g.foe.doing() == "light" && acting < LIGHT_LANDS && g.foe.acting() >= LIGHT_LANDS {
+        if g.hp > 0 && g.safe == 0.0 && flat_gap(g.foe.body.pos, g.hero.body.pos) < 2.05 {
+            g.hp = if g.hp > 1 { g.hp - 1 } else { 0 }
+            g.safe = 0.7
+            let still = g.k.hit("light", kit.Hit { pos: g.hero.body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir: g.hero.body.pos.sub(g.foe.body.pos), of: "flesh", who: ME })
+            g.hero.still = still
+            g.k.hear("hurt")
+            if g.hp == 0 {
+                g.hero.act("dead")
+                g.dead_wait = 0.0
+                app.log("walk: player down")
+            } else { g.hero.act("hurt") }
+            app.log("walk: player hp=${g.hp}")
+        }
+    }
+}
+
+fn Game.hud(mut g: Game) {
+    let dodge = g.k.keys("dodge")
+    let light = g.k.keys("light")
+    let heavy = g.k.keys("heavy")
+    let lock = g.k.keys("lock")
+    let back = g.k.keys("backstep")
+    let run = g.k.keys("run")
+    let pad_line = if pad_on(g.k) {
+        let p = g.k.pads.list[g.k.pads.lead]
+        "手柄 ${p.info.name}  左 ${p.v[0]} ${p.v[1]}  右 ${p.v[2]} ${p.v[3]}"
+    } else { "未检测到手柄，可用键盘后备" }
+    let u = g.k.ui
+    u.open("here", ui.Area { anchor: .TopLeft, dx: 22.0, dy: 18.0, gap: 6.0 })
+    u.scene_text("赛博朋克都市废土", 20.0)
+    u.scene_text("你在：${g.here}", 24.0)
+    u.scene_text("生命 ${g.hp} / ${PLAYER_HP}", 18.0)
+    if g.foe_hp > 0 { u.scene_text("敌人 ${g.foe_hp} / ${ENEMY_HP}", 18.0) } else { u.scene_text("敌人 已倒下", 18.0) }
+    if g.locked { u.scene_text("锁定", 16.0) }
+    u.scene_text(pad_line, 14.0)
+    if g.hp == 0 { u.scene_text("你倒下了，即将回到出生点", 18.0) }
+    u.close()
+    u.open("hint", ui.Area { anchor: .Bottom, dy: 22.0, gap: 3.0 })
+    u.scene_text("左杆行走  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LB锁定", 16.0)
+    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${lock} 锁定", 13.0)
+    u.close()
+    g.k.ui = u
+}
+
+pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
+    if !g.k.begin() { return }
+    g.k.pads_page()
+    if g.level.follow(mut g.k) { g.restart() }
+    if g.level.ready { while g.k.tick() { g.step() } }
+    g.hero.film(mut g.k, g.level.world)
+    g.keep_shot()
+    if !g.k.drawing() { return }
+    for i in 0..place_count() {
+        let at = place_pos(i)
+        g.k.marker_at(math.Vec3.new(at.x, g.level.height(at.x, at.z) + 16.0, at.z), ui.Icon.Home, place_name(i), false)
+    }
+    g.level.draw(mut g.k)
+    g.hero.draw(mut g.k)
+    if g.foe_hp > 0 || g.foe.doing() == "dead" { g.foe.draw(mut g.k) }
+    if g.k.playing() && !g.k.agent.recording() { g.hud() }
+    g.k.speak()
+    g.k.show()
+}

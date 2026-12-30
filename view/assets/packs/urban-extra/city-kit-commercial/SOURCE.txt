@@ -1,0 +1,7 @@
+﻿Pack: Kenney city-kit-commercial
+Source: https://kenney.nl/assets/city-kit-commercial (local zip reused from earlier CC0 download)
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 41
+PNG files: 1
+Note: High-tech city commercial blocks; kenney/env-kits copies were incomplete or absent

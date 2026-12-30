@@ -1,0 +1,15 @@
+{
+  "agents": [
+    {
+      "alive": true,
+      "location": "茶馆",
+      "name": "沈砚"
+    },
+    {
+      "alive": true,
+      "location": "街口",
+      "name": "周衡"
+    }
+  ],
+  "moves": []
+}

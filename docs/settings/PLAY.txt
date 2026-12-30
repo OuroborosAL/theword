@@ -1,0 +1,172 @@
+双入口玩法（Windows 本地）
+
+本阶段有两个可玩入口。本地 LLM 真模型连跑搁置。本阶段不安装、不拉起、不编写推理服务。chain / resume 只带 --offline。
+
+入口 A  观察者 / 导演
+  程序  C:\World\bones-games-engine\build\theword_view.exe
+  开局  设置 THEWORD_RUN 后启动
+
+入口 B  玩家操作的废土魂类切片
+  程序  C:\World\bones-games-engine\build\theword_walk.exe
+  当前 exe 时间戳 2026-12-30 20:56:59。源码在 view\walk。
+  默认手柄。键盘鼠标是后备。步行加载 world_wasteland_city，出生在灰港。
+  观察者仍加载旧的 world_wasteland 圆环图。
+
+入口 C  本地 LLM 模拟
+  搁置。
+
+画面程序与步行程序同目录需要 SDL3.dll。
+当前 theword_view.exe 时间戳 2026-12-30 18:05:11。
+当前 app.exe 时间戳 2026-12-30 18:02:01。
+
+对照局（不要在这两局里 inject / rewind）：
+  废土  C:\World\theword-git\runs\wasteland_50
+  奇幻  C:\World\theword-git\runs\darkfantasy_50
+
+画面层只读。theword_view.exe 从不改写运行目录。导演动作只走 app.exe。
+theword_walk.exe 也不写运行目录。
+
+------------------------------------------------
+入口 A：打开观察者一局
+------------------------------------------------
+
+在 PowerShell 里：
+
+  cd C:\World\bones-games-engine
+  $env:THEWORD_RUN = 'C:\World\theword-git\runs\wasteland_50'
+  .\build\theword_view.exe
+
+奇幻把路径换成：
+
+  $env:THEWORD_RUN = 'C:\World\theword-git\runs\darkfantasy_50'
+  .\build\theword_view.exe
+
+打开 50 回合对照局时请设置 THEWORD_RUN。不设置时，程序会去读
+games/theword_view/assets/run。那个目录现在有素材包，所以窗口不一定报
+「未设置 THEWORD_RUN」。
+
+无窗截图（仍是这个 Windows 程序）：
+
+  $env:BONES_HEADLESS = '1'
+  $env:BONES_FRAMES = '90'
+  $env:BONES_SHOT = 'C:\World\bones-games-engine\build\theword_view_wasteland_50.png'
+  $env:THEWORD_RUN = 'C:\World\theword-git\runs\wasteland_50'
+  .\build\theword_view.exe
+
+18:05 截图停在最后一条非账本事件：废土 816，奇幻 835。废土截图能看见路砖。
+HUD 显示「全部可见事件」，以及「R 重载本局，F 切换筛选，I 查看账目全表」。
+地点仍在半径 36 m 圆环上。
+
+------------------------------------------------
+入口 A：键位
+------------------------------------------------
+
+  左 / 右     按当前筛选切换上一条 / 下一条事件
+  Tab         下一位角色
+  F           循环筛选：全部可见事件 → 只看当前角色 → 账目全表
+  I           在账目全表和全部可见事件之间切换
+  R           从磁盘重载 THEWORD_RUN
+  WASD、Q/E   飞镜头
+
+默认筛选是「全部可见事件」，左右键跳过 ledger 账本行。
+要看账本时按 I 或 F。完整时间线也可以用：
+
+  cd C:\World\theword-git
+  .\target\debug\app.exe inspect --run-dir C:\World\theword-git\runs\wasteland_50 --format text
+
+声音已写入观察者源码。废土循环沙漠风，奇幻循环营火。Tab / F / R 有短提示音。
+无窗截图不能证明音量，须在 Windows 窗口里听。
+
+------------------------------------------------
+入口 A：导演：注入
+------------------------------------------------
+
+不要改对照局。先复制运行目录、配置目录，以及仓库根下按路径哈希命名的
+*_snapshot 检查点目录。只拷 runs\ 不够，inject / rewind 会找不到 50 回合检查点。
+
+已经跑通的导演副本：
+  runs\wasteland_50_dir2     快照 wasteland_50_dir2_4ce4999a6870a1cd_snapshot
+  runs\darkfantasy_50_dir2   快照 darkfantasy_50_dir2_4250ced6507c8b44_snapshot
+这两份副本当前停在回合 40。要从 50 回合再注入，请从对照局新拷一份。
+
+注入一句导演词（句子可从 worlds\wasteland\inject.txt 取）：
+
+  cd C:\World\theword-git
+  .\target\debug\app.exe inject --run-dir C:\World\theword-git\runs\wasteland_50_dir2 --config-dir C:\World\theword-git\runs\wasteland_50_dir2_cfg --text "净水站的主泵突然停转，净水短暂停供，排队的人群开始骚动。"
+
+当前磁盘上的 app.exe（18:02:01）在 inject 成功后会重导出 material_pack.json、
+opening.json 和 view_pack.json。把 THEWORD_RUN 指到该副本，打开窗口或按 R
+重载，就能看到导演句。手动再跑一次 export 仍然可以，当前二进制在成功后已经重导出。
+
+--at-hour 目前不会把事件推迟到该小时：事件会立刻进入当前回合时间线。
+
+------------------------------------------------
+入口 A：导演：回退
+------------------------------------------------
+
+  .\target\debug\app.exe rewind --run-dir C:\World\theword-git\runs\wasteland_50_dir2 --config-dir C:\World\theword-git\runs\wasteland_50_dir2_cfg --to-turn 40 --force
+
+当前 rewind 成功后也会重导出素材包。回退后按 R，或重新启动 theword_view.exe。
+
+奇幻把路径换成 darkfantasy_50_dir2，导演句从 worlds\darkfantasy\inject.txt 取。
+
+------------------------------------------------
+入口 B：打开废土步行
+------------------------------------------------
+
+当前切片：手柄优先的第三人称走路、镜头、锁定、轻击/重击，以及灰港出生街上的一名敌人。
+步行加载 world_wasteland_city。出生点灰港 (0, 58)。本地 LLM 仍搁置。
+
+在 PowerShell 里：
+
+  cd C:\World\bones-games-engine
+  .\build\theword_walk.exe
+
+同目录需要 SDL3.dll。步行程序读 games/theword_walk/assets，不需要 THEWORD_RUN。
+
+手柄（默认）：
+
+  左摇杆      行走
+  右摇杆      镜头
+  L3          奔跑
+  A           翻滚
+  B           后撤
+  X 或 RT     轻击
+  Y           重击
+  LB          锁定
+  Start       暂停 / Bones 手柄设置页
+
+键盘后备：WASD 行走，鼠标镜头，Shift 奔跑，Space 翻滚，C 后撤，J 轻击，K 重击，Q 锁定。
+
+2026-12-30 20:24 复查：这台机器上 Windows / XInput / SDL3 仍未列出实体手柄。
+原生窗口日志是 walk: no pad。Bones 脚本手柄已在原生窗口核对上述映射。
+键盘 W 仍能行走。实体手柄需在设备出现后由玩家再按左杆、右杆和各键。
+
+出生点在灰港街上。HUD 显示「你在：…」、生命和敌人生命。靠近城市地标约 24 m 内，地名会换成该地点。
+走到地点只改 HUD，不改 50 回合局里八个人的位置。
+
+当前截图：
+  build\theword_walk_city_spawn.png    灰港出生街，第三人称，敌人与生命 HUD
+  build\theword_walk_city_combat.png   灰港街上敌人已倒下
+  build\theword_walk_city_station.png  HUD「你在：数据塔」，工业带街区
+
+路砖、车辆、霓虹和小型配景带 tags=ghost。地标楼和街区填充楼保持实体。
+
+步行切片使用废土 8 个地点。观察者对照局 runs\wasteland_50 与
+runs\darkfantasy_50 继续只给入口 A 看，不要 inject / rewind。
+
+------------------------------------------------
+入口 C：本地 LLM
+------------------------------------------------
+
+本地 LLM 真模型连跑搁置。已有 50 回合局是 --offline 规则局。
+本阶段不要跑不带 --offline 的 chain 或 resume。
+
+------------------------------------------------
+不要做的事
+------------------------------------------------
+
+  不要让画面程序写运行目录。
+  不要对 runs\wasteland_50 或 runs\darkfantasy_50 再 chain。
+  不要在对照局里 inject 或 rewind。
+  不要在本阶段安装、拉起或编写推理服务。

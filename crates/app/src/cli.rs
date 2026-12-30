@@ -99,6 +99,9 @@ pub enum Command {
         /// 从指定 JSONL 磁带文件离线回放 LLM 响应，零网络、零拉起推理服务（与 `--cassette-record` 互斥）。
         #[arg(long)]
         cassette_replay: Option<PathBuf>,
+        /// 不拉起推理服务，用规则回退推进回合。
+        #[arg(long, default_value_t = false)]
+        offline: bool,
     },
     /// 从既有 `run_dir` 的 checkpoint 恢复出世界并继续跑（进程级续跑入口）。
     Resume {
@@ -141,6 +144,9 @@ pub enum Command {
         /// 从指定 JSONL 磁带文件离线回放 LLM 响应，零网络、零拉起推理服务（与 `--cassette-record` 互斥）。
         #[arg(long)]
         cassette_replay: Option<PathBuf>,
+        /// 不拉起推理服务，用规则回退推进回合。
+        #[arg(long, default_value_t = false)]
+        offline: bool,
     },
     /// 将活跃检查点安全回滚至指定回合及之前（后续检查点移入可恢复备份目录）。
     Rewind {
@@ -174,10 +180,10 @@ pub enum Command {
         /// 其他涉及角色名（可重复传入）。
         #[arg(long)]
         others: Vec<String>,
-        /// 若给出，把该事件排进未来时刻（日内小时 `[0, 24)`）。
+        /// 若给出，事件仍立刻按当前时钟写入；该 eid 排入指定日内小时 `[0, 24)`，到期后开一档带 cause_eid 的 Director 回合，不重写导演句。
         #[arg(long)]
         at_hour: Option<f64>,
-        /// 定时事件的日序；缺省为当前世界日。
+        /// 预约 Director 回合的日序；缺省为当前世界日。不推迟事件落盘。
         #[arg(long)]
         at_day: Option<u32>,
     },

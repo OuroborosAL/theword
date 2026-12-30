@@ -1,0 +1,4 @@
+sound bow_shot seed 1 gain 0.58
+pluck gain 0.9 freq 92 decay 0.22 hard 0.8 damp 0.6
+noise at 0.01 gain 0.5 attack 0.015 decay 0.24 band 2800 band_end 1200 q 1.6
+modal wood gain 0.5 freq 340 decay 0.06 hard 0.6

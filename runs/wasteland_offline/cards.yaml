@@ -1,0 +1,152 @@
+- name: 顾衡
+  location: 中央车站
+  faction: 残存市政
+  assets:
+    money: 120
+    food: 12
+    material: 4
+  items:
+    - id: 顾衡-券
+      name: 配给券册
+  persona:
+    freud.id: 维持残局
+    freud.core_conflict: 职责与私情
+    freud.defenses:
+      - rationalization
+    jung.archetype: 守望者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 先核配给再开口
+- name: 梁朔
+  location: 封锁桥
+  faction: 残存市政
+  assets:
+    money: 90
+    food: 9
+    material: 6
+  items:
+    - id: 梁朔-证
+      name: 过桥通行证
+  persona:
+    freud.id: 守住关口
+    freud.core_conflict: 放行与戒备
+    freud.defenses:
+      - reaction_formation
+    jung.archetype: 守卫
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 无证不得过桥
+- name: 江澄
+  location: 净水站
+  faction: 残存市政
+  assets:
+    money: 70
+    food: 8
+    material: 10
+  items:
+    - id: 江澄-阀
+      name: 净水阀钥
+  persona:
+    freud.id: 保住水源
+    freud.core_conflict: 公水与私求
+    freud.defenses:
+      - intellectualization
+    jung.archetype: 司水人
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 无券不放水
+- name: 阿棘
+  location: 废弃商场
+  faction: 拾荒帮
+  assets:
+    money: 40
+    food: 7
+    material: 14
+  items:
+    - id: 阿棘-钩
+      name: 拆件钩
+  persona:
+    freud.id: 抢先搜刮
+    freud.core_conflict: 独占与分赃
+    freud.defenses:
+      - projection
+    jung.archetype: 拾荒者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 先看货再谈价
+- name: 铜牙
+  location: 黑市巷
+  faction: 拾荒帮
+  assets:
+    money: 30
+    food: 6
+    material: 11
+  items:
+    - id: 铜牙-秤
+      name: 黑市铜秤
+  persona:
+    freud.id: 以物易物
+    freud.core_conflict: 信用与欺诈
+    freud.defenses:
+      - denial
+    jung.archetype: 掮客
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 巷内不收市政券
+- name: 沈慈
+  location: 地下诊所
+  faction: 诊所联盟
+  assets:
+    money: 50
+    food: 8
+    material: 7
+  items:
+    - id: 沈慈-匣
+      name: 急救药匣
+  persona:
+    freud.id: 救治伤者
+    freud.core_conflict: 慈悲与代价
+    freud.defenses:
+      - sublimation
+    jung.archetype: 医者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 无抵偿不施药
+- name: 林禾
+  location: 屋顶农场
+  faction: 诊所联盟
+  assets:
+    money: 35
+    food: 14
+    material: 5
+  items:
+    - id: 林禾-种
+      name: 水培种匣
+  persona:
+    freud.id: 保住口粮
+    freud.core_conflict: 自给与上缴
+    freud.defenses:
+      - isolation
+    jung.archetype: 耕者
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 沙尘时停工避入室内
+- name: 祁灯
+  location: 数据塔
+  faction: 数据教团
+  assets:
+    money: 60
+    food: 7
+    material: 8
+  items:
+    - id: 祁灯-芯
+      name: 旧网存储芯
+  persona:
+    freud.id: 看守旧网
+    freud.core_conflict: 启示与封锁
+    freud.defenses:
+      - intellectualization
+    jung.archetype: 祭司
+    jung.individuation_stage: 初期
+    consistency_rules:
+      - 未受洗者不得入核心机房

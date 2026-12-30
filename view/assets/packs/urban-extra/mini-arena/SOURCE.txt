@@ -1,0 +1,7 @@
+﻿Pack: Kenney mini-arena
+Source: https://kenney.nl/assets/mini-arena (mirror https://opengameart.org/sites/default/files/mini-arena-1.0.zip)
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 22
+PNG files: 1
+Note: Urban arena / ruin combat space

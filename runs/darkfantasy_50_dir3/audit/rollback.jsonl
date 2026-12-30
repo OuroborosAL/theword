@@ -1,0 +1,1 @@
+{"kind":"ckpt_restore","reason":"from_round=50 to_round=40 checkpoint_file=checkpoint-1-40.json timestamp=2026-12-30T09:49:11Z backup_dir=darkfantasy_50_dir3_4250cfd6507c8cf7_snapshot\\rewound_backup_20261230T094911Z","round":40,"target":"checkpoint-1-40.json"}

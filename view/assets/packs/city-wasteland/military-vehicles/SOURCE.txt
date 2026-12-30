@@ -1,0 +1,8 @@
+Pack: military-vehicles
+Source: https://poly.pizza/bundle/Low-Poly-Military-Vehicles-lSgBuYh48X
+Host: poly.pizza
+Authors: Zsky
+License: CC-BY
+Downloaded: 2026-12-30
+GLB kept: 9
+Per-model license list: MODELS.csv

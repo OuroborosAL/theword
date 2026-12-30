@@ -1,0 +1,13 @@
+Pack: oga-cyberpunk-workstation
+Source: https://opengameart.org/content/cyberpunk-work-station-quaternius-remix
+File: https://opengameart.org/sites/default/files/cyberpunk_workstation.tar.gz
+License: CC0 1.0
+Downloaded: 2026-12-30
+Files: 4
+GLB: 0
+FBX: 0
+DAE: 0
+BLEND: 1
+Textures: 0
+Bones: BLEND is not a direct Bones import. Convert to GLB/FBX/OBJ before scene use.
+Remix by Katie Johnstone (Anarres) from Quaternius Computer model.

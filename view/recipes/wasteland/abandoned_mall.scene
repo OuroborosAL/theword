@@ -1,0 +1,44 @@
+// 废弃商场 Abandoned Mall. Graybox: two floors, torn shutters, dead neon, glass.
+scene abandoned_mall min=-32,-2,-28 max=32,18,28
+
+entity air
+  sky look=rainy_dusk
+entity ground
+  terrain size=80 relief=0.8 scale=24 flat=28 seed=12 color=#55534f second=#3a3834
+  cover none
+entity view at=0,7,20
+  camera target=0,4,0 fov=46
+entity start at=0,0,14
+  spawn who=player
+
+entity floor0 at=0,0,0
+  mesh box size=24,0.3,16 color=#5a5752
+entity floor1 at=0,4.2,0
+  mesh box size=24,0.3,16 color=#524f4a
+entity wall_n at=0,0,-8
+  mesh box size=24,9,0.4 color=#6a6762
+entity wall_s at=0,0,8
+  mesh box size=10,9,0.4 color=#6a6762
+entity wall_w at=-12,0,0
+  mesh box size=0.4,9,16 color=#6a6762
+entity wall_e at=12,0,0
+  mesh box size=0.4,9,16 color=#6a6762
+entity roof at=0,9,0
+  mesh box size=24.4,0.35,16.4 color=#454340
+entity atrium at=0,4.3,0
+  mesh box size=6,0.4,5 color=#2c2a28
+
+entity shutter_a at=-6,0,8.1
+  model file=shutter.txt with="open=1"
+entity shutter_b at=6,0,8.1
+  model file=shutter.txt
+entity neon at=0,4.4,7.6
+  model file=neon_sign.txt with="high=2.4 wide=3.2 lit=1 tint=#ff3fa4"
+entity glass at=-3,0.3,5
+  model file=glass_shards.txt with="seed=3"
+entity rubble at=4,0.3,-2
+  model file=rubble.txt with="seed=7"
+entity drum at=-9,0.3,4
+  model file=drum.txt with="down=1"
+entity lamp at=0,7,0
+  light point power=28 range=14 color=#d0c8b0

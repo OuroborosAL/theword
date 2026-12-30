@@ -1,0 +1,6 @@
+Pack: Kenney car-kit
+Setting: wasteland
+Source: https://kenney.nl/assets/car-kit
+License: CC0
+Downloaded: 2026-12-30
+GLB files kept: 50

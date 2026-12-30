@@ -1131,6 +1131,7 @@ fn round2_regression_guards() {
             max_cache_mb: 64,
             cassette_record: None,
             cassette_replay: None,
+            offline: false,
         } if run_dir == Path::new("my-run") && cfg_dir == Path::new("my-cfg") && rep == Path::new("out/report.json")
     );
 

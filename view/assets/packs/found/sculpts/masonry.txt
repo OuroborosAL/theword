@@ -1,0 +1,82 @@
+sculpt masonry scale=2
+mat stone #8f8778 rough=0.9 edge=0.008 wear=(0.6,#c4bca8) dirt=(0.8,#3a342a) mottle=(0.8,#6f695c) blotch=(0.4,#8a7458) size=0.16
+mat block #a49b88 rough=0.9 edge=0.008 wear=(0.7,#d2cab6) dirt=(0.8,#3a342a) mottle=(0.6,#82796a) size=0.12
+mat wood #5a3c22 rough=0.8 edge=0.004 wear=(0.6,#a07c50) dirt=(0.9,#0e0804) mottle=(0.6,#3d2715) size=0.08
+mat iron #34363a rough=0.5 metal=0.7 edge=0.002 wear=(0.7,#8f949a) dirt=(0.7,#2a1308) mottle=(0.5,#4a2c18)
+mat tile #7a3a24 rough=0.7 edge=0.004 wear=(0.5,#b8745a) dirt=(0.8,#2a120a) mottle=(0.6,#5a2817) blotch=(0.4,#5c4a3a) size=0.1
+module wall wall_stones wall_foot wall_top at=(0,0,0) wide=1
+module window win_stones win_foot win_top win_frame win_bars at=(1.8,0,0) wide=1 fits=wall
+module gate gate_stones gate_foot gate_top gate_arch at=(3.6,0,0) wide=1 fits=wall
+module corner cor_stones cor_foot cor_top at=(5.2,0,0) left=(-0.25,0,0) right=(0,0,0.25) fits=wall
+module roof roof_tiles roof_ridge at=(0,2,0) wide=1
+module door door_leaf door_iron at=(6.4,0,0)
+module crate crate_boards at=(7.4,0,0)
+part wall_stones stone
+  box (0,0.615,0) size=(1.32,1.23,0.15) bevel=0.002
+  bricks from=front deep=0.006 wide=0.008 size=(0.2,0.104) (-0.68,1.25) (0.68,1.25) (0.68,0.14) (-0.68,0.14)
+  bricks from=back deep=0.006 wide=0.008 size=(0.2,0.104) (-0.68,1.25) (0.68,1.25) (0.68,0.14) (-0.68,0.14)
+part wall_foot block
+  box (0,0.075,0) size=(1.32,0.15,0.2) bevel=0.008
+part wall_top block
+  box (0,1.22,0) size=(1.32,0.06,0.19) bevel=0.006
+part win_stones stone
+  box (1.8,0.615,0) size=(1.32,1.23,0.15) bevel=0.002
+  box (1.8,0.725,0) size=(0.4,0.55,0.3) cut bevel=0.002
+  bricks from=front deep=0.006 wide=0.008 size=(0.2,0.104) (1.12,1.25) (2.48,1.25) (2.48,0.14) (1.12,0.14)
+  bricks from=back deep=0.006 wide=0.008 size=(0.2,0.104) (1.12,1.25) (2.48,1.25) (2.48,0.14) (1.12,0.14)
+part win_foot block
+  box (1.8,0.075,0) size=(1.32,0.15,0.2) bevel=0.008
+part win_top block
+  box (1.8,1.22,0) size=(1.32,0.06,0.19) bevel=0.006
+part win_frame block
+  box (1.8,0.43,0) size=(0.53,0.05,0.21) bevel=0.006 blend=0.0005
+  box (1.8,1.025,0) size=(0.53,0.07,0.19) bevel=0.006 blend=0.0005
+  box (1.575,0.725,0) (2.025,0.725,0) size=(0.07,0.55,0.18) bevel=0.006 blend=0.0005
+part win_bars wood
+  box (1.8,0.725,0) size=(0.025,0.55,0.025) bevel=0.003
+  box (1.8,0.75,0) size=(0.4,0.025,0.022) bevel=0.003
+part gate_stones stone
+  box (3.6,0.615,0) size=(1.32,1.23,0.15) bevel=0.002 blend=0.0005
+  box (3.6,0.34,0) size=(0.48,0.72,0.3) cut bevel=0.002 blend=0.0005
+  limb flat (3.6,0.7,-0.2) (3.6,0.7,0.2) r=0.24,0.24 cut blend=0.0005
+  bricks from=front deep=0.006 wide=0.008 size=(0.2,0.104) (2.92,1.25) (4.28,1.25) (4.28,0.14) (2.92,0.14)
+  bricks from=back deep=0.006 wide=0.008 size=(0.2,0.104) (2.92,1.25) (4.28,1.25) (4.28,0.14) (2.92,0.14)
+part gate_foot block
+  box (3.6,0.075,0) size=(1.32,0.15,0.2) bevel=0.008
+  box (3.6,0.075,0) size=(0.48,0.4,0.4) cut bevel=0.002
+part gate_top block
+  box (3.6,1.22,0) size=(1.32,0.06,0.19) bevel=0.006
+part gate_arch block
+  box (3.6,0.37,0) size=(0.58,0.74,0.184) bevel=0.006 blend=0.0005
+  limb flat (3.6,0.7,-0.092) (3.6,0.7,0.092) r=0.29,0.29 bevel=0.006 blend=0.0005
+  box (3.6,0.3,0) size=(0.464,0.8,0.4) cut bevel=0.004 blend=0.0005
+  limb flat (3.6,0.7,-0.2) (3.6,0.7,0.2) r=0.232,0.232 cut bevel=0.004 blend=0.0005
+part cor_stones stone
+  box (5.035,0.615,0) size=(0.48,1.23,0.15) bevel=0.002 blend=0.0005
+  box (5.2,0.615,0.165) size=(0.15,1.23,0.48) bevel=0.002 blend=0.0005
+  bricks from=front at=(0,0,-0.07) deep=0.006 wide=0.008 size=(0.2,0.104) (4.7,1.25) (5.3,1.25) (5.3,0.14) (4.7,0.14)
+  bricks from=back at=(0,0,0.07) deep=0.006 wide=0.008 size=(0.2,0.104) (4.7,1.25) (5.14,1.25) (5.14,0.14) (4.7,0.14)
+  bricks from=side at=(5.27,0,0) deep=0.006 wide=0.008 size=(0.2,0.104) (-0.2,1.25) (0.6,1.25) (0.6,0.14) (-0.2,0.14)
+  bricks from=(-90,0) at=(5.13,0,0) deep=0.006 wide=0.008 size=(0.2,0.104) (0.076,1.25) (0.6,1.25) (0.6,0.14) (0.076,0.14)
+part cor_foot block
+  box (5.05,0.075,0) size=(0.5,0.15,0.2) bevel=0.008 blend=0.0005
+  box (5.2,0.075,0.15) size=(0.2,0.15,0.5) bevel=0.008 blend=0.0005
+part cor_top block
+  box (5.045,1.22,0) size=(0.5,0.06,0.19) bevel=0.006 blend=0.0005
+  box (5.2,1.22,0.155) size=(0.19,0.06,0.5) bevel=0.006 blend=0.0005
+part roof_tiles tile
+  box (0,2.2,-0.24) size=(1.32,0.04,0.72) rot=(-40,0,0) bevel=0.002
+  box (0,2.2,0.24) size=(1.32,0.04,0.72) rot=(40,0,0) bevel=0.002
+  bricks from=(0,50) at=(0,2.2,-0.24) deep=0.008 wide=0.006 size=(0.1,0.08) (-0.68,0.36) (0.68,0.36) (0.68,-0.36) (-0.68,-0.36)
+  bricks from=(180,50) at=(0,2.2,0.24) deep=0.008 wide=0.006 size=(0.1,0.08) (-0.68,0.36) (0.68,0.36) (0.68,-0.36) (-0.68,-0.36)
+part roof_ridge tile
+  limb flat (-0.66,2.41,0) (0.66,2.41,0) r=0.044,0.044 bevel=0.004
+part door_leaf wood
+  box (6.235,0.465,0) (6.345,0.465,0) (6.455,0.465,0) (6.565,0.465,0) size=(0.107,0.93,0.03) bevel=0.004
+part door_iron iron
+  box (6.4,0.2,0) (6.4,0.72,0) size=(0.43,0.04,0.042) bevel=0.003
+part crate_boards wood
+  box (7.4,0.2,0) size=0.37 blend=0.0005
+  box (7.4,0.045,-0.19) (7.4,0.355,-0.19) (7.4,0.045,0.19) (7.4,0.355,0.19) size=(0.4,0.065,0.025) bevel=0.003 blend=0.0005
+  box (7.21,0.045,0) (7.21,0.355,0) (7.59,0.045,0) (7.59,0.355,0) size=(0.025,0.065,0.4) bevel=0.003 blend=0.0005
+  box (7.23,0.2,-0.19) (7.57,0.2,-0.19) (7.23,0.2,0.19) (7.57,0.2,0.19) size=(0.06,0.25,0.022) bevel=0.003 blend=0.0005

@@ -1,0 +1,10 @@
+light_decay: 0.80
+light_min: 0.05
+fog_k: 0.32
+dust_block: 225
+daylight_default: 0.55
+dark_light: 0.12
+sight_range: 60
+hear_radius: 12.0
+floor_weight: 3.0
+sight_dust_damp: 0.85

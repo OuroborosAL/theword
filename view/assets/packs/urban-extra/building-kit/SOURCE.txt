@@ -1,0 +1,7 @@
+﻿Pack: Kenney building-kit
+Source: https://kenney.nl/assets/building-kit (OGA mirror failed; Kenney download succeeded)
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 79
+PNG files: 1
+Note: Modular urban building pieces and barricades

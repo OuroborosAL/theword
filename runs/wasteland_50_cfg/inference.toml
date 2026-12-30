@@ -1,0 +1,3 @@
+[inference]
+program = "flint-server"
+args = ["--model", "qwen3-4b", "--port", "8080"]

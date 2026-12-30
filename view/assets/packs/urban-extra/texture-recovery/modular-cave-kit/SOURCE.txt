@@ -1,0 +1,6 @@
+﻿Pack: Kenney modular-cave-kit texture recovery
+Source: https://kenney.nl/assets/modular-cave-kit (mirror https://opengameart.org/sites/default/files/kenney_modular-cave-kit_1.0.zip)
+License: CC0 1.0
+Downloaded: 2026-12-30
+PNG files: 3
+Note: Recovered colormap and variation textures only. Live env-kits GLBs were not rewritten.

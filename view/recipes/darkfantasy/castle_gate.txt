@@ -1,0 +1,18 @@
+model castle_gate ground=yes
+# 城堡门: stone gatehouse, timber doors, torch glow. Graybox.
+material wall = stone color=#5a5852
+style art=low-poly mat=wall
+material dark = darkstone color=#2e2c28
+material wood = planks color=#3d2a1c
+left: box (2.2,6.4,2.4) at=(-2.6,3.2,0)
+right: box (2.2,6.4,2.4) at=(2.6,3.2,0)
+lintel: box (3.2,1.4,2.2) at=(0,5.7,0) mat=dark
+arch: extrude points=[(-1.15,0),(-1.15,2.4),(0,3.5),(1.15,2.4),(1.15,0)] 0.35 at=(0,0.2,-1.15) mat=dark
+door_l: box (1.05,3.2,0.16) at=(-0.55,1.8,-1.22) mat=wood
+door_r: box (1.05,3.2,0.16) at=(0.55,1.8,-1.22) mat=wood
+walk: box (7.4,0.35,2.6) at=(0,6.55,0)
+mirror x
+  merlon: box (0.55,0.7,0.45) at=(3.2,7.05,-0.9)
+  torch: box (0.12,0.55,0.12) at=(1.35,3.4,-1.35) mat=iron
+  flame: box (0.18,0.28,0.18) at=(1.35,3.8,-1.35) mat=glow color=#ff9a30
+step: box (3.4,0.22,1.1) at=(0,0.11,-1.7) mat=dark

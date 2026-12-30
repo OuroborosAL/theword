@@ -1,0 +1,78 @@
+model locomotive
+material green = paint color=#1f5f45 wear=0.5 rough=0.3
+material red = paint color=#b32a22 wear=0.5 rough=0.35
+material black1 = paint color=#1e2024 wear=0.6
+material brassy = brass
+style mat=green
+shape wheel r=0.5 spokes=10
+  tyre: tube r r*0.8 0.12 rot=(0,0,90) mat=steel sides=32
+  flange: tube r+0.05 r*0.8 0.035 at=(-0.06,0,0) rot=(0,0,90) mat=steel sides=32
+  rim: tube r*0.86 r*0.72 0.1 rot=(0,0,90) mat=red sides=32
+  ring i spokes axis=x
+    spoke: box (0.05,r*0.75,0.045) at=(0,r*0.42,0) mat=red
+  hub: cylinder r*0.2 0.16 rot=(0,0,90) mat=red
+  cap: cylinder r*0.1 0.2 rot=(0,0,90) mat=brassy
+frame: box (0.9,0.18,5.0) at=(0,0.84,0.1) mat=black1
+deck: box (1.7,0.07,4.9) at=(0,0.95,0.15) mat=red bevel=0.015
+boiler: cylinder 0.62 3.3 at=(0,1.62,-0.55) rot=(90,0,0) sides=36 bevel=0.02
+repeat i 4
+  band: torus 0.622 0.018 at=(0,1.62,-1.85+i*0.8) rot=(90,0,0) mat=brassy sides=36
+smokebox: cylinder 0.64 0.75 at=(0,1.62,-2.35) rot=(90,0,0) mat=black1 sides=36 round=0.03
+door: lathe [(0.52,0),(0.5,0.05),(0.3,0.12),(0,0.15)] smooth=4 at=(0,1.62,-2.71) rot=(-90,0,0) mat=black1 sides=32
+doorring: torus 0.52 0.02 at=(0,1.62,-2.73) rot=(90,0,0) mat=brassy sides=32
+handle: box (0.05,0.34,0.04) at=(0,1.62,-2.88) rot=(0,0,30) mat=steel
+plate: cylinder 0.15 0.03 at=(0,1.95,-2.77) rot=(75,0,0) mat=brassy
+stack: lathe [(0.24,0),(0.17,0.08),(0.15,0.55),(0.2,0.7),(0.3,0.92),(0.3,1.0),(0.24,1.02),(0.2,0.9)] smooth=3 at=(0,2.18,-2.3) mat=black1 sides=28
+stackring: torus 0.3 0.025 at=(0,3.14,-2.3) mat=brassy sides=28
+dome: lathe [(0.3,0),(0.24,0.08),(0.22,0.3),(0.14,0.44),(0,0.48)] smooth=5 at=(0,2.16,-1.2) mat=brassy sides=28
+sand: lathe [(0.26,0),(0.2,0.08),(0.19,0.24),(0.1,0.34),(0,0.36)] smooth=5 at=(0,2.17,-0.35) sides=28
+bell: lathe [(0.14,0),(0.12,0.05),(0.08,0.16),(0,0.2)] smooth=4 at=(0,2.25,-1.75) mat=gold
+yoke: torus 0.13 0.018 turn=180 rot=(90,0,0) at=(0,2.4,-1.75) mat=black1
+whistle: cylinder 0.03 0.22 at=(0.15,2.38,0.55) mat=brassy
+lampbody: box (0.34,0.36,0.3) at=(0,2.44,-2.72) mat=black1 bevel=0.03
+lamp: lathe [(0.13,0),(0.13,0.02),(0.07,0.05),(0,0.06)] at=(0,2.44,-2.87) rot=(-90,0,0) mat=glow color=#ffe6a0
+lampring: torus 0.135 0.02 at=(0,2.44,-2.87) rot=(90,0,0) mat=brassy
+lampbracket: box (0.2,0.3,0.24) at=(0,2.2,-2.6) mat=black1
+group cab at=(0,0.98,1.6)
+  wall: box (1.62,1.5,1.35) at=(0,0.75,0)
+  cut wall: box (1.44,1.3,1.4) at=(0,0.8,0.15)
+  mirror x
+    cut wall: extrude points=[(-0.35,0.75),(0.35,0.75),(0.35,1.2),(0.28,1.28),(-0.28,1.28),(-0.35,1.2)] depth=0.4 axis=x at=(0.75,0,0)
+    trim: pipe [(0.82,0.75,-0.35),(0.82,1.2,-0.35),(0.82,1.28,-0.28),(0.82,1.28,0.28),(0.82,1.2,0.35),(0.82,0.75,0.35)] closed=1 smooth=0 flat=(0.05,0.05) mat=brassy
+    window: box (0.32,0.36,0.1) at=(0.5,1.13,-0.63) mat=darkglass
+    number: text "42" 0.3 0.02 at=(0.82,0.4,0) rot=(0,-90,0) mat=brassy
+    rail1: cylinder 0.018 0.9 at=(0.82,0.6,0.66) mat=brassy
+  roof: extrude path="M-0.98 0 C-0.6 0.26 0.6 0.26 0.98 0 L0.98 0.07 C0.6 0.35 -0.6 0.35 -0.98 0.07 Z" depth=1.75 at=(0,1.42,0.08) mat=black1
+  back: box (1.44,1.1,0.08) at=(0,0.7,-0.55) mat=black1
+  fire: box (0.36,0.26,0.06) at=(0,0.45,-0.5) mat=glow color=#ff7a20
+tender: box (1.55,0.72,0.75) at=(0,1.34,2.55)
+coal: rock (0.68,0.3,0.34) at=(0,1.72,2.55) mat=coal noise=(0.07,0.15,3)
+repeat i 14
+  lump: rock 0.13 at=(rand(-0.55,0.55),1.78+rand(0,0.12),2.55+rand(-0.22,0.22)) mat=coal
+mirror x
+  group side at=(0.62,0,0)
+    repeat i 3
+      w1: wheel r=0.52 at=(0.06,0.52,-0.75+i*1.14)
+    repeat i 2
+      w2: wheel r=0.32 spokes=8 at=(0.02,0.32,-2.45+i*0.72)
+    rod: box (0.05,0.1,2.4) at=(0.2,0.42,0.39) mat=steel bevel=0.015
+    repeat i 3
+      pin: cylinder 0.065 0.1 at=(0.21,0.42,-0.75+i*1.14) rot=(0,0,90) mat=brassy
+    cylinder1: cylinder 0.24 0.75 at=(0.16,0.68,-1.75) rot=(90,0,0) mat=black1 round=0.03
+    cylcap: cylinder 0.25 0.05 at=(0.16,0.68,-2.12) rot=(90,0,0) mat=brassy
+    piston: cylinder 0.03 0.9 at=(0.2,0.6,-1.2) rot=(97,0,0) mat=steel
+    drive: box (0.045,0.09,1.5) at=(0.26,0.52,-0.6) rot=(7,0,0) mat=steel bevel=0.015
+  handrail: pipe [(0.66,1.85,-2.6),(0.66,1.85,0.9)] r=0.018 mat=brassy
+  repeat i 4
+    post: cylinder 0.013 from=(0.55,1.85,-2.4+i*0.95) to=(0.67,1.85,-2.4+i*0.95) mat=brassy
+  tank: box (0.3,0.52,1.5) at=(0.72,1.25,0.15) bevel=0.03
+  line1: box (0.02,0.36,1.3) at=(0.872,1.25,0.15) mat=brassy
+  line2: box (0.03,0.31,1.25) at=(0.872,1.25,0.15)
+  buffer: cylinder 0.05 0.25 at=(0.55,0.85,-2.85) rot=(90,0,0) mat=steel
+  bufferhead: cylinder 0.15 0.05 at=(0.55,0.85,-2.98) rot=(90,0,0) mat=black1 round=0.015
+  step: box (0.3,0.04,0.35) at=(0.8,0.55,1.7) mat=black1
+beam: box (1.75,0.3,0.14) at=(0,0.85,-2.72) mat=red bevel=0.015
+repeat i 7
+  let x = (i-3)*0.22
+  catcher: box (0.06,0.06) from=(x*0.75,0.75,-2.72) to=(x*1.15,0.12,-3.3+abs(x)*0.55) mat=red
+catchbar: hull [(-0.8,0.1,-2.95),(0,0.1,-3.38),(0.8,0.1,-2.95),(-0.8,0.18,-2.95),(0,0.18,-3.38),(0.8,0.18,-2.95),(-0.7,0.1,-2.9),(0.7,0.1,-2.9),(-0.7,0.18,-2.9),(0.7,0.18,-2.9)] mat=red

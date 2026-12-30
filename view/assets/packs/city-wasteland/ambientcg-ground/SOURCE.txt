@@ -1,0 +1,6 @@
+Pack: ambientCG ground materials
+Source: https://ambientcg.com/
+Assets: Asphalt033, Road012A, Concrete034, Metal063
+License: CC0 1.0
+Resolution: 1K JPG
+Downloaded: 2026-12-30

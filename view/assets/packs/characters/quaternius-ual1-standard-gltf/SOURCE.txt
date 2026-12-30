@@ -1,0 +1,5 @@
+Quaternius Universal Animation Library, Standard free version, CC0 (LICENSE holds the CC0 legal code).
+https://quaternius.com/packs/universalanimationlibrary.html
+glTF copy from https://github.com/J-Ponzo/gltf-universal-animation-library, taken from itch.io on 2025-06-10.
+Older export: 46 clips, 53 joints, 24 fps per the pack changelog. The mannequin carries TEXCOORD_1.
+Keep AnimationLibrary_Godot_Standard.gltf and .bin together.

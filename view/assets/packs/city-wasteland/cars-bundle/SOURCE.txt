@@ -1,0 +1,8 @@
+Pack: cars-bundle
+Source: https://poly.pizza/bundle/Cars-Bundle-FE5IWe6OMk
+Host: poly.pizza
+Authors: Quaternius
+License: CC0
+Downloaded: 2026-12-30
+GLB kept: 7
+Per-model license list: MODELS.csv

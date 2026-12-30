@@ -1,0 +1,9 @@
+# 种植槽: a rooftop planter of rusted sheet with thin crops.
+model planter ground=yes
+param long=2.4 wide=1
+style mat=rust old
+tub: box (long,0.45,wide) at=(0,0.225,0) shell=(0.04,top)
+soil: box (long-0.1,0.06,wide-0.1) at=(0,0.4,0) color=#3a3026 rough=0.95
+repeat i 5
+  stem: cylinder 0.015 0.35 at=(-long/2+0.3+i*(long-0.6)/4,0.6,0) leaf
+  leaf: ball (0.12,0.05,0.08) at=(-long/2+0.3+i*(long-0.6)/4,0.78,0) leaf

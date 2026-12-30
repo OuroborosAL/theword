@@ -1,0 +1,5 @@
+sound dragon_breath seed 1 gain 0.68 stereo reverb 1.5 reverb_mix 0.15 room 20
+noise gain 1 attack 0.25 hold 0.8 decay 1.1 band 380 band_end 900 q 0.6 color 0.7 drift_hz 13 drift 0.45
+noise gain 0.9 attack 0.2 hold 0.9 decay 1.1 low 200 color 1.8 drift_hz 8 drift 0.4
+saw gain 0.3 freq 48 vibrato 0.15 vibrato_hz 24 attack 0.15 hold 0.4 decay 0.6 low 480
+bursts at 0.3 gain 0.45 freq 900 freq_end 5000 attack 0.2 decay 1.7 density 60 grain 0.008

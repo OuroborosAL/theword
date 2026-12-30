@@ -1,0 +1,62 @@
+# Racing by night: machine bass, wide synthesisers. Give `intensity` the speed: drums at a third, the lead above half.
+tune night_circuit
+level -1.9
+key A minor
+tempo 124
+hall 1.5
+play in, A B A2 B C
+
+voice lead super as lead from 0.45
+voice arp blip mp from 0.25
+voice pad sweep mp
+voice bass machine
+voice kick deepkick f from 0.3
+voice snare gated from 0.4
+voice hat hat mf from 0.5
+voice open open mp from 0.7
+
+part in
+chords Am9 | Fmaj7
+pad    *w
+bass   1e r 1 r 1 r 1 1
+
+part A
+chords Am9 | Fmaj7 | Dm7 | Em7 | Am9 | Fmaj7 | Dm7 | Em7
+lead   E5q. D5e C5q E5 | A4h. C5q | D5q. C5e A4q D5 | E5h. rq
+lead   E5q. G5e A5q G5 | E5h C5 | F5q. E5e D5q C5 | B4h. rq
+arp    1s 5 8 10 8 5 1 5 8 10 8 5 1 5 8 5
+pad    *w
+bass   1e 1 8 1 1 8 1 5
+kick   X... X... X... X...
+snare  .... x... .... x...
+hat    ..x. ..x. ..x. ..xo
+open   .... .... .... ..x. | r
+
+part A2
+chords Am9 | Fmaj7 | Dm7 | Em7
+lead   C5e E5 A5q G5e E5q. | F5e E5 C5q A4h | re D5e F5q A5 G5 | G5e D5 E5q B4h
+arp    1s 5 8 10 8 5 1 5 8 10 8 5 1 5 8 5
+pad    *w
+bass   1e 1 8 1 1 8 1 5
+kick   X... X... X... X...
+snare  .... x... .... x..o
+hat    ..x. ..x. ..x. ..xo
+
+part B f
+chords Fmaj7 | G | Am | C/G | Fmaj7 | G | Em7 | Em7
+lead   A5q. G5e E5h | D5q. E5e G5h | C6h B5q A5 | G5h. rq | A5q. G5e E5q C5 | B4q D5 G5 B5 | G5h E5 | B4h. rq
+arp    8s 5 3 5 10 5 3 5 8 5 3 5 10 5 3 5
+pad    *w
+bass   1e r 1 8 r 1 8 5
+kick   X... X... X... X...
+snare  .... X... .... X...
+hat    x.xo x.xo x.xo x.xo
+open   ..x. ..x. ..x. ..x.
+
+part C p
+chords Dm7 | Em7 | Fmaj7 | G
+lead   A4w | B4 | C5 | D5h. rq
+pad    *w
+bass   1e r r r 1 r r 5
+kick   X... .... X... ....
+hat    ..x. ..x. ..x. ..x.

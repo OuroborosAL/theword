@@ -1,0 +1,17 @@
+model smithy ground=yes
+# 铁匠铺: timber shop, stone chimney, open forge glow.
+material wall = planks color=#4a3424
+style art=low-poly mat=wall
+material stonew = stone color=#5c5a54
+material dark = darkstone color=#2a2824
+base: box (6.2,0.35,5.0) at=(0,0.175,0) mat=stonew
+hall: box (5.8,2.8,4.6) at=(0,1.75,0)
+roof: extrude points=[(-3.3,2.9),(0,4.6),(3.3,2.9)] 5.2 axis=z mat=dark
+chimney: box (0.85,3.4,0.85) at=(-1.8,3.3,1.2) mat=stonew
+mouth: box (2.4,2.2,0.2) at=(0.4,1.3,-2.35) mat=dark
+forge: box (1.3,0.9,1.1) at=(-1.6,0.7,-0.6) mat=stonew
+ember: box (0.7,0.18,0.55) at=(-1.6,1.2,-0.6) mat=glow color=#ff6a20
+anvil: box (0.7,0.45,0.28) at=(0.6,0.55,-0.8) mat=iron
+post: box (0.16,2.4,0.16) at=(2.5,1.2,-2.1)
+torch: box (0.1,0.45,0.1) at=(2.5,2.5,-2.1) mat=iron
+flame: box (0.16,0.22,0.16) at=(2.5,2.82,-2.1) mat=glow color=#ff9a30

@@ -1,0 +1,5 @@
+sound campfire_loop seed 1 stereo loops seconds 8 gain 0.42
+noise gain 0.7 sustain 1 low 240 color 2 drift_hz 4 drift 0.5
+noise gain 0.14 sustain 1 band 800 q 0.7 drift_hz 5 drift 0.5 color 0.6
+bursts gain 1.1 sustain 1 freq 1000 freq_end 6000 density 13 grain 0.011
+bursts gain 0.3 sustain 1 freq 1800 freq_end 8000 density 90 grain 0.003

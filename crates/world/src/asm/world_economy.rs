@@ -708,7 +708,9 @@ impl World {
             };
             deps.transact(mode, src, dst, good, qty, &when)
                 .map_err(|_| Error::Config)?;
-        } else if matches!(mode, "transfer" | "gift" | "steal" | "trade") {
+        } else if mode == "steal" {
+            self.transfer_named_item(dst, src, good)?;
+        } else if matches!(mode, "transfer" | "gift" | "trade") {
             self.transfer_named_item(src, dst, good)?;
         } else {
             return Err(Error::Config);

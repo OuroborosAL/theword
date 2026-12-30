@@ -1,0 +1,21 @@
+model lowpoly_fence ground=yes
+style art=low-poly
+# 2.4 m long and 1.15 m high: the next one stands 2.4 m further, all posts then 1.2 m apart. broken=1 snaps the lower rail and mends the upper with a rope
+param broken=0
+if far>1
+  repeat i 2
+    post: prism 3 0.13 1.2 at=(i*1.2-0.6,0.6,0) color=#a06c3a
+    rail: prism 3 0.12 2.4 at=(0,0.42+i*0.4,-0.085) rot=(-90,0,90) color=#d3a86c
+else
+  post_a: box (0.21,1.1,0.21) at=(-0.6,0.55,0) rot=(0,8,2.5) taper=(y,1.15,0.85) color=[#6f4728,#a06c3a]
+  post_b: box (0.21,0.98,0.21) at=(0.6,0.49,0) rot=(2,-6,-3) taper=(y,1.15,0.85) color=[#6f4728,#a06c3a]
+  tip_a: pyramid 0.14 0.12 at=(-0.624,1.155,0) rot=(0,8,2.5) color=#dcb67e
+  tip_b: pyramid 0.14 0.12 at=(0.626,1.035,0.017) rot=(0,-6,-3) color=#dcb67e
+  upper: box (2.4,0.19,0.11) at=(0,0.82,-0.09) color=#dcb67e
+  if broken
+    rope: box (0.26,0.25,0.34) at=(-0.612,0.82,-0.03) rot=(0,8,4) color=#f0c954
+    stub_a: box (1.05,0.19,0.11) at=(-0.675,0.42,-0.09) color=#c9985c
+    stub_b: box (0.62,0.19,0.11) at=(0.89,0.42,-0.09) color=#c9985c
+    fallen: box (0.72,0.19,0.11) at=(0.16,0.22,-0.13) rot=(0,0,-32) color=#c9985c
+  else
+    lower: box (2.4,0.19,0.11) at=(0,0.42,-0.09) color=#c9985c

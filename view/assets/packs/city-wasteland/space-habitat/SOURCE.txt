@@ -1,0 +1,8 @@
+Pack: space-habitat
+Source: https://poly.pizza/bundle/Space-Habitat-Kit-v0UGrTL7XN
+Host: poly.pizza
+Authors: Poly by Google, Quaternius, Leigh Garland, Jarlan Perez, Marisha, Peter Simcoe
+License: CC-BY+CC0
+Downloaded: 2026-12-30
+GLB kept: 18
+Per-model license list: MODELS.csv

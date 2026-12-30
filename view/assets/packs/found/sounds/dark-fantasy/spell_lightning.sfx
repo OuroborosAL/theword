@@ -1,0 +1,5 @@
+sound spell_lightning seed 1 gain 0.68 stereo drive 0.4 reverb 1.6 reverb_mix 0.2 room 24
+noise gain 1.1 attack 0.003 decay 0.14 high 1200
+bursts at 0.01 gain 0.9 freq 1500 freq_end 9000 decay 0.45 density 240 grain 0.004
+saw gain 0.35 attack 0.004 freq 110 decay 0.4 low 4000 trem_hz 47 trem 0.9
+noise at 0.06 gain 0.8 attack 0.02 decay 1.3 low 240 color 1.8 drift_hz 9 drift 0.5

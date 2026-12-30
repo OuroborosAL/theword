@@ -1,0 +1,24 @@
+model lantern
+material frame = iron color=#3a3f49 wear=1
+material trim = brass
+style mat=frame
+param sides=6
+foot: cylinder 0.12 0.022 sides=sides at=(0,0.011,0) round=0.005
+base: cylinder 0.108 0.05 sides=sides top=0.084 on=foot.top
+sill: cylinder 0.1 0.014 sides=sides on=base.top round=0.004 trim
+ring i sides r=0.084 start=180/sides
+  post: box (0.014,0.19,0.014) at=(0,0.181,0) bevel=0.003
+  knob: ball 0.01 at=(0.004,0.09,0) trim
+glass: cylinder 0.071 0.186 sides=sides at=(0,0.18,0) glass bevel=0 color=#ffe6b0
+head: cylinder 0.1 0.014 sides=sides at=(0,0.281,0) round=0.004 trim
+roof: lathe [(0.128,0),(0.126,0.012),(0.075,0.05),(0.046,0.088),(0.04,0.092)] sides=sides on=head.top smooth=30 bevel=0.003
+chimney: cylinder 0.036 0.03 on=roof.top sides=12
+ring i 8 r=0.036
+  slot: box (0.006,0.018,0.008) at=(0,0.394,0) black
+cap: lathe [(0.05,0),(0.05,0.006),(0.03,0.022),(0.012,0.028),(0,0.029)] on=chimney.top smooth=3
+eye: torus 0.017 0.0045 rot=(90,0,0) at=(0,0.459,0) trim
+handle: torus 0.075 0.006 rot=(90,20,0) at=(0,0.54,0) trim
+candle: cylinder 0.028 0.075 at=(0,0.127,0) wax round=0.006
+wick: cylinder 0.002 0.014 on=candle.top black
+flame: lathe [(0,0),(0.011,0.012),(0.009,0.028),(0.003,0.045),(0,0.052)] smooth=5 at=(0,0.168,0) glow color=#ffb347
+saucer: lathe [(0.03,0),(0.05,0.004),(0.052,0.012)] at=(0,0.086,0) trim

@@ -1,0 +1,29 @@
+model cargo_container ground=yes
+param s=1
+material shell1 = plastic color=#d8dde2 wear=0.5
+material dark1 = gunmetal color=#3a4250
+material lamp = glow color=#35d6ff glow=3
+style mat=shell1
+core: box s*0.9 at=(0,s/2,0) mat=dark1 bevel=0.02
+repeat k 4
+  group face at=(0,s/2,0) rot=(0,k*90,0)
+    panel: box (s*0.66,s*0.66,s*0.04) at=(0,0,-s*0.46) bevel=(s*0.02,1)
+    inset: box (s*0.46,s*0.2,s*0.02) at=(0,s*0.13,-s*0.481) mat=dark1 bevel=s*0.01
+    strip: box (s*0.4,s*0.018,s*0.012) at=(0,s*0.03,-s*0.492) mat=lamp
+    repeat i 5
+      vent: box (s*0.05,s*0.14,s*0.012) at=((i-2)*s*0.08,s*0.13,-s*0.49) rot=(0,0,-18) mat=shell1 bevel=s*0.004
+    hazard: box (s*0.46,s*0.05,s*0.01) at=(0,-s*0.25,-s*0.48) mat=paint color=#f0b020
+    repeat i 6
+      bar: box (s*0.028,s*0.052,s*0.012) at=((i-2.5)*s*0.076,-s*0.25,-s*0.481) rot=(0,0,-35) mat=black bevel=0
+    code: text "C-07" s*0.07 s*0.008 at=(-s*0.12,-s*0.12,-s*0.482) mat=dark1
+    mirror x
+      latch: box (s*0.05,s*0.14,s*0.05) at=(s*0.36,0,-s*0.455) mat=dark1 bevel=s*0.01
+mirror x
+  mirror z
+    post: box (s*0.13,s*0.78,s*0.13) at=(s*0.435,s/2,s*0.435) bevel=(s*0.02,1)
+    top: box (s*0.2,s*0.12,s*0.2) at=(s*0.4,s*0.94,s*0.4) bevel=(s*0.035,1)
+    foot: box (s*0.2,s*0.12,s*0.2) at=(s*0.4,s*0.06,s*0.4) bevel=(s*0.035,1)
+    bolt: cylinder s*0.022 s*0.02 at=(s*0.4,s*1.0,s*0.4) sides=6 mat=dark1
+lid: box (s*0.62,s*0.05,s*0.62) at=(0,s*0.95,0) bevel=(s*0.02,1)
+port: cylinder s*0.12 s*0.03 at=(0,s*0.98,0) mat=dark1 sides=8
+portlight: torus s*0.09 s*0.01 at=(0,s*0.997,0) mat=lamp

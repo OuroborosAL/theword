@@ -1,0 +1,41 @@
+model cannon
+material wood1 = oak color=#7c4a26 wear=0.6
+material band = iron color=#4d525b wear=1
+style mat=wood1
+group gun at=(0,0.92,0) rot=(8,0,0)
+  tube1: lathe [(0,-0.86),(0.05,-0.85),(0.075,-0.8),(0.05,-0.75),(0.06,-0.72),(0.2,-0.68),(0.225,-0.64),(0.225,-0.56),(0.21,-0.54),(0.205,-0.2),(0.225,-0.18),(0.225,-0.12),(0.19,-0.1),(0.165,0.55),(0.185,0.57),(0.185,0.62),(0.155,0.64),(0.14,1.05),(0.17,1.14),(0.19,1.2),(0.18,1.24),(0.1,1.24),(0.1,0.5),(0,0.5)] rot=(-90,0,0) sides=32 mat=bronze color=#a5772f round=0.008
+  trunnion: cylinder 0.065 0.72 rot=(0,0,90) at=(0,-0.02,0) mat=bronze
+  mirror x
+    dolphin: torus 0.09 0.02 turn=180 rot=(0,90,0) at=(0.08,0.17,0.05) mat=bronze
+  crest: star 6 0.09 0.05 0.02 at=(0,0.2,0.4) axis=y mat=gold
+  fuse: cylinder 0.012 0.1 at=(0,0.24,0.55) mat=rope
+  spark: ball 0.022 at=(0,0.3,0.55) mat=glow color=#ffb040
+mirror x
+  cheek: extrude points=[(0.35,0.62),(0.38,0.86),(0.12,0.98),(-0.12,0.98),(-0.3,0.82),(-1.05,0.42),(-1.6,0.1),(-1.62,0),(-1.35,0.02),(-0.6,0.36),(0,0.5)] depth=0.1 axis=x at=(0.27,0,0) bevel=0.012
+  capsquare: box (0.12,0.05,0.26) at=(0.27,1.0,0) mat=band
+  repeat i 3
+    bolt: cylinder 0.022 0.13 at=(0.27,at([0.75,0.6,0.35],i),at([-0.2,0.45,1.0],i)) rot=(0,0,90) mat=band sides=6
+  strap1: box (0.115,0.32,0.06) at=(0.27,0.59,0.55) rot=(-28,0,0) mat=band
+  group wheel at=(0.52,0.605,0)
+    felloe: tube 0.58 0.46 0.1 rot=(0,0,90) sides=36
+    tyre: tube 0.605 0.575 0.11 rot=(0,0,90) mat=band sides=36
+    ring i 10 axis=x
+      spoke: cylinder 0.034 0.42 top=0.028 at=(0,0.28,0)
+    nave: lathe [(0,-0.13),(0.1,-0.13),(0.13,-0.05),(0.13,0.05),(0.09,0.14),(0,0.14)] rot=(0,0,-90) smooth=2
+    ring1: tube 0.125 0.09 0.03 at=(0.09,0,0) rot=(0,0,90) mat=band
+    cap: cylinder 0.05 0.06 at=(0.15,0,0) rot=(0,0,90) mat=band
+    ring i 10 axis=x start=18
+      nail: ball 0.018 at=(0.05,0.52,0) mat=band
+axle: box (0.95,0.12,0.13) at=(0,0.605,0)
+repeat i 3
+  cross: box (0.5,0.1,0.1) at=(0,at([0.62,0.4,0.12],i),at([0.35,0.9,1.5],i))
+wedge1: wedge (0.24,0.12,0.4) at=(0,0.73,0.42) rot=(0,180,0) mat=walnut
+hook: torus 0.08 0.02 at=(0,0.1,1.6) mat=band
+repeat i 6
+  let y = at([0,0,0,0,0,1],i)
+  ball1: ball 0.1 at=(at([0.85,1.05,1.05,0.85,1.25,0.95],i),0.1+y*0.15,at([-0.1,-0.1,0.1,0.1,0,0],i)+0.75) mat=iron
+bucket: tube 0.15 0.13 0.26 at=(-0.95,0.13,0.65) mat=oak
+bucketring: torus 0.152 0.012 at=(-0.95,0.19,0.65) mat=band
+bucketwater: cylinder 0.132 0.02 at=(-0.95,0.2,0.65) mat=darkglass
+sponge: cylinder 0.02 from=(-0.95,0,-0.75) to=(-0.6,1.3,-0.1) mat=oak
+mop: cylinder 0.05 0.16 at=(-0.6,1.3,-0.1) rot=(27,0,14) mat=wool round=0.02

@@ -1,0 +1,318 @@
+/// Read-only Bones viewer for a theword run. The world truth stays in the run directory:
+/// material_pack.json, events.jsonl and state.json. This game only draws them.
+///
+/// Left / Right                    previous or next event in the active filter
+/// Tab                             next actor
+/// F                               cycle event filters
+/// I                               jump to the full ledger filter
+/// R                               reload THEWORD_RUN from disk
+/// WASD, Q/E                       fly the camera
+namespace theword_view
+
+/// Human looks only: named people are never drawn as a fox, a giant or a robot.
+const LOOKS: [str; 8] = ["ranger", "witch", "explorer", "knight", "keeper", "courier", "falconer", "ferryman"]
+const WASTELAND_LOOKS: [str; 6] = ["explorer", "courier", "keeper", "ranger", "nora", "tomas"]
+const DARKFANTASY_LOOKS: [str; 6] = ["knight", "witch", "falconer", "ferryman", "ranger", "keeper"]
+
+pub struct Body {
+    pub name: str
+    pub look: kit.Actor
+    pub alive: bool = true
+    pub at: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+}
+
+pub struct Game {
+    pub k: kit.Kit
+    level: kit.Level
+    run: Run
+    actors: Vec<Actor> = []
+    bodies: Vec<Body> = []
+    cursor: i64 = 0
+    chosen: u64 = 0
+    post_mesh: u32
+    dead_mesh: u32
+    /// `wasteland`, `darkfantasy` or empty.
+    kind: str = ""
+    /// The setting scene stands, with its buildings.
+    built: bool = false
+    labels: Labels = Labels {}
+    /// 0 visible events, 1 current actor, 2 full ledger.
+    filter: u64 = 0
+    sounds_ready: bool = false
+    ambient_on: bool = false
+    ambient: mixer.Voice = mixer.Voice {}
+    cued_eid: i64 = -1
+}
+
+fn look_of(kind: str, i: u64) -> str {
+    if kind == "wasteland" { return WASTELAND_LOOKS[i % WASTELAND_LOOKS.len()] }
+    if kind == "darkfantasy" { return DARKFANTASY_LOOKS[i % DARKFANTASY_LOOKS.len()] }
+    LOOKS[i % LOOKS.len()]
+}
+
+/// The latest event at or before the cursor that is not a ledger row; ledger rows are account lines, not scenes.
+fn shown_beat(run: Run, cursor: i64) -> Option<Beat> {
+    shown_filtered(run, cursor, 0, "")
+}
+
+fn shown_filtered(run: Run, cursor: i64, filter: u64, actor: str) -> Option<Beat> {
+    let found: Option<Beat> = .None
+    for e in run.events {
+        if e.eid > cursor { break }
+        if event_in_filter(e, filter, actor) { found = .Some(e.clone()) }
+    }
+    found
+}
+
+fn chosen_name(g: Game) -> str {
+    if g.actors.is_empty() { "" } else { g.actors[std.num.min(g.chosen, g.actors.len() - 1)].name.clone() }
+}
+
+fn Game.apply_filter(mut g: Game) {
+    if g.run.events.is_empty() { g.cursor = 0; return }
+    g.cursor = snap_filtered(g.run, g.cursor, g.filter, chosen_name(g))
+}
+
+fn kind_word(kind: str) -> str {
+    if kind == "act" { "行动" } else if kind == "speech" { "言语" } else if kind == "death" { "死亡" } else if kind == "remove" { "离场" } else if kind == "finding" { "发现" } else if kind == "ledger" { "账目" } else { kind.clone() }
+}
+
+fn setting_word(kind: str) -> str {
+    if kind == "wasteland" { "高科技都市的废土末日" } else if kind == "darkfantasy" { "黑暗奇幻中世纪" } else { "" }
+}
+
+fn teach_sfx(mut k: kit.Kit, name: str, rel: str) needs { plat.Plat } {
+    let text = sfx_text(rel)
+    if text.is_empty() { return }
+    match mixer.Recipe.parse(text) {
+        .Ok(r) => k.add_sound(name, r)
+        .Err(_) => {}
+    }
+}
+
+fn Game.arm_sounds(mut g: Game) needs { plat.Plat } {
+    if g.sounds_ready { return }
+    teach_sfx(mut g.k, "ui_tick", "sounds/ui_tick.sfx")
+    teach_sfx(mut g.k, "ui_success", "sounds/ui_success.sfx")
+    teach_sfx(mut g.k, "player_death", "sounds/player_death.sfx")
+    teach_sfx(mut g.k, "desert_wind", "sounds/desert_wind_loop.sfx")
+    teach_sfx(mut g.k, "campfire", "sounds/campfire_loop.sfx")
+    g.sounds_ready = true
+}
+
+fn Game.start_ambient(mut g: Game) needs { plat.Plat } {
+    g.arm_sounds()
+    if g.ambient_on || g.kind.is_empty() { return }
+    let name = if g.kind == "wasteland" { "desert_wind" } else if g.kind == "darkfantasy" { "campfire" } else { "" }
+    if name.is_empty() { return }
+    if g.k.find_sound(name) is .Some(s) {
+        g.ambient = g.k.mix.play(s, mixer.Play { bus: mixer.AMBIENCE, looped: true, gain: 0.45, fade_in: 0.6 })
+        g.ambient_on = true
+    }
+}
+
+fn Game.cue_beat(mut g: Game) {
+    if g.filter == 2 { return }
+    if shown_filtered(g.run, g.cursor, g.filter, chosen_name(g)) is .Some(beat) {
+        if beat.eid == g.cued_eid || beat.kind == "ledger" { return }
+        g.cued_eid = beat.eid
+        if beat.kind == "death" { g.k.hear("player_death") }
+        else if director_beat(g.run, beat) { g.k.hear("ui_success") }
+    }
+}
+
+fn Game.rebuild(mut g: Game) needs { rhi.Host, plat.Plat } {
+    g.actors = locate(g.run, g.cursor)
+    apply_factions(mut g.actors, g.run.factions)
+    for a in g.actors {
+        let found = false
+        for i in 0..g.bodies.len() {
+            if g.bodies[i].name == a.name {
+                let pos = place_at(g.run.places, a.location, i, g.built)
+                g.bodies[i].look.settle(pos, place_slot(g.run.places, a.location).to_f32())
+                g.bodies[i].alive = a.alive
+                g.bodies[i].at = pos
+                found = true
+            }
+        }
+        if !found {
+            let pos = place_at(g.run.places, a.location, g.bodies.len(), g.built)
+            let look = g.k.actor(look_of(g.kind, g.bodies.len()), cast.Options { height: 1.7 })
+            look.settle(pos, 0.0)
+            g.bodies.push(Body { name: a.name.clone(), look, alive: a.alive, at: pos })
+        }
+    }
+}
+
+pub fn init() -> Game needs { rhi.Host, plat.Plat } {
+    let k = kit.Kit.open(kit.KitDesc {
+        title: "Theword View", tagline: "Read-only picture of a world run", assets: "games/theword_view/assets"
+        song: .Some(mixer.SongDesc { mood: .Calm })
+        camera: "fly speed 8 x 0 y 34 z 78 pitch -24", ears: .Camera, mouse_look: false
+    })
+    let labels = load_labels()
+    k.bind("prev", label_of(labels, "verb.prev", "上一件事"), app.KEY_LEFT, kit.PAD_LB)
+    k.bind("next", label_of(labels, "verb.next", "下一件事"), app.KEY_RIGHT, kit.PAD_RB)
+    k.bind("who", label_of(labels, "verb.who", "下一位"), app.KEY_TAB, kit.PAD_Y)
+    k.bind("inspect", label_of(labels, "verb.inspect", "查看"), app.KEY_I, kit.PAD_X)
+    k.bind("filter", label_of(labels, "verb.filter", "筛选"), app.KEY_F, kit.PAD_A)
+    k.bind("reload", label_of(labels, "verb.reload", "重载"), app.KEY_R, kit.PAD_B)
+    k.hits("")
+    k.ready()
+    k.start()
+    k.frame.lamps_yield = true
+    // The run is read before the level, because its setting picks the scene.
+    let run = load_run(run_dir())
+    let kind = setting_kind(app.env("THEWORD_SETTING") ?? "", run.setting, run.era)
+    let level = kit.Level.open(k, scene_of(kind))
+    let post_mesh = k.batch.add_mesh(geo.sphere(0.45, 16), geo.Material { albedo: math.Vec3.new(0.72, 0.58, 0.28), rough: 0.55 })
+    let dead_mesh = k.batch.add_mesh(geo.sphere(0.28, 12), geo.Material { albedo: math.Vec3.new(0.25, 0.22, 0.22), rough: 0.8 })
+    let g = Game { k, level, run, post_mesh, dead_mesh, kind, labels }
+    if !g.run.events.is_empty() { g.cursor = last_filtered(g.run, 0, "") }
+    g.rebuild()
+    g.arm_sounds()
+    g
+}
+
+fn Game.reload(mut g: Game) needs { rhi.Host, plat.Plat } {
+    g.labels = load_labels()
+    g.run = load_run(run_dir())
+    g.kind = setting_kind(app.env("THEWORD_SETTING") ?? "", g.run.setting, g.run.era)
+    g.bodies = []
+    g.chosen = 0
+    g.rebuild()
+    if g.run.events.is_empty() { g.cursor = 0 } else { g.cursor = last_filtered(g.run, g.filter, chosen_name(g)) }
+    g.rebuild()
+    g.cued_eid = -1
+    g.cue_beat()
+}
+
+fn Game.step(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
+    if g.k.actions.pressed("reload") { g.k.hear("ui_tick"); g.reload() }
+    if g.k.actions.pressed("filter") {
+        g.k.hear("ui_tick")
+        g.filter = next_filter(g.filter)
+        g.apply_filter()
+        g.rebuild()
+        g.cue_beat()
+    }
+    if g.k.actions.pressed("inspect") {
+        g.filter = if g.filter == 2 { 0 } else { 2 }
+        g.apply_filter()
+        g.rebuild()
+        g.cue_beat()
+    }
+    if g.k.actions.pressed("next") && !g.run.events.is_empty() {
+        g.cursor = next_filtered(g.run, g.cursor, g.filter, chosen_name(g))
+        g.rebuild()
+        g.cue_beat()
+    }
+    if g.k.actions.pressed("prev") && !g.run.events.is_empty() {
+        g.cursor = prev_filtered(g.run, g.cursor, g.filter, chosen_name(g))
+        g.rebuild()
+        g.cue_beat()
+    }
+    if g.k.actions.pressed("who") && !g.actors.is_empty() {
+        g.k.hear("ui_tick")
+        g.chosen = (g.chosen + 1) % g.actors.len()
+        if g.filter == 1 { g.apply_filter(); g.rebuild(); g.cue_beat() }
+    }
+    g.level.step(mut g.k, math.Vec3.new(0.0, -1000.0, 0.0))
+    let mark = if g.actors.is_empty() { math.Vec3.ZERO } else { place_at(g.run.places, g.actors[std.num.min(g.chosen, g.actors.len() - 1)].location, g.chosen, g.built) }
+    g.k.agent.marker("watch", mark)
+    g.k.agent.goal("watch", !g.run.events.is_empty() || !g.actors.is_empty())
+}
+
+fn Game.hud(mut g: Game) {
+    let frame = frame_of(g.run.hour)
+    g.k.caption(hud_title(g.labels, g.kind))
+    g.k.ui.open("time", ui.Area { anchor: .TopLeft, dx: 22.0, dy: g.k.corner() + 12.0, gap: 4.0 })
+    g.k.ui.scene_text(hud_title(g.labels, g.kind), 20.0)
+    g.k.ui.scene_text(frame.text, 20.0)
+    let setting = if !g.run.setting.is_empty() { g.run.setting.clone() } else { setting_word(g.kind) }
+    if !setting.is_empty() { g.k.ui.scene_text(setting, 16.0) }
+    if !g.run.era.is_empty() && g.run.era != setting { g.k.ui.scene_text("时代 ${g.run.era}", 16.0) }
+    let turn_word = label_of(g.labels, "hud.turn", "回合")
+    let event_word = label_of(g.labels, "hud.event", "事件")
+    g.k.ui.scene_text("$turn_word ${g.run.turn}  $event_word ${g.cursor}", 16.0)
+    g.k.ui.scene_text(label_of(g.labels, filter_key(g.filter), filter_fallback(g.filter)), 16.0)
+    if !g.run.error.is_empty() { g.k.ui.scene_text(g.run.error, 16.0) }
+    g.k.ui.close()
+
+    g.k.ui.open("actors", ui.Area { anchor: .TopRight, dx: 22.0, dy: g.k.corner() + 48.0, gap: 3.0 })
+    g.k.ui.scene_text(hud_actors_word(g.labels, g.kind), 18.0)
+    if g.actors.is_empty() { g.k.ui.scene_text(label_of(g.labels, "empty.actors", "这一局还没有角色"), 16.0) }
+    for i in 0..g.actors.len() {
+        let a = g.actors[i].clone()
+        let mark = if i == g.chosen { ">" } else { " " }
+        let life = if a.alive { "" } else { "  ${hud_dead(g.labels)}" }
+        let place = place_shown(g.labels, a.location)
+        if a.faction.is_empty() {
+            g.k.ui.scene_text("$mark ${a.name}  $place$life", 16.0)
+        } else {
+            g.k.ui.scene_text("$mark ${a.name}  $place  ${a.faction}$life", 16.0)
+        }
+    }
+    g.k.ui.close()
+
+    g.k.ui.open("event", ui.Area { anchor: .Bottom, dy: 36.0, gap: 4.0 })
+    if g.run.events.is_empty() {
+        g.k.ui.scene_text(hud_empty_events(g.labels, g.kind), 18.0)
+    } else {
+        let shown = shown_filtered(g.run, g.cursor, g.filter, chosen_name(g))
+        if shown is .Some(beat) {
+            let place = place_shown(g.labels, beat.place)
+            g.k.ui.scene_text("${beat.eid}  ${kind_word(beat.kind)}  $place", 16.0)
+            g.k.ui.scene_text(beat.text, 20.0)
+        } else {
+            g.k.ui.scene_text(label_of(g.labels, "empty.filter", "这一筛选下没有事件"), 18.0)
+        }
+        g.k.ui.scene_text(hud_hint(g.labels, g.kind), 14.0)
+        g.k.ui.scene_text(label_of(g.labels, "ctrl.reload", "R 重载本局，F 切换筛选，I 查看账目全表"), 14.0)
+    }
+    g.k.ui.close()
+}
+
+pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
+    if !g.k.begin() { return }
+    g.k.pads_page()
+    if g.level.follow(mut g.k) { g.built = g.kind != ""; g.rebuild() }
+    if g.level.ready {
+        g.start_ambient()
+        while g.k.tick() { g.step() }
+    }
+    let i = g.k.app.input
+    let look = if i.button[1] { (i.mouse_dx * 0.004, -(i.mouse_dy * 0.004)) } else { (0.0f32, 0.0f32) }
+    let who: Vec<seq.Subject> = []
+    if !g.actors.is_empty() {
+        let a = g.actors[std.num.min(g.chosen, g.actors.len() - 1)].clone()
+        who.push(seq.Subject { name: a.name.clone(), pos: place_at(g.run.places, a.location, g.chosen, g.built) })
+    }
+    if who.is_empty() {
+        let _ = g.k.rig.tick([], seq.RigInput { look_x: look.0, look_y: look.1, fly: math.Vec3.new(i.axis(app.KEY_A, app.KEY_D), i.axis(app.KEY_Q, app.KEY_E), i.axis(app.KEY_W, app.KEY_S)) }, g.k.app.dt, { _, _, _ => .None })
+        g.k.view = g.k.rig.out()
+    } else {
+        g.k.follow(who, { _, _, _ => .None })
+    }
+    if !g.k.drawing() { return }
+    // Chinese names over the buildings, above their roofs.
+    if g.built {
+        for p in g.run.places {
+            let at = place_building(g.run.places, p)
+            g.k.marker_at(math.Vec3.new(at.x, g.level.height(at.x, at.z) + 11.0, at.z), ui.Icon.Home, p, false)
+        }
+    }
+    g.level.draw(mut g.k)
+    for n in 0..g.run.places.len() {
+        let at = place_at(g.run.places, g.run.places[n], 0, g.built)
+        g.k.batch.push(g.post_mesh, math.Mat4.from_translation(at.add(math.Vec3.new(0.0, 0.1, 0.0))))
+    }
+    for b in mut g.bodies {
+        if b.alive { b.look.show(mut g.k, b.look.place()) } else {
+            g.k.batch.push(g.dead_mesh, math.Mat4.from_translation(b.at))
+        }
+    }
+    if g.k.playing() { g.hud() }
+    g.k.speak()
+    g.k.show()
+}

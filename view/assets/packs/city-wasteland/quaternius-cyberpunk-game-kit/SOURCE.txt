@@ -1,0 +1,8 @@
+Pack: quaternius-cyberpunk-game-kit
+Source: https://poly.pizza/bundle/Cyberpunk-Game-Kit-Hkfxa8K8zF
+Host: poly.pizza
+Authors: Quaternius
+License: CC0
+Downloaded: 2026-12-30
+GLB kept: 42
+Per-model license list: MODELS.csv

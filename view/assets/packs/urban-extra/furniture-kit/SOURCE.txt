@@ -1,0 +1,7 @@
+﻿Pack: Kenney furniture-kit
+Source: https://kenney.nl/assets/furniture-kit
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 140
+PNG files: 0
+Note: Interior furniture. Kenney GLB zip uses Models/GLTF format.

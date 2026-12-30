@@ -1,0 +1,45 @@
+{
+  "agents": [
+    {
+      "alive": true,
+      "location": "城堡门",
+      "name": "韩铁衣"
+    },
+    {
+      "alive": true,
+      "location": "绞刑场",
+      "name": "沈无咎"
+    },
+    {
+      "alive": true,
+      "location": "礼拜堂",
+      "name": "白疏桐"
+    },
+    {
+      "alive": true,
+      "location": "墓园",
+      "name": "陆青灯"
+    },
+    {
+      "alive": true,
+      "location": "沼泽渡口",
+      "name": "裴渡"
+    },
+    {
+      "alive": true,
+      "location": "酒馆",
+      "name": "阿萝"
+    },
+    {
+      "alive": true,
+      "location": "法师塔",
+      "name": "乌檀"
+    },
+    {
+      "alive": true,
+      "location": "铁匠铺",
+      "name": "聂骨"
+    }
+  ],
+  "moves": []
+}

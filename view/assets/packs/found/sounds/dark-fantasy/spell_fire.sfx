@@ -1,0 +1,5 @@
+sound spell_fire seed 1 gain 0.62 stereo
+noise gain 0.9 attack 0.06 decay 0.8 band 500 band_end 1400 q 0.7 color 0.6 drift_hz 16 drift 0.5
+noise gain 0.7 attack 0.03 decay 0.7 low 300 color 1.6
+bursts at 0.1 gain 0.6 freq 1200 freq_end 6000 attack 0.05 decay 0.9 density 80 grain 0.006
+saw gain 0.12 freq 90 freq_end 260 sweep 0.3 attack 0.05 decay 0.5 low 1200

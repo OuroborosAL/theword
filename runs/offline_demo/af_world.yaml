@@ -1,0 +1,22 @@
+{
+  "producer": "app.init",
+  "version": 1,
+  "world_baseline": {
+    "地理": [
+      "茶馆"
+    ],
+    "气候": [
+      "温和"
+    ],
+    "经济": [
+      "银本位"
+    ]
+  },
+  "world_chain": "",
+  "world_class": {
+    "era": "架空近代"
+  },
+  "world_rules": [
+    "凭据缺失不可入库"
+  ]
+}

@@ -1,0 +1,7 @@
+﻿Pack: Kenney prototype-kit
+Source: https://kenney.nl/assets/prototype-kit (mirror https://opengameart.org/sites/default/files/kenney_prototype-kit.zip)
+License: CC0 1.0
+Downloaded: 2026-12-30
+GLB files: 145
+PNG files: 1
+Note: Industrial prototype / blockout kit

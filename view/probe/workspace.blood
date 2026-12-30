@@ -1,0 +1,3 @@
+// Engine: C:\World\bones-games-engine
+// A Bones game may live outside the engine folder. tools/bones of the engine builds it.
+Workspace { members: ["."] }

@@ -1,0 +1,6 @@
+Low poly medieval weapons, CC0.
+Page: https://opengameart.org/content/low-poly-medieval-weapons
+Download: https://opengameart.org/sites/default/files/MedievalPack.zip
+Static OBJ meshes, not rigged: Club, Dagger, Katana, LongSword, ShortSword, SimpleAxe, Spear.
+Blend sources are included. Bones can read OBJ with MTL. These are props, not animated weapons.
+The OpenGameArt page license field was CC0 on 2026-12-30. No separate license file was inside the zip.

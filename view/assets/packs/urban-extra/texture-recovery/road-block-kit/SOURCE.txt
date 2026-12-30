@@ -1,0 +1,6 @@
+﻿Pack: Kenney road-block-kit texture recovery
+Source: https://kenney.nl/assets/road-block-kit (mirror https://opengameart.org/sites/default/files/kenney_road-block-kit_2.0.zip)
+License: CC0 1.0
+Downloaded: 2026-12-30
+PNG files: 3
+Note: Recovered colormaps/variations only. Live env-kits GLBs were not rewritten.

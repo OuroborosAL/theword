@@ -1,0 +1,6 @@
+Pack: Kenney retro-urban-kit
+Setting: wasteland
+Source: https://kenney.nl/assets/retro-urban-kit
+License: CC0
+Downloaded: 2026-12-30
+GLB files kept: 124
