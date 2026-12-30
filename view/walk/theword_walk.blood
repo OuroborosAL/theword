@@ -10,8 +10,10 @@
 ///   PAD_X / PAD_R2 light attack
 ///   PAD_Y          heavy attack
 ///   PAD_LB         lock-on
+///   PAD_RB         flask
+///   PAD_BACK       rest at the 灰港 bonfire
 ///   PAD_START      Bones pause / pad settings
-/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q
+/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest
 namespace theword_walk
 
 const PLACE_REACH: f32 = 24.0
@@ -19,19 +21,33 @@ const WILD: str = "灰港"
 const ROLL: f32 = 0.55
 const BACK: f32 = 0.36
 const ME: u32 = 1
-const FOE: u32 = 2
 const PLAYER_HP: u32 = 5
 const ENEMY_HP: u32 = 4
 const LIGHT_LANDS: f32 = 0.22
 const HEAVY_LANDS: f32 = 0.34
 const STRIKE_REACH: f32 = 2.1
 const LOCK_REACH: f32 = 16.0
+const FOE_N: u64 = 3
+const CLAYMORE_TALL: f32 = 6.27
+const AXE_TALL: f32 = 3.54
+const BONE_BLADE_TALL: f32 = 1.17
+const STAM_ROLL: f32 = 22.0
+const STAM_BACK: f32 = 12.0
+const STAM_LIGHT: f32 = 14.0
+const STAM_HEAVY: f32 = 24.0
+const STAM_RUN: f32 = 16.0
+const STAM_REGEN: f32 = 26.0
+const FLASK_MAX: u32 = 3
+const FLASK_HEAL: u32 = 2
+const FIRE_REACH: f32 = 4.2
+const DROP_REACH: f32 = 2.6
+const SOUL_FOE: u32 = 40
 
 pub struct Game {
     k: kit.Kit
     level: kit.Level
     hero: kit.Hero
-    foe: kit.Hero
+    foes: Vec<kit.Hero> = []
     stride: f32 = 0.0
     tilt: f32 = -0.2
     here: str = WILD
@@ -45,16 +61,31 @@ pub struct Game {
     backed: f32 = 9.0
     safe: f32 = 0.0
     hp: u32 = PLAYER_HP
-    foe_hp: u32 = ENEMY_HP
-    foe_rest: f32 = 0.0
-    foe_safe: f32 = 0.0
+    foe_hp: Vec<u32> = []
+    foe_rest: Vec<f32> = []
+    foe_safe: Vec<f32> = []
     locked: bool = false
+    lock_i: u64 = 0
     light_armed: bool = false
     heavy_armed: bool = false
     dead_wait: f32 = 0.0
     last_place: str = WILD
     blade: u32 = 0
-    foe_blade: u32 = 0
+    axe: u32 = 0
+    bone_blade: u32 = 0
+    stamina: f32 = 100.0
+    souls: u32 = 0
+    flasks: u32 = FLASK_MAX
+    vigor: u32 = 1
+    endurance: u32 = 1
+    rank: u32 = 1
+    fire_x: f32 = 0.0
+    fire_z: f32 = 88.0
+    drop_on: bool = false
+    drop_souls: u32 = 0
+    drop_x: f32 = 0.0
+    drop_z: f32 = 0.0
+    rested: bool = false
 }
 
 fn place_count() -> u64 { 8 }
@@ -72,7 +103,7 @@ fn place_name(i: u64) -> str {
 }
 
 fn place_pos(i: u64) -> math.Vec3 {
-    // Landmark origins from world_wasteland_city.scene, not the old 36 m ring.
+    // Landmark origins from world_wasteland_city.scene. Station HUD pin stays (0, -156).
     if i == 0 { math.Vec3.new(0.0, 0.0, -156.0) }       // 中央车站
     else if i == 1 { math.Vec3.new(156.0, 0.0, -28.0) }  // 废弃商场
     else if i == 2 { math.Vec3.new(18.0, 0.0, 62.0) }    // 地下诊所
@@ -130,9 +161,42 @@ fn Game.log_pad(mut g: Game) needs { plat.Plat } {
     app.log("walk: pad detected name=${p.info.name} id=${p.info.id} family=${family_word(p.info.family)} lx=${p.v[0]} ly=${p.v[1]} rx=${p.v[2]} ry=${p.v[3]} lt=${p.v[4]} rt=${p.v[5]}")
 }
 
-fn foe_home() -> math.Vec3 {
-    // 灰港 spawn street, ahead of (0, 92) and a little to the side so the foe stays in shot.
-    math.Vec3.new(2.4, 0.0, 86.5)
+fn foe_home(i: u64) -> math.Vec3 {
+    if i == 0 { math.Vec3.new(2.4, 0.0, 86.5) }        // 灰港 spawn street
+    else if i == 1 { math.Vec3.new(4.0, 0.0, -146.0) } // 中央车站 plaza
+    else { math.Vec3.new(112.0, 0.0, 100.0) }          // 黑市巷
+}
+
+fn foe_file(i: u64) -> str {
+    if i == 0 { "souls-cast/Punk.glb" }
+    else if i == 1 { "souls-cast/Witch.glb" }
+    else { "souls-cast/Soldier.glb" }
+}
+
+fn foe_label(i: u64) -> str {
+    if i == 0 { "quaternius-punk" }
+    else if i == 1 { "quaternius-witch" }
+    else { "quaternius-soldier" }
+}
+
+fn foe_height(i: u64) -> f32 {
+    if i == 0 { 1.80 } else if i == 1 { 1.78 } else { 1.80 }
+}
+
+fn Game.max_hp(g: Game) -> u32 { 4 + g.vigor }
+
+fn Game.max_stam(g: Game) -> f32 { 80.0 + g.endurance.to_f32() * 20.0 }
+
+fn Game.level_cost(g: Game) -> u32 { 40 + g.rank * 20 }
+
+fn Game.at_fire(g: Game) -> bool {
+    flat_gap(g.hero.body.pos, math.Vec3.new(g.fire_x, 0.0, g.fire_z)) <= FIRE_REACH
+}
+
+fn Game.spend_stam(mut g: Game, cost: f32) -> bool {
+    if g.stamina + 0.01 < cost { return false }
+    g.stamina -= cost
+    true
 }
 
 fn read_bytes(path: str) -> Vec<u8> needs { plat.Plat } {
@@ -147,6 +211,10 @@ fn read_bytes(path: str) -> Vec<u8> needs { plat.Plat } {
     let bytes = Vec.filled(n.to_u64(), 0u8)
     let _ = plat.Plat.file_read(ticket, mut bytes)
     bytes
+}
+
+fn load_text(k: kit.Kit, file: str) -> str needs { plat.Plat } {
+    std.text.from_utf8_lossy(read_bytes(k.path(file)))
 }
 
 fn beside_files(k: kit.Kit, file: str, bytes: [u8]) -> Vec<gltf.File> needs { plat.Plat } {
@@ -193,6 +261,45 @@ fn load_blade(mut k: kit.Kit, file: str) -> u32 needs { rhi.Host, plat.Plat } {
     k.batch.add(model)
 }
 
+fn teach_hero(mut h: kit.Hero) needs { plat.Plat } {
+    h.learn_whole("roll", "roll", false)
+    h.learn_whole("dodge", "dodge", false)
+    h.learn("light", kit.SLASH)
+    h.learn_whole("heavy", "punch", false)
+    h.learn_whole("hurt", "hit", false)
+    h.learn_whole("dead", "death", true)
+}
+
+fn teach_foe(mut h: kit.Hero) needs { plat.Plat } {
+    h.learn_whole("light", "punch", false)
+    h.learn_whole("hurt", "hit", false)
+    h.learn_whole("dead", "death", true)
+    h.look.behind = .Outline
+    h.look.line = math.Vec3.new(1.0, 0.28, 0.16)
+}
+
+fn blade_pose(h: kit.Hero, alpha: f32, mesh_tall: f32, want: f32) -> math.Mat4 {
+    // Grip puts the mesh +Y forward. Roll the blade out to the right so a third-person shot can read it.
+    let scale = want / mesh_tall
+    h.grip(alpha)
+        .mul(math.Mat4.from_rotation_translation(math.Quat.from_rotation_z(0.38), math.Vec3.new(0.06, 0.16, 0.0)))
+        .mul(math.Mat4.from_scale(math.Vec3.splat(scale)))
+}
+
+fn make_foe(mut k: kit.Kit, mut world: phys.World, i: u64, map: str) -> kit.Hero needs { rhi.Host, plat.Plat } {
+    let foe = kit.Hero.cast(mut k, mut world, "knight", cast.Options { height: foe_height(i) }, math.Vec3.ZERO, 3.14)
+    foe.who = 2 + i.to_u32()
+    foe.walk = 1.7
+    foe.run = 3.2
+    let file = foe_file(i)
+    let label = foe_label(i)
+    if !wear_souls(mut k, mut foe, file, label, foe_height(i), map) {
+        app.log("walk: foe $i stays on Bones knight")
+    }
+    teach_foe(mut foe)
+    foe
+}
+
 pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     let k = kit.Kit.open(kit.KitDesc {
         title: "废土行者", tagline: "手柄优先：灰港街上的魂类战斗", assets: "games/theword_walk/assets"
@@ -205,6 +312,8 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     k.bind("light_rt", "轻击", app.KEY_U, kit.PAD_R2)
     k.bind("heavy", "重击", app.KEY_K, kit.PAD_Y)
     k.bind("lock", "锁定", app.KEY_Q, kit.PAD_LB)
+    k.bind("flask", "药瓶", app.KEY_F, kit.PAD_RB)
+    k.bind("rest", "休息", app.KEY_E, kit.PAD_BACK)
     k.hits("")
     k.ready()
     k.frame.lamps_yield = true
@@ -213,63 +322,63 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     k.sound("swing", "sword")
     k.sound("hurt", "hurt")
     let l = kit.Level.open(k, "world_wasteland_city")
-    let h = kit.Hero.cast(mut k, mut l.world, "explorer", cast.Options { height: 1.75 }, math.Vec3.ZERO, 0.0)
+    let qmap = load_text(k, "souls-cast/quaternius.map")
+    let h = kit.Hero.cast(mut k, mut l.world, "explorer", cast.Options { height: 1.78 }, math.Vec3.ZERO, 0.0)
     h.who = ME
-    let knight_map = "hips = hips\nspine = spine\nchest = chest\nhead = head\narm_l = upperarm.l\narm_r = upperarm.r\nfore_l = lowerarm.l\nfore_r = lowerarm.r\nhand_l = wrist.l\nhand_r = wrist.r\nthigh_l = upperleg.l\nthigh_r = upperleg.r\nshin_l = lowerleg.l\nshin_r = lowerleg.r\nfoot_l = foot.l\nfoot_r = foot.r\ntoe_l = toes.l\ntoe_r = toes.r\n"
-    if !wear_souls(mut k, mut h, "souls-cast/Knight.glb", "kaykit-knight", 1.75, knight_map) {
+    if !wear_souls(mut k, mut h, "souls-cast/Adventurer.glb", "quaternius-adventurer", 1.78, qmap) {
         app.log("walk: player stays on Bones explorer")
     }
-    h.learn_whole("roll", "roll", false)
-    h.learn_whole("dodge", "dodge", false)
-    h.learn("light", kit.SLASH)
-    h.learn_whole("heavy", "punch", false)
-    h.learn_whole("hurt", "hit", false)
-    h.learn_whole("dead", "death", true)
-    let foe = kit.Hero.cast(mut k, mut l.world, "knight", cast.Options { height: 1.82, colours: [("steel", math.Vec3.new(0.08, 0.07, 0.07)), ("cloak", math.Vec3.new(0.18, 0.04, 0.04))] }, math.Vec3.ZERO, 3.14)
-    foe.who = FOE
-    foe.walk = 1.7
-    foe.run = 3.2
-    if !wear_souls(mut k, mut foe, "souls-cast/Skeleton_Warrior.glb", "kaykit-skeleton", 1.82, "") {
-        app.log("walk: foe stays on Bones knight")
+    teach_hero(mut h)
+    let foes: Vec<kit.Hero> = []
+    let foe_hp: Vec<u32> = []
+    let foe_rest: Vec<f32> = []
+    let foe_safe: Vec<f32> = []
+    for i in 0..FOE_N {
+        foes.push(make_foe(mut k, mut l.world, i, qmap))
+        foe_hp.push(ENEMY_HP)
+        foe_rest.push(0.8)
+        foe_safe.push(0.0)
     }
-    foe.learn_whole("light", "punch", false)
-    foe.learn_whole("hurt", "hit", false)
-    foe.learn_whole("dead", "death", true)
-    foe.look.behind = .Outline
-    foe.look.line = math.Vec3.new(1.0, 0.28, 0.16)
-    let blade = load_blade(mut k, "souls-cast/sword_1handed.gltf")
-    let foe_blade = load_blade(mut k, "souls-cast/Skeleton_Blade.gltf")
-    Game { k, level: l, hero: h, foe, blade, foe_blade }
+    let blade = load_blade(mut k, "souls-cast/Claymore.glb")
+    let axe = load_blade(mut k, "souls-cast/Axe.glb")
+    let bone_blade = load_blade(mut k, "souls-cast/Skeleton_Blade.gltf")
+    Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, blade, axe, bone_blade }
 }
 
 fn Game.spawn_hero(mut g: Game) {
-    let (pos, yaw) = g.level.spawn_of("player")
+    let (spawn, yaw) = g.level.spawn_of("player")
+    let pos = if g.rested { math.Vec3.new(g.fire_x, 0.0, g.fire_z + 3.0) } else { spawn }
     let y = g.level.height(pos.x, pos.z)
     g.hero.place(mut g.level.world, math.Vec3.new(pos.x, y, pos.z), yaw)
     g.k.rig.face(yaw, g.tilt)
 }
 
-fn Game.spawn_foe(mut g: Game) needs { plat.Plat } {
-    let home = foe_home()
-    let y = g.level.height(home.x, home.z)
-    g.foe.place(mut g.level.world, math.Vec3.new(home.x, y, home.z), 3.14)
-    app.log("walk: foe at x=${home.x} y=$y z=${home.z} height=${g.foe.look.height()}")
-    g.foe_hp = ENEMY_HP
-    g.foe_rest = 0.8
-    g.foe_safe = 0.0
+fn Game.spawn_foes(mut g: Game) needs { plat.Plat } {
+    for i in 0..g.foes.len() {
+        let home = foe_home(i)
+        let y = g.level.height(home.x, home.z)
+        g.foes[i].place(mut g.level.world, math.Vec3.new(home.x, y, home.z), 3.14)
+        g.foe_hp[i] = ENEMY_HP
+        g.foe_rest[i] = 0.8
+        g.foe_safe[i] = 0.0
+        app.log("walk: foe $i at x=${home.x} y=$y z=${home.z} height=${g.foes[i].look.height()}")
+    }
 }
 
 pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.spawn_hero()
     g.level.reset()
-    g.spawn_foe()
+    g.spawn_foes()
     g.stride = 0.0
     g.here = WILD
     g.rolled = 9.0
     g.backed = 9.0
     g.safe = 0.0
-    g.hp = PLAYER_HP
+    g.hp = g.max_hp()
+    g.stamina = g.max_stam()
+    g.flasks = FLASK_MAX
     g.locked = false
+    g.lock_i = 0
     g.light_armed = false
     g.heavy_armed = false
     g.dead_wait = 0.0
@@ -291,9 +400,33 @@ fn Game.keep_shot(mut g: Game) needs { plat.Plat } {
     }
 }
 
+fn Game.living_foes(g: Game) -> u32 {
+    let n: u32 = 0
+    for i in 0..g.foe_hp.len() { if g.foe_hp[i] > 0 { n += 1 } }
+    n
+}
+
+fn Game.nearest_living(g: Game, from: math.Vec3, reach: f32) -> Option<u64> {
+    let best: Option<u64> = .None
+    let gap = reach
+    for i in 0..g.foes.len() {
+        if g.foe_hp[i] == 0 { continue }
+        let d = flat_gap(from, g.foes[i].body.pos)
+        if d < gap {
+            gap = d
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+fn Game.lock_target(g: Game) -> Option<u64> {
+    if g.locked && g.lock_i < g.foes.len() && g.foe_hp[g.lock_i] > 0 { .Some(g.lock_i) } else { .None }
+}
+
 fn Game.face_lock(mut g: Game) {
-    if !g.locked || g.foe_hp == 0 { return }
-    let to = g.foe.body.pos
+    let .Some(i) = g.lock_target() else { return }
+    let to = g.foes[i].body.pos
     g.hero.yaw += seq.wrap(seq.yaw_of(to.sub(g.hero.body.pos)) - g.hero.yaw).clamp(-0.18, 0.18)
     let yaw = seq.yaw_of(to.sub(g.hero.body.pos))
     g.k.rig.face(yaw, g.tilt)
@@ -327,39 +460,85 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         if g.k.actions.pressed("heavy") { app.log("walk: pad/key heavy") }
         if g.k.actions.pressed("lock") { app.log("walk: pad/key lock") }
         if g.k.actions.pressed("run") { app.log("walk: pad/key run") }
+        if g.k.actions.pressed("flask") { app.log("walk: pad/key flask") }
+        if g.k.actions.pressed("rest") { app.log("walk: pad/key rest") }
     }
     if g.hp == 0 {
         g.dead_wait += kit.TICK
         g.hero.rest()
-        if g.foe_hp > 0 { g.foe.step(mut g.level.world, math.Vec3.ZERO, false, false, true) }
+        for i in 0..g.foes.len() {
+            if g.foe_hp[i] > 0 { g.foes[i].step(mut g.level.world, math.Vec3.ZERO, false, false, true) }
+            else { g.foes[i].rest() }
+        }
         g.level.step(mut g.k, g.hero.body.pos)
         if g.dead_wait > 1.6 {
-            app.log("walk: restart after death at ${g.last_place}")
+            app.log("walk: restart after death at ${g.last_place} drop=${g.drop_souls}")
             g.restart()
         }
         return
     }
+    if g.drop_on && flat_gap(g.hero.body.pos, math.Vec3.new(g.drop_x, 0.0, g.drop_z)) <= DROP_REACH {
+        g.souls += g.drop_souls
+        app.log("walk: recovered souls ${g.drop_souls} now=${g.souls}")
+        g.drop_on = false
+        g.drop_souls = 0
+    }
+    if g.k.actions.pressed("flask") && g.flasks > 0 && g.hp < g.max_hp() && g.hero.doing().is_empty() {
+        g.flasks -= 1
+        let healed = g.hp + FLASK_HEAL
+        g.hp = if healed > g.max_hp() { g.max_hp() } else { healed }
+        app.log("walk: flask hp=${g.hp} left=${g.flasks}")
+    }
+    if g.k.actions.pressed("rest") && g.at_fire() {
+        g.rested = true
+        g.hp = g.max_hp()
+        g.stamina = g.max_stam()
+        g.flasks = FLASK_MAX
+        g.spawn_foes()
+        app.log("walk: rested at bonfire souls=${g.souls} rank=${g.rank}")
+    }
+    if g.at_fire() && g.souls >= g.level_cost() {
+        if g.k.app.input.hit(app.KEY_1) {
+            g.souls -= g.level_cost()
+            g.vigor += 1
+            g.rank += 1
+            g.hp = g.max_hp()
+            app.log("walk: level vigor=${g.vigor} rank=${g.rank} souls=${g.souls}")
+        } else if g.k.app.input.hit(app.KEY_2) {
+            g.souls -= g.level_cost()
+            g.endurance += 1
+            g.rank += 1
+            g.stamina = g.max_stam()
+            app.log("walk: level endurance=${g.endurance} rank=${g.rank} souls=${g.souls}")
+        }
+    }
     g.rolled += kit.TICK
     g.backed += kit.TICK
     g.safe = (g.safe - kit.TICK).max(0.0)
-    g.foe_rest = (g.foe_rest - kit.TICK).max(0.0)
-    g.foe_safe = (g.foe_safe - kit.TICK).max(0.0)
+    for i in 0..g.foes.len() {
+        g.foe_rest[i] = (g.foe_rest[i] - kit.TICK).max(0.0)
+        g.foe_safe[i] = (g.foe_safe[i] - kit.TICK).max(0.0)
+    }
     if g.k.actions.pressed("lock") {
-        if g.foe_hp > 0 && flat_gap(g.hero.body.pos, g.foe.body.pos) < LOCK_REACH {
-            g.locked = !g.locked
-            app.log(if g.locked { "walk: lock on" } else { "walk: lock off" })
+        if g.nearest_living(g.hero.body.pos, LOCK_REACH) is .Some(i) {
+            if g.locked && g.lock_i == i { g.locked = false; app.log("walk: lock off") }
+            else { g.locked = true; g.lock_i = i; app.log("walk: lock on $i") }
         } else { g.locked = false }
     }
-    if g.locked && (g.foe_hp == 0 || flat_gap(g.hero.body.pos, g.foe.body.pos) > LOCK_REACH + 2.0) { g.locked = false }
+    if g.locked {
+        if g.lock_i >= g.foes.len() || g.foe_hp[g.lock_i] == 0 || flat_gap(g.hero.body.pos, g.foes[g.lock_i].body.pos) > LOCK_REACH + 2.0 {
+            g.locked = false
+        }
+    }
     let go_in = g.k.move_world()
-    if g.k.actions.pressed("dodge") && g.rolled > 0.7 && g.hero.body.grounded && g.hero.doing().is_empty() {
+    if g.k.actions.pressed("dodge") && g.rolled > 0.7 && g.hero.body.grounded && g.hero.doing().is_empty() && g.spend_stam(STAM_ROLL) {
         g.rolled = 0.0
         g.safe = g.safe.max(ROLL + 0.08)
         if go_in.length() > 0.1 { g.hero.yaw = seq.yaw_of(go_in) }
         g.hero.act("roll")
         g.k.hear("roll")
     }
-    if g.k.actions.pressed("backstep") && g.backed > 0.55 && g.hero.body.grounded && g.hero.doing().is_empty() {
+    if g.k.actions.pressed("backstep") && g.backed > 0.55 && g.hero.body.grounded && g.hero.doing().is_empty() && g.spend_stam(STAM_BACK) {
         g.backed = 0.0
         g.safe = g.safe.max(BACK)
         g.hero.act("dodge")
@@ -368,14 +547,14 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     let light = g.k.actions.pressed("light") || g.k.actions.pressed("light_rt") || g.k.actions.buffered("light") || g.k.clicked()
     let heavy = g.k.actions.pressed("heavy") || g.k.actions.buffered("heavy")
     let busy = g.hero.doing() == "roll" || g.hero.doing() == "dodge" || g.hero.doing() == "dead" || g.hero.doing() == "light" || g.hero.doing() == "heavy"
-    if light && !busy && g.rolled > 0.2 && g.backed > 0.15 {
+    if light && !busy && g.rolled > 0.2 && g.backed > 0.15 && g.spend_stam(STAM_LIGHT) {
         if g.locked { g.face_lock() }
         g.hero.act("light")
         g.light_armed = true
         g.heavy_armed = false
         g.k.hear_at("swing", g.hero.body.pos)
         app.log("walk: light swing")
-    } else if heavy && !busy && g.rolled > 0.2 && g.backed > 0.15 {
+    } else if heavy && !busy && g.rolled > 0.2 && g.backed > 0.15 && g.spend_stam(STAM_HEAVY) {
         if g.locked { g.face_lock() }
         g.hero.act("heavy")
         g.heavy_armed = true
@@ -388,7 +567,12 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     let go = if rolling { seq.heading(g.hero.yaw, 0.0) } else if backing { seq.heading(g.hero.yaw + std.f32.PI, 0.0) } else if striking { math.Vec3.ZERO } else { go_in }
     let before = g.hero.body.pos
     g.hero.run = if rolling { 9.5 } else if backing { 6.2 } else { 5.4 }
-    g.hero.step(mut g.level.world, go, g.k.actions.held("run") && !rolling && !backing, false, !g.locked && !striking)
+    let running = g.k.actions.held("run") && !rolling && !backing && g.stamina > 1.0
+    if running && go.length() > 0.1 { g.stamina = (g.stamina - STAM_RUN * kit.TICK).max(0.0) }
+    else if !striking && g.rolled > 0.25 && g.backed > 0.2 {
+        g.stamina = (g.stamina + STAM_REGEN * kit.TICK).min(g.max_stam())
+    }
+    g.hero.step(mut g.level.world, go, running, false, !g.locked && !striking)
     if g.locked { g.face_lock() }
     let swung = g.hero.acting()
     if g.light_armed && g.hero.doing() == "light" && swung >= LIGHT_LANDS {
@@ -399,7 +583,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         g.heavy_armed = false
         g.try_hit(2, "heavy")
     }
-    g.step_foe()
+    g.step_foes()
     let feet = g.hero.body.pos
     g.level.step(mut g.k, feet)
     if g.hero.body.grounded { g.stride += feet.distance(before) }
@@ -421,62 +605,80 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         }
     }
     if g.k.ticks == 1 || g.k.ticks % 120 == 0 {
-        app.log("walk: tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} foe=${g.foe.body.pos.x} ${g.foe.body.pos.z} here=${g.here} hp=${g.hp} foehp=${g.foe_hp} pad=${pad_on(g.k)} lock=${g.locked}")
+        let near = g.nearest_living(feet, 999.0)
+        let fx = if near is .Some(i) { g.foes[i].body.pos.x } else { 0.0 }
+        let fz = if near is .Some(i) { g.foes[i].body.pos.z } else { 0.0 }
+        app.log("walk: tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} foe=$fx $fz here=${g.here} hp=${g.hp} stam=${g.stamina} souls=${g.souls} living=${g.living_foes()} pad=${pad_on(g.k)} lock=${g.locked}")
     }
 }
 
 fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
-    if g.foe_hp == 0 { return }
-    let front = g.hero.body.pos.add(seq.heading(g.hero.yaw, 0.0).scale(0.95))
-    if flat_gap(front, g.foe.body.pos) > STRIKE_REACH && flat_gap(g.hero.body.pos, g.foe.body.pos) > STRIKE_REACH {
-        app.log("walk: light missed gap=${flat_gap(g.hero.body.pos, g.foe.body.pos)}")
+    let pick = if g.lock_target() is .Some(i) { Option.Some(i) } else { g.nearest_living(g.hero.body.pos, STRIKE_REACH + 0.4) }
+    let .Some(i) = pick else {
+        app.log("walk: light missed")
         return
     }
-    if g.foe_safe > 0.0 { return }
-    g.foe_hp = if g.foe_hp > dmg { g.foe_hp - dmg } else { 0 }
-    g.foe_safe = 0.35
-    let dir = g.foe.body.pos.sub(g.hero.body.pos)
-    let still = g.k.hit(kind, kit.Hit { pos: g.foe.body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir, of: "flesh", who: FOE })
-    g.foe.still = still
-    if g.foe_hp == 0 {
-        g.foe.act("dead")
-        g.locked = false
-        app.log("walk: foe down")
-    } else { g.foe.act("hurt") }
-    app.log("walk: hit foe hp=${g.foe_hp}")
+    let front = g.hero.body.pos.add(seq.heading(g.hero.yaw, 0.0).scale(0.95))
+    if flat_gap(front, g.foes[i].body.pos) > STRIKE_REACH && flat_gap(g.hero.body.pos, g.foes[i].body.pos) > STRIKE_REACH {
+        app.log("walk: light missed gap=${flat_gap(g.hero.body.pos, g.foes[i].body.pos)}")
+        return
+    }
+    if g.foe_safe[i] > 0.0 { return }
+    g.foe_hp[i] = if g.foe_hp[i] > dmg { g.foe_hp[i] - dmg } else { 0 }
+    g.foe_safe[i] = 0.35
+    let dir = g.foes[i].body.pos.sub(g.hero.body.pos)
+    let still = g.k.hit(kind, kit.Hit { pos: g.foes[i].body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir, of: "flesh", who: g.foes[i].who })
+    g.foes[i].still = still
+    if g.foe_hp[i] == 0 {
+        g.foes[i].act("dead")
+        if g.lock_i == i { g.locked = false }
+        g.souls += SOUL_FOE
+        app.log("walk: foe $i down souls=${g.souls}")
+    } else { g.foes[i].act("hurt") }
+    app.log("walk: hit foe $i hp=${g.foe_hp[i]}")
 }
 
-fn Game.step_foe(mut g: Game) needs { plat.Plat } {
-    if g.foe_hp == 0 {
-        g.foe.rest()
+fn Game.step_foes(mut g: Game) needs { plat.Plat } {
+    for i in 0..g.foes.len() { g.step_one_foe(i) }
+}
+
+fn Game.step_one_foe(mut g: Game, i: u64) needs { plat.Plat } {
+    if g.foe_hp[i] == 0 {
+        g.foes[i].rest()
         return
     }
     let hero = g.hero.body.pos
-    let at = g.foe.body.pos
+    let at = g.foes[i].body.pos
     let gap = flat_gap(at, hero)
     let awake = gap < 11.0
     let near = gap < 1.85
     let go = math.Vec3.ZERO
     if awake && !near { go = math.Vec3.new(hero.x - at.x, 0.0, hero.z - at.z).normalize_or_zero() }
-    if awake && near && g.foe.doing().is_empty() && g.foe_rest == 0.0 {
-        g.foe.yaw = seq.yaw_of(hero.sub(at))
-        g.foe.act("light")
-        g.foe_rest = 1.15
+    if awake && near && g.foes[i].doing().is_empty() && g.foe_rest[i] == 0.0 {
+        g.foes[i].yaw = seq.yaw_of(hero.sub(at))
+        g.foes[i].act("light")
+        g.foe_rest[i] = 1.15
         g.k.hear_at("swing", at)
     }
-    let acting = g.foe.acting()
-    g.foe.step(mut g.level.world, if g.foe.doing().is_empty() { go } else { math.Vec3.ZERO }, false, false, true)
-    if g.foe.doing() == "light" && acting < LIGHT_LANDS && g.foe.acting() >= LIGHT_LANDS {
-        if g.hp > 0 && g.safe == 0.0 && flat_gap(g.foe.body.pos, g.hero.body.pos) < 2.05 {
+    let acting = g.foes[i].acting()
+    g.foes[i].step(mut g.level.world, if g.foes[i].doing().is_empty() { go } else { math.Vec3.ZERO }, false, false, true)
+    if g.foes[i].doing() == "light" && acting < LIGHT_LANDS && g.foes[i].acting() >= LIGHT_LANDS {
+        if g.hp > 0 && g.safe == 0.0 && flat_gap(g.foes[i].body.pos, g.hero.body.pos) < 2.05 {
             g.hp = if g.hp > 1 { g.hp - 1 } else { 0 }
             g.safe = 0.7
-            let still = g.k.hit("light", kit.Hit { pos: g.hero.body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir: g.hero.body.pos.sub(g.foe.body.pos), of: "flesh", who: ME })
+            let still = g.k.hit("light", kit.Hit { pos: g.hero.body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir: g.hero.body.pos.sub(g.foes[i].body.pos), of: "flesh", who: ME })
             g.hero.still = still
             g.k.hear("hurt")
             if g.hp == 0 {
                 g.hero.act("dead")
                 g.dead_wait = 0.0
-                app.log("walk: player down")
+                if g.drop_on { app.log("walk: lost unrecovered souls ${g.drop_souls}") }
+                g.drop_on = g.souls > 0
+                g.drop_souls = g.souls
+                g.drop_x = g.hero.body.pos.x
+                g.drop_z = g.hero.body.pos.z
+                g.souls = 0
+                app.log("walk: player down drop=${g.drop_souls} x=${g.drop_x} z=${g.drop_z}")
             } else { g.hero.act("hurt") }
             app.log("walk: player hp=${g.hp}")
         }
@@ -490,25 +692,53 @@ fn Game.hud(mut g: Game) {
     let lock = g.k.keys("lock")
     let back = g.k.keys("backstep")
     let run = g.k.keys("run")
+    let flask = g.k.keys("flask")
+    let rest = g.k.keys("rest")
     let pad_line = if pad_on(g.k) {
         let p = g.k.pads.list[g.k.pads.lead]
         "手柄 ${p.info.name}  左 ${p.v[0]} ${p.v[1]}  右 ${p.v[2]} ${p.v[3]}"
     } else { "未检测到手柄，可用键盘后备" }
+    let shown = if g.lock_target() is .Some(i) { Option.Some(i) } else { g.nearest_living(g.hero.body.pos, 18.0) }
+    let living = g.living_foes()
+    let foe_line = if shown is .Some(i) { "敌人 ${g.foe_hp[i]} / ${ENEMY_HP}  余 $living" } else if living == 0 { "敌人 已倒下" } else { "敌人 余 $living" }
+    let hp = g.hp
+    let max_hp = g.max_hp()
+    let stam = g.stamina
+    let max_stam = g.max_stam()
+    let souls = g.souls
+    let flasks = g.flasks
+    let rank = g.rank
+    let locked = g.locked
+    let drop_on = g.drop_on
+    let at_fire = g.at_fire()
+    let cost = g.level_cost()
+    let here = g.here.clone()
     let u = g.k.ui
     u.open("here", ui.Area { anchor: .TopLeft, dx: 22.0, dy: 18.0, gap: 6.0 })
     u.scene_text("赛博朋克都市废土", 20.0)
-    u.scene_text("你在：${g.here}", 24.0)
-    u.scene_text("生命 ${g.hp} / ${PLAYER_HP}", 18.0)
-    if g.foe_hp > 0 { u.scene_text("敌人 ${g.foe_hp} / ${ENEMY_HP}", 18.0) } else { u.scene_text("敌人 已倒下", 18.0) }
-    if g.locked { u.scene_text("锁定", 16.0) }
+    u.scene_text("你在：$here", 24.0)
+    u.bar("生命", hp.to_f32() / max_hp.to_f32(), .Heart, .Danger, "生命 $hp / $max_hp", 220.0)
+    u.bar("耐力", stam / max_stam, .Bolt, .Good, "耐力", 220.0)
+    u.scene_text("魂 $souls   药瓶 $flasks / ${FLASK_MAX}   等级 $rank", 16.0)
+    u.scene_text(foe_line, 18.0)
+    if locked { u.scene_text("锁定", 16.0) }
+    if drop_on { u.scene_text("掉落的魂在附近，走过去捡回", 15.0) }
+    if at_fire {
+        u.scene_text("篝火：$rest 休息，1 加生命，2 加耐力，升级需 $cost 魂", 15.0)
+    }
     u.scene_text(pad_line, 14.0)
-    if g.hp == 0 { u.scene_text("你倒下了，即将回到出生点", 18.0) }
+    if hp == 0 { u.scene_text("你倒下了，魂留在原地，即将回到篝火", 18.0) }
     u.close()
     u.open("hint", ui.Area { anchor: .Bottom, dy: 22.0, gap: 3.0 })
-    u.scene_text("左杆行走  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LB锁定", 16.0)
-    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${lock} 锁定", 13.0)
+    u.scene_text("左杆行走  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LB锁定  RB药瓶  Back休息", 16.0)
+    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${lock} 锁定，${flask} 药瓶，${rest} 休息", 13.0)
     u.close()
     g.k.ui = u
+}
+
+fn Game.foe_weapon(g: Game, i: u64) -> (u32, f32, f32) {
+    if i == 0 { (g.axe, AXE_TALL, 1.05) }
+    else { (g.axe, AXE_TALL, 1.05) }
 }
 
 pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
@@ -525,9 +755,12 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
     }
     // Draw the adopted figures before the dense city so they keep a place in the batch.
     g.hero.draw(mut g.k)
-    if g.blade > 0 { g.k.batch.push(g.blade, g.hero.grip(g.k.alpha())) }
-    g.foe.draw(mut g.k)
-    if g.foe_blade > 0 && g.foe_hp > 0 { g.k.batch.push(g.foe_blade, g.foe.grip(g.k.alpha())) }
+    if g.blade > 0 { g.k.batch.push(g.blade, blade_pose(g.hero, g.k.alpha(), CLAYMORE_TALL, 2.10)) }
+    for i in 0..g.foes.len() {
+        g.foes[i].draw(mut g.k)
+        let (mesh, tall, want) = g.foe_weapon(i)
+        if mesh > 0 && g.foe_hp[i] > 0 { g.k.batch.push(mesh, blade_pose(g.foes[i], g.k.alpha(), tall, want)) }
+    }
     g.level.draw(mut g.k)
     if g.k.playing() && !g.k.agent.recording() { g.hud() }
     g.k.speak()

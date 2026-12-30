@@ -8,9 +8,9 @@
 
 入口 B  玩家操作的废土魂类切片
   程序  C:\World\bones-games-engine\build\theword_walk.exe
-  当前 exe 时间戳 2026-12-30 22:07:35。源码在 view\walk。
+  当前 exe 时间戳 2026-12-30 23:37:47。源码在 view\walk。
   默认手柄。键盘鼠标是后备。步行加载 world_wasteland_city，出生在灰港。
-  玩家是 KayKit Knight，敌人是 KayKit Skeleton Warrior。
+  玩家是 Quaternius Adventurer。敌人有出生街骷髅、车站广场 Witch、黑市巷 Soldier。
   观察者仍加载旧的 world_wasteland 圆环图。
 
 入口 C  本地 LLM 模拟
@@ -115,8 +115,9 @@ opening.json 和 view_pack.json。把 THEWORD_RUN 指到该副本，打开窗口
 入口 B：打开废土步行
 ------------------------------------------------
 
-当前切片：手柄优先的第三人称走路、镜头、锁定、轻击/重击，以及灰港出生街上的一名骷髅敌人。
+当前切片：手柄优先的第三人称走路、镜头、锁定、轻击/重击，以及魂类 RPG 第一圈：耐力、魂、药瓶、灰港篝火、死亡掉魂、篝火升级。
 步行加载 world_wasteland_city。出生点以场景 spawn 为准，当前灰港 (0, 92)。开局 HUD 写「你在：灰港」。本地 LLM 仍搁置。
+敌人三名：灰港 Punk、车站 Witch、黑市 Soldier。
 
 在 PowerShell 里：
 
@@ -135,21 +136,24 @@ opening.json 和 view_pack.json。把 THEWORD_RUN 指到该副本，打开窗口
   X 或 RT     轻击
   Y           重击
   LB          锁定
+  RB          药瓶
+  Back        篝火休息
   Start       暂停 / Bones 手柄设置页
 
-键盘后备：WASD 行走，鼠标镜头，Shift 奔跑，Space 翻滚，C 后撤，J 轻击，K 重击，Q 锁定。
+键盘后备：WASD 行走，鼠标镜头，Shift 奔跑，Space 翻滚，C 后撤，J 轻击，K 重击，Q 锁定，F 药瓶，E 休息。
 
-2026-12-30 20:24 复查：这台机器上 Windows / XInput / SDL3 仍未列出实体手柄。
-原生窗口日志是 walk: no pad。Bones 脚本手柄已在原生窗口核对上述映射。
-键盘 W 仍能行走。实体手柄需在设备出现后由玩家再按左杆、右杆和各键。
+2026-12-30 23:50 复查：手柄接上后，Windows 列出 Xbox 360 Controller，XInput 槽 0 有响应。
+开窗游玩会读这只手柄。无窗运行默认不读实体手柄，日志会写 walk: no pad；无窗要读手柄需设 BONES_PADS=1。
+设了 BONES_PADS=1 的无窗日志：walk: pad detected name=Xbox 360 Controller。
 
-出生点在灰港街上。HUD 显示「你在：…」、生命和敌人生命。开局是灰港。靠近城市地标后，地名会换成该地点。
+出生点在灰港街上。HUD 显示地名、生命条、耐力条、魂、药瓶和等级。开局是灰港。靠近城市地标后，地名会换成该地点。
 走到地点只改 HUD，不改 50 回合局里八个人的位置。
+打倒敌人得魂。倒下后魂掉在原地。灰港篝火旁可休息、升级。
 
 当前截图：
-  build\theword_walk_souls_spawn.png     灰港出生街，KayKit Knight 与骷髅敌人，HUD「你在：灰港」
-  build\theword_walk_souls_combat.png    灰港街上锁定近战
-  build\theword_walk_souls_district.png  HUD「你在：中央车站」
+  build\theword_walk_rpg_spawn.png       灰港出生街，RPG HUD，手柄 Xbox 360 Controller，Punk 敌人
+  build\theword_walk_adult_combat.png    灰港街上锁定近战，右手能看见剑
+  build\theword_walk_adult_station.png   车站广场，HUD「你在：中央车站」，Witch 在附近
 
 路砖、车辆、霓虹和小型配景带 tags=ghost。地标楼和街区填充楼保持实体。
 

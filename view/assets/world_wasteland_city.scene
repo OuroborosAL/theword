@@ -3,6 +3,7 @@
 // Districts: 灰港 spawn, 车站枢纽, 商贸废墟, 工业带, 农垦台, 封锁高架.
 // Eight named landmarks stay. Roads 12 m. Spawn moved to (0, 92) so HUD can read 灰港.
 // 数据塔 approach plaza kept open around (-148, -36).
+// 中央车站 plaza kept open around (0, -150). Visual tower at (0, -170); HUD pin stays (0, -156).
 // Roads, cars, neon, clutter: tags=ghost. Buildings and ruin shells stay solid.
 scene world_wasteland_city min=-260,-24,-260 max=260,90,260
 
@@ -571,23 +572,23 @@ entity haven_neon at=-18,0,58 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#3dffd0"
 
 // --- D1 车站枢纽 / 中央车站 ---
-entity station at=0,0,-156 yaw=180 scale=9
+entity station at=0,0,-170 yaw=180 scale=9
   model file=kenney/wasteland/city-kit-commercial/glb/building-skyscraper-a.glb
-entity station_block at=18,0,-150 yaw=200 scale=8
+entity station_block at=32,0,-176 yaw=200 scale=7
   model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
-entity station_taxi at=-16,0,-148 yaw=90 scale=1.6 tags=ghost
+entity station_taxi at=-20,0,-142 yaw=90 scale=1.6 tags=ghost
   model file=kenney/wasteland/car-kit/glb/taxi.glb
 entity station_cone at=-8,0,-138 scale=14 tags=ghost
   model file=kenney/wasteland/city-kit-roads/glb/construction-cone.glb
 entity station_barrier at=10,0,-138 scale=12 tags=ghost
   model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb
-entity stn_3 at=-28,0,-128 yaw=10 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
-entity stn_4 at=30,0,-126 yaw=-20 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+entity stn_3 at=-51.01,0,-107.8 yaw=10
+  model file=city/ruins/building-05.fbx
+entity stn_4 at=66.54,0,-99.83 yaw=-20
+  model file=city/ruins/building-06.fbx
 entity stn_5 at=-42,0,-156 scale=9
   model file=kenney/wasteland/city-kit-commercial/glb/low-detail-building-wide-a.glb
-entity station_neon at=-12,0,-146 tags=ghost
+entity station_neon at=-16,0,-146 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#40c8ff"
 
 // --- D2 商贸废墟 / 废弃商场 + 黑市巷 ---
@@ -775,15 +776,15 @@ entity d0_light at=10,0,52 scale=0.828 tags=ghost
   model file=city/postapo/street-light.glb
 entity d0_light_b at=-10,0,52 yaw=180 scale=2.076 tags=ghost
   model file=city/cyber/streetlight.glb
-entity d0_ruin at=-48,0,86 yaw=30
+entity d0_ruin at=-42.55,0,89.15 yaw=30
   model file=city/ruins/building-01.fbx
 entity d0_bags at=32,0,78 yaw=15 scale=1.509 tags=ghost
   model file=city/postapo/trash-bags.glb
-entity d1_sky_b at=-22,0,-168 yaw=180 scale=6.25
+entity d1_sky_b at=-30,0,-178 yaw=180 scale=6.25
   model file=city/kenney/skyscraper-b.glb
-entity d1_sky_d at=26,0,-170 yaw=180 scale=4.753
+entity d1_sky_d at=34,0,-182 yaw=180 scale=4.753
   model file=city/kenney/skyscraper-d.glb
-entity d1_mod at=42,0,-158.7 yaw=200 scale=8.8
+entity d1_mod at=46,0,-168 yaw=200 scale=8.8
   model file=city/kenney/mod-tower-a.glb
 entity d1_bus_sign at=14,0,-136 yaw=180 scale=0.448 tags=ghost
   model file=city/postapo/town-sign.glb
@@ -793,7 +794,7 @@ entity d1_suv at=22,0,-132 yaw=-90 scale=1.113 tags=ghost
   model file=city/vehicles/suv.glb
 entity d1_light at=8,0,-128 scale=0.974 tags=ghost
   model file=city/clutter/street-light.glb
-entity d1_ruin at=-50,0,-176 yaw=10
+entity d1_ruin at=-51.13,0,-192.74 yaw=10
   model file=city/ruins/building-02.fbx
 entity d1_board at=48,0,-176 tags=ghost
   model file=city/ruins/billboards-4-types.fbx
@@ -813,7 +814,7 @@ entity d2_sign at=150,0,-20 yaw=250 scale=1.286 tags=ghost
   model file=city/cyber/signs.glb
 entity d2_ac at=172,0,-24 yaw=250 scale=2.186 tags=ghost
   model file=city/cyber/ac-stacked.glb
-entity d2_ruin at=188,0,-8 yaw=80
+entity d2_ruin at=188,0,2 yaw=80
   model file=city/ruins/building-03.fbx
 entity d2_cont_r at=104,0,120 yaw=20 scale=1.075
   model file=city/postapo/container-red.glb
@@ -859,7 +860,7 @@ entity d3_screen at=-148,0,-32 yaw=90 scale=5.063 tags=ghost
   model file=city/kenney/screen-hang.glb
 entity d3_pillar at=-132,0,-48 scale=0.61 tags=ghost
   model file=city/cyber/scifi-pillar.glb
-entity d3_ruin at=-188,0,-56 yaw=90
+entity d3_ruin at=-188,0,-64.86 yaw=90
   model file=city/ruins/building-04.fbx
 entity d3_wtower2 at=-156,0,164 scale=1.919
   model file=city/postapo/water-tower.glb
@@ -893,7 +894,7 @@ entity d4_fence at=168,0,-168 scale=1.528 tags=ghost
   model file=city/clutter/fence-long.glb
 entity d4_truck at=140,0,-160 yaw=90 scale=1.333 tags=ghost
   model file=city/kenney/delivery.glb
-entity d4_ruin at=188,0,-176 yaw=200
+entity d4_ruin at=188,0,-183.5 yaw=200
   model file=city/ruins/building-05.fbx
 entity d5_jeep at=-76,0,-172 yaw=180 scale=0.773 tags=ghost
   model file=city/vehicles/jeep.glb
@@ -1049,9 +1050,9 @@ entity vh_63 at=134,0,-80 yaw=90 scale=0.974 tags=ghost
   model file=city/vehicles/pickup.glb
 
 // outskirts ruins
-entity out_ruin_n at=20,0,-220
+entity out_ruin_n at=48.4,0,-220
   model file=city/ruins/building-06.fbx
-entity out_ruin_s at=-30,0,220 yaw=180
+entity out_ruin_s at=-34.07,0,220 yaw=180
   model file=city/ruins/building-07.fbx
 entity out_rocks at=210,0,-40 scale=2.416 tags=ghost
   model file=city/kenney/rocks-large.glb
@@ -1059,22 +1060,22 @@ entity out_tires at=-200,0,40 yaw=20 scale=0.736 tags=ghost
   model file=city/clutter/tires.glb
 
 // --- densify pass: street walls, ruins, vehicles, barriers ---
-entity dn_0 at=-16,0,-158.04 yaw=90 scale=8.929
+entity dn_0 at=-28,0,-168 yaw=90 scale=8.929
   model file=city/kenney/building-i.glb
-entity dn_1 at=16,0,-159.13 yaw=-90 scale=2.818
+entity dn_1 at=28,0,-168 yaw=-90 scale=2.818
   model file=city/buildings/big-building.glb
-entity dn_2 at=-16,0,-129.57 yaw=90 scale=2.552
+entity dn_2 at=-22,0,-128 yaw=90 scale=2.552
   model file=city/buildings/quat-building.glb
-entity dn_3 at=17.24,0,-130.71 yaw=-90 scale=8.743
+entity dn_3 at=24,0,-128 yaw=-90 scale=8.743
   model file=city/kenney/mod-house-a.glb
-entity dn_4 at=-16,0,-108 yaw=90 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_5 at=16,0,-108 yaw=-90 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_6 at=-16,0,-84 yaw=90 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_7 at=16,0,-84 yaw=-90 scale=6.048
-  model file=city/kenney/building-n.glb
+entity dn_4 at=-34,0,-108 yaw=90
+  model file=city/ruins/building-01.fbx
+entity dn_5 at=45.9,0,-108 yaw=-90
+  model file=city/ruins/building-02.fbx
+entity dn_6 at=-34,0,-84 yaw=90
+  model file=city/ruins/building-03.fbx
+entity dn_7 at=34,0,-84 yaw=-90
+  model file=city/ruins/building-04.fbx
 entity dn_8 at=-16,0,-60 yaw=90 scale=5.079
   model file=city/kenney/building-m.glb
 entity dn_9 at=16,0,-60 yaw=-90 scale=7.489
@@ -1123,12 +1124,12 @@ entity dn_30 at=56,0,-132 yaw=90 scale=6
   model file=city/kenney/low-a.glb
 entity dn_31 at=88,0,-128.48 yaw=-90 scale=6.048
   model file=city/kenney/building-n.glb
-entity dn_32 at=56,0,-108 yaw=90 scale=5.079
-  model file=city/kenney/building-m.glb
+entity dn_32 at=38.17,0,-108 yaw=90
+  model file=city/ruins/building-05.fbx
 entity dn_33 at=88,0,-108 yaw=-90 scale=7.489
   model file=city/kenney/building-l.glb
-entity dn_34 at=56,0,-84 yaw=90 scale=2.552
-  model file=city/buildings/quat-building.glb
+entity dn_34 at=40,0,-84 yaw=90
+  model file=city/ruins/building-06.fbx
 entity dn_35 at=88,0,-84 yaw=-90 scale=2.818
   model file=city/buildings/big-building.glb
 entity dn_36 at=56,0,-60 yaw=90 scale=8.929
@@ -1151,10 +1152,10 @@ entity dn_44 at=56,0,33.67 yaw=90 scale=10.596
   model file=city/kenney/mod-tower-b.glb
 entity dn_45 at=89.24,0,34.71 yaw=-90 scale=8.743
   model file=city/kenney/mod-house-a.glb
-entity dn_46 at=56,0,62.43 yaw=90 scale=2.552
-  model file=city/buildings/quat-building.glb
-entity dn_47 at=88,0,63.13 yaw=-90 scale=2.818
-  model file=city/buildings/big-building.glb
+entity dn_46 at=40,0,80 yaw=90
+  model file=city/ruins/building-07.fbx
+entity dn_47 at=104,0,80 yaw=-90
+  model file=city/ruins/building-01.fbx
 entity dn_48 at=56,0,84 yaw=90 scale=8.929
   model file=city/kenney/building-i.glb
 entity dn_49 at=88,0,84 yaw=-90 scale=9.451
@@ -1179,12 +1180,12 @@ entity dn_58 at=128,0,-129.57 yaw=90 scale=2.552
   model file=city/buildings/quat-building.glb
 entity dn_59 at=160,0,-128.87 yaw=-90 scale=2.818
   model file=city/buildings/big-building.glb
-entity dn_60 at=128,0,-108 yaw=90 scale=8.929
-  model file=city/kenney/building-i.glb
+entity dn_60 at=99.5,0,-108 yaw=90
+  model file=city/ruins/building-02.fbx
 entity dn_61 at=160,0,-108 yaw=-90 scale=9.451
   model file=city/kenney/building-j.glb
-entity dn_62 at=128,0,-84 yaw=90 scale=10.204
-  model file=city/kenney/building-k.glb
+entity dn_62 at=112,0,-84 yaw=90
+  model file=city/ruins/building-03.fbx
 entity dn_63 at=160,0,-84 yaw=-90 scale=7.489
   model file=city/kenney/building-l.glb
 entity dn_64 at=128,0,-60 yaw=90 scale=5.079
@@ -1461,13 +1462,13 @@ entity dn_204 at=-36,0,-160 yaw=180 scale=8.929
   model file=city/kenney/building-i.glb
 entity dn_205 at=-36,0,-128 scale=9.451
   model file=city/kenney/building-j.glb
-entity dn_206 at=-19.13,0,-160 yaw=180 scale=10.204
+entity dn_206 at=-34,0,-172 yaw=180 scale=10.204
   model file=city/kenney/building-k.glb
-entity dn_207 at=-13.63,0,-128 scale=7.489
+entity dn_207 at=-22,0,-122 scale=7.489
   model file=city/kenney/building-l.glb
-entity dn_208 at=12,0,-160 yaw=180 scale=5.079
+entity dn_208 at=36,0,-160 yaw=180 scale=5.079
   model file=city/kenney/building-m.glb
-entity dn_209 at=15.52,0,-128 scale=6.048
+entity dn_209 at=24,0,-122 scale=6.048
   model file=city/kenney/building-n.glb
 entity dn_210 at=36,0,-160 yaw=180 scale=6
   model file=city/kenney/low-a.glb
@@ -1549,27 +1550,27 @@ entity dn_248 at=158.33,0,116 yaw=180 scale=10.596
   model file=city/kenney/mod-tower-b.glb
 entity dn_249 at=157.29,0,149.24 scale=8.743
   model file=city/kenney/mod-house-a.glb
-entity dn_250 at=-48,0,100 yaw=20
+entity dn_250 at=-40.44,0,92.96 yaw=20
   model file=city/ruins/building-01.fbx
-entity dn_251 at=48,0,100 yaw=-20
+entity dn_251 at=47.25,0,99.71 yaw=-20
   model file=city/ruins/building-02.fbx
-entity dn_252 at=48,0,-80 yaw=10
+entity dn_252 at=37.36,0,-80 yaw=10
   model file=city/ruins/building-03.fbx
-entity dn_253 at=-48,0,-80 yaw=190
+entity dn_253 at=-41.6,0,-80 yaw=190
   model file=city/ruins/building-04.fbx
-entity dn_254 at=100,0,20 yaw=90
+entity dn_254 at=104,0,16 yaw=90
   model file=city/ruins/building-05.fbx
-entity dn_255 at=-100,0,20 yaw=90
+entity dn_255 at=-104,0,11 yaw=90
   model file=city/ruins/building-06.fbx
-entity dn_256 at=100,0,-100
+entity dn_256 at=104.67,0,-100
   model file=city/ruins/building-07.fbx
-entity dn_257 at=-100,0,80 yaw=180
+entity dn_257 at=-104,0,80 yaw=180
   model file=city/ruins/building-01.fbx
-entity dn_258 at=188,0,-60 yaw=90
+entity dn_258 at=188,0,-68 yaw=90
   model file=city/ruins/building-03.fbx
-entity dn_259 at=-188,0,40 yaw=90
+entity dn_259 at=-188,0,16 yaw=90
   model file=city/ruins/building-05.fbx
-entity dn_260 at=40,0,-188
+entity dn_260 at=48.09,0,-188.5
   model file=city/ruins/building-02.fbx
 entity dn_261 at=-40,0,188 yaw=180
   model file=city/ruins/building-07.fbx
@@ -1813,3 +1814,23 @@ entity dn_380 at=-88,0,-40 yaw=90 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#40c8ff high=3.4"
 entity dn_381 at=160,0,40 yaw=90 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#ffb060 high=3.4"
+
+// --- station combat yard: open plaza, solid cover for circling ---
+entity stn_yard_p1 at=-12,0,-146 scale=3.6
+  model file=city/kenney/pillar-long.glb
+entity stn_yard_p2 at=12,0,-146 scale=3.6
+  model file=city/kenney/pillar-long.glb
+entity stn_yard_p3 at=-12,0,-160 scale=3.6
+  model file=city/kenney/pillar-long.glb
+entity stn_yard_p4 at=12,0,-160 scale=3.6
+  model file=city/kenney/pillar-long.glb
+entity stn_yard_wreck at=32.99,0,-163.9 yaw=20
+  model file=city/ruins/wreckage-3-types.fbx
+entity stn_yard_box at=-9,0,-154 yaw=15 scale=1.4
+  model file=city/kenney/container-b.glb
+entity stn_yard_stairs at=-18,0,-158 yaw=90 tags=ghost
+  model file=city/ruins/fire-stairs.fbx
+entity stn_yard_barrel at=16,0,-142 tags=ghost
+  model file=city/postapo/barrel.glb
+entity stn_yard_bags at=-16,0,-140 yaw=30 tags=ghost
+  model file=city/postapo/trash-bags.glb
