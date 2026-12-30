@@ -53,6 +53,8 @@ pub struct Game {
     heavy_armed: bool = false
     dead_wait: f32 = 0.0
     last_place: str = WILD
+    blade: u32 = 0
+    foe_blade: u32 = 0
 }
 
 fn place_count() -> u64 { 8 }
@@ -86,13 +88,19 @@ fn flat_gap(a: math.Vec3, b: math.Vec3) -> f32 {
     math.Vec3.new(a.x, 0.0, a.z).distance(math.Vec3.new(b.x, 0.0, b.z))
 }
 
+fn place_reach(i: u64) -> f32 {
+    // 地下诊所 sits beside the 灰港 spawn street. Keep spawn HUD on the district name.
+    if i == 2 { 10.0 } else { PLACE_REACH }
+}
+
 fn nearest_place(feet: math.Vec3) -> (str, u64) {
     let best = WILD
     let which: u64 = 8
     let gap = PLACE_REACH
     for i in 0..place_count() {
         let d = flat_gap(feet, place_pos(i))
-        if d < gap {
+        let reach = place_reach(i)
+        if d < reach && d < gap {
             gap = d
             best = place_name(i)
             which = i
@@ -123,8 +131,66 @@ fn Game.log_pad(mut g: Game) needs { plat.Plat } {
 }
 
 fn foe_home() -> math.Vec3 {
-    // 灰港 spawn street, a few metres north of (0, 58) toward the city spine.
-    math.Vec3.new(0.0, 0.0, 50.0)
+    // 灰港 spawn street, ahead of (0, 92) and a little to the side so the foe stays in shot.
+    math.Vec3.new(2.4, 0.0, 86.5)
+}
+
+fn read_bytes(path: str) -> Vec<u8> needs { plat.Plat } {
+    let ticket = plat.Plat.file_open(path)
+    let n = plat.Plat.file_size(ticket)
+    while n == -1 { n = plat.Plat.file_size(ticket) }
+    if n <= 0 {
+        let empty: Vec<u8> = []
+        let _ = plat.Plat.file_read(ticket, mut empty)
+        return empty
+    }
+    let bytes = Vec.filled(n.to_u64(), 0u8)
+    let _ = plat.Plat.file_read(ticket, mut bytes)
+    bytes
+}
+
+fn beside_files(k: kit.Kit, file: str, bytes: [u8]) -> Vec<gltf.File> needs { plat.Plat } {
+    let files: Vec<gltf.File> = []
+    let deps = gltf.depends_any(file, bytes) catch { gltf.Error { .. } => { return files } }
+    let folder = std.path.parent(file) ?? ""
+    for dep in deps {
+        let side = if folder.is_empty() { dep.clone() } else { "${folder}/$dep" }
+        let got = read_bytes(k.path(side))
+        if got.len() > 0 { files.push(gltf.File { name: dep.clone(), bytes: got }) }
+    }
+    files
+}
+
+fn load_model(k: kit.Kit, file: str) -> Option<geo.Model> needs { plat.Plat } {
+    let bytes = read_bytes(k.path(file))
+    if bytes.len() == 0 {
+        app.log("walk: missing $file")
+        return .None
+    }
+    let files = beside_files(k, file, bytes)
+    let got = gltf.read_any(file, bytes, gltf.Options { files }) catch { gltf.Error { message } => {
+        app.log("walk: $file: $message")
+        return .None
+    } }
+    for w in got.warnings { app.log("walk: $file: $w") }
+    .Some(got.model)
+}
+
+fn wear_souls(mut k: kit.Kit, mut h: kit.Hero, file: str, name: str, tall: f32, map: str) -> bool needs { rhi.Host, plat.Plat } {
+    let .Some(model) = load_model(k, file) else { return false }
+    let got = cast.adopt(model, name, cast.Adopt { map: map.clone(), height: tall }) catch { cast.Bad { why } => {
+        app.log("walk: adopt $name failed: $why")
+        return false
+    } }
+    app.log("walk: wore $name from $file height=${got.cast.height}")
+    for note in got.notes { app.log("walk: $name: $note") }
+    h.look = kit.Actor.dress(mut k.batch, got.cast)
+    true
+}
+
+fn load_blade(mut k: kit.Kit, file: str) -> u32 needs { rhi.Host, plat.Plat } {
+    let .Some(model) = load_model(k, file) else { return 0 }
+    k.batch.add(model)
 }
 
 pub fn init() -> Game needs { rhi.Host, plat.Plat } {
@@ -147,24 +213,33 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     k.sound("swing", "sword")
     k.sound("hurt", "hurt")
     let l = kit.Level.open(k, "world_wasteland_city")
-    let h = kit.Hero.cast(mut k, mut l.world, "explorer", cast.Options { height: 1.7 }, math.Vec3.ZERO, 0.0)
+    let h = kit.Hero.cast(mut k, mut l.world, "explorer", cast.Options { height: 1.75 }, math.Vec3.ZERO, 0.0)
     h.who = ME
+    let knight_map = "hips = hips\nspine = spine\nchest = chest\nhead = head\narm_l = upperarm.l\narm_r = upperarm.r\nfore_l = lowerarm.l\nfore_r = lowerarm.r\nhand_l = wrist.l\nhand_r = wrist.r\nthigh_l = upperleg.l\nthigh_r = upperleg.r\nshin_l = lowerleg.l\nshin_r = lowerleg.r\nfoot_l = foot.l\nfoot_r = foot.r\ntoe_l = toes.l\ntoe_r = toes.r\n"
+    if !wear_souls(mut k, mut h, "souls-cast/Knight.glb", "kaykit-knight", 1.75, knight_map) {
+        app.log("walk: player stays on Bones explorer")
+    }
     h.learn_whole("roll", "roll", false)
     h.learn_whole("dodge", "dodge", false)
     h.learn("light", kit.SLASH)
     h.learn_whole("heavy", "punch", false)
     h.learn_whole("hurt", "hit", false)
     h.learn_whole("dead", "death", true)
-    let foe = kit.Hero.cast(mut k, mut l.world, "knight", cast.Options { height: 1.78, colours: [("steel", math.Vec3.new(0.08, 0.07, 0.07)), ("cloak", math.Vec3.new(0.18, 0.04, 0.04))] }, math.Vec3.ZERO, 3.14)
+    let foe = kit.Hero.cast(mut k, mut l.world, "knight", cast.Options { height: 1.82, colours: [("steel", math.Vec3.new(0.08, 0.07, 0.07)), ("cloak", math.Vec3.new(0.18, 0.04, 0.04))] }, math.Vec3.ZERO, 3.14)
     foe.who = FOE
     foe.walk = 1.7
     foe.run = 3.2
+    if !wear_souls(mut k, mut foe, "souls-cast/Skeleton_Warrior.glb", "kaykit-skeleton", 1.82, "") {
+        app.log("walk: foe stays on Bones knight")
+    }
     foe.learn_whole("light", "punch", false)
     foe.learn_whole("hurt", "hit", false)
     foe.learn_whole("dead", "death", true)
     foe.look.behind = .Outline
     foe.look.line = math.Vec3.new(1.0, 0.28, 0.16)
-    Game { k, level: l, hero: h, foe }
+    let blade = load_blade(mut k, "souls-cast/sword_1handed.gltf")
+    let foe_blade = load_blade(mut k, "souls-cast/Skeleton_Blade.gltf")
+    Game { k, level: l, hero: h, foe, blade, foe_blade }
 }
 
 fn Game.spawn_hero(mut g: Game) {
@@ -174,16 +249,17 @@ fn Game.spawn_hero(mut g: Game) {
     g.k.rig.face(yaw, g.tilt)
 }
 
-fn Game.spawn_foe(mut g: Game) {
+fn Game.spawn_foe(mut g: Game) needs { plat.Plat } {
     let home = foe_home()
     let y = g.level.height(home.x, home.z)
     g.foe.place(mut g.level.world, math.Vec3.new(home.x, y, home.z), 3.14)
+    app.log("walk: foe at x=${home.x} y=$y z=${home.z} height=${g.foe.look.height()}")
     g.foe_hp = ENEMY_HP
     g.foe_rest = 0.8
     g.foe_safe = 0.0
 }
 
-pub fn Game.restart(mut g: Game) {
+pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.spawn_hero()
     g.level.reset()
     g.spawn_foe()
@@ -345,7 +421,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         }
     }
     if g.k.ticks == 1 || g.k.ticks % 120 == 0 {
-        app.log("walk: tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} here=${g.here} hp=${g.hp} foe=${g.foe_hp} pad=${pad_on(g.k)} lock=${g.locked}")
+        app.log("walk: tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} foe=${g.foe.body.pos.x} ${g.foe.body.pos.z} here=${g.here} hp=${g.hp} foehp=${g.foe_hp} pad=${pad_on(g.k)} lock=${g.locked}")
     }
 }
 
@@ -447,9 +523,12 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
         let at = place_pos(i)
         g.k.marker_at(math.Vec3.new(at.x, g.level.height(at.x, at.z) + 16.0, at.z), ui.Icon.Home, place_name(i), false)
     }
-    g.level.draw(mut g.k)
+    // Draw the adopted figures before the dense city so they keep a place in the batch.
     g.hero.draw(mut g.k)
-    if g.foe_hp > 0 || g.foe.doing() == "dead" { g.foe.draw(mut g.k) }
+    if g.blade > 0 { g.k.batch.push(g.blade, g.hero.grip(g.k.alpha())) }
+    g.foe.draw(mut g.k)
+    if g.foe_blade > 0 && g.foe_hp > 0 { g.k.batch.push(g.foe_blade, g.foe.grip(g.k.alpha())) }
+    g.level.draw(mut g.k)
     if g.k.playing() && !g.k.agent.recording() { g.hud() }
     g.k.speak()
     g.k.show()
