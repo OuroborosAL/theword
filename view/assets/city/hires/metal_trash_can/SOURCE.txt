@@ -1,0 +1,11 @@
+Pack: Poly Haven metal_trash_can
+Name: Metal Trash Can
+Source: https://polyhaven.com/a/metal_trash_can
+API: https://api.polyhaven.com/files/metal_trash_can
+License: CC0 1.0
+Authors: GurJas Studios
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 13960
+GLB: metal_trash_can_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

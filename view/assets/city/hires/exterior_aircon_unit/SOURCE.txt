@@ -1,0 +1,11 @@
+Pack: Poly Haven exterior_aircon_unit
+Name: Exterior Aircon Unit
+Source: https://polyhaven.com/a/exterior_aircon_unit
+API: https://api.polyhaven.com/files/exterior_aircon_unit
+License: CC0 1.0
+Authors: Monsta3D
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 18986
+GLB: exterior_aircon_unit_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

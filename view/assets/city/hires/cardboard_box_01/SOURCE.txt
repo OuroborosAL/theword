@@ -1,0 +1,11 @@
+Pack: Poly Haven cardboard_box_01
+Name: Cardboard Box 01
+Source: https://polyhaven.com/a/cardboard_box_01
+API: https://api.polyhaven.com/files/cardboard_box_01
+License: CC0 1.0
+Authors: Rahul Chaudhary
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 16952
+GLB: cardboard_box_01_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

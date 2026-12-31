@@ -1,6 +1,8 @@
 # Windows native: two settings
 
-This note covers the observer Windows programs: `target\debug\app.exe` and `build\theword_view.exe`. Dual-entry play is in [`PLAN.md`](PLAN.md) and [`PLAY.txt`](PLAY.txt). The walk program `build\theword_walk.exe` is on disk at 2026-12-30 18:38:54.
+**Shelved.** The observer window and local LLM inference are shelved together and are not being advanced. This file is an archive of the observer Windows programs. Current play is `build\theword_walk.exe`; see [`PLAY.txt`](PLAY.txt).
+
+This note covers the observer Windows programs: `target\debug\app.exe` and `build\theword_view.exe`.
 
 The two settings are:
 

@@ -2,9 +2,9 @@
 
 日期：2026-12-30。读者：一个人加编码代理。
 
-本文件规划并启动一张可步行的大城市。`theword_walk.exe` 现在加载 `world_wasteland_city.scene`。36 m 圆环留给观察者，不再当作步行目标地图。
+本文件规划并启动一张可步行的大城市。`theword_walk.exe` 现在加载 `world_wasteland_city.scene`。36 m 圆环是观察者旧图，观察者已搁置，不再当作步行目标地图。
 
-类型：黑暗奇幻气质的魂类 RPG。场面：赛博朋克都市废土。操作以手柄优先。本地 LLM 继续搁置。不跑推理，不把浏览器当验收。
+类型：黑暗奇幻气质的魂类 RPG。场面：赛博朋克都市废土。操作以手柄优先。观察者和本地 LLM 推演一起搁置，不再推进。不跑推理，不把浏览器当验收。
 
 本轮新写入：
 
@@ -13,7 +13,7 @@
 - 步行树副本：`C:\World\bones-games-engine\games\theword_walk\assets\world_wasteland_city.scene`
 - 新城资产子集：`view/assets/city/` 与 `games/theword_walk/assets/city/`
 
-步行已切到新城：`theword_walk.blood` 加载 `world_wasteland_city`。观察者仍加载 `world_wasteland`。未改 `crates/`、`runs/`、观察者 Blood。未提交 git。
+步行已切到新城：`theword_walk.blood` 加载 `world_wasteland_city`。观察者旧图留在盘上，观察者已搁置。未改 `crates/`、`runs/`、观察者 Blood。未提交 git。
 
 ---
 
@@ -312,7 +312,7 @@ env-kits 废土目录当前没有 `colormap.png`。retro-urban 的路砖还指�
 - 3TD 工业/港口 DAE 未转换。
 - 部分楼仍是完整低模，不是塌楼。FBX 废墟只放了几栋。
 - 步行已切到新城。原生截图：`build\theword_walk_city_spawn.png`、`build\theword_walk_city_combat.png`、`build\theword_walk_city_station.png`。
-- 观察者仍加载旧圆环图。
+- 观察者旧圆环图留在盘上，观察者已搁置。
 
 ---
 
@@ -376,11 +376,44 @@ env-kits 废土目录当前没有 `colormap.png`。retro-urban 的路砖还指�
 
 Majadroid FBX 废墟脚印大约 50 m，不能再摆在 `x=±16` 的临街点。本轮把若干 Kenney 临街壳换成这些 FBX，并按真实脚印推离主脊。
 
-场景现为 **899** 个 entity。
+场景现为 **989** 个 entity。
+
+### 13.5 E4 街区剪影
+
+不看 HUD 也能认出至少四个街区。本轮只改剪影，不整图换废墟，HUD 钉未动。
+
+- 灰港：医院外壳、帐篷、篝火、救护车。诊所广场挪开挡视线的临街楼。截图 `build\theword_walk_e4_harbor.png`。
+- 车站枢纽：车站立面、广场柱、出租车。截图 `build\theword_walk_e4_station.png`。
+- 工业带：水塔、储罐、厂房坡顶。截图 `build\theword_walk_e4_water.png`。
+- 封锁高架：桥面、桥柱。截图 `build\theword_walk_e4_bridge.png`。
+- 商贸废墟：商场街面有空广告牌架、店面残壳和货箱。截图 `build\theword_walk_gap_mall.png`。
+- 农垦台：水塔、料斗、储罐和低太阳能板。原先挡视线的藤蔓废墟已后移。截图 `build\theword_walk_gap_farm.png`。
+
+路、车、灯、小垃圾继续 `tags=ghost`。地标楼保持实体。主路 12 m 仍可走。本轮未改 `theword_walk.blood`。
+
+### 13.6 E5 废墟替换
+
+主路两侧不再是同一栋楼重复。Majadroid FBX 废墟保持原尺寸，不按 Kenney 放大。临街重复积木换成错开的 `building-01` 到 `building-07`，并补了厂房、烟囱、民居等混合体量。
+
+- 替换前：主脊两侧是同一类完整 Kenney 商业楼。截图 `build\theword_walk_e5_before_spine_n.png`、`e5_before_ew48.png`。
+- 替换后：主脊左侧废墟、右侧中楼和藤蔓废墟错开。截图 `build\theword_walk_e5_after_spine_look.png`。
+- 替换后：`z=48` 左侧藤蔓废墟，右侧插入民居、烟囱和错开废墟。截图 `build\theword_walk_gap_ew48_look.png`。
+- 内街 `x=±72`、`z=108`、`z=132` 的重复 Kenney 商业楼已换成厂房、烟囱、料斗、储罐和错开废墟。截图 `build\theword_walk_gap_inner72.png`、`gap_z108.png`。
+- 八个地标脚本仍走到 HUD。路、车、灯、小垃圾继续 ghost。本轮未改 `theword_walk.blood`。
+
+### 13.7 hires-urban 进城
+
+从 `packs/hires-urban` 拷了 28 个已嵌 2K 贴图的 GLB 到 `view/assets/city/hires/`。Poly Haven 按真实尺寸摆，没有按 Kenney 放大。公寓立面约 52 m、厂房立面约 53 m，只作远郊地标，没有铺满每个地块。
+
+- 东郊公寓立面：`build\theword_walk_hires_east.png`
+- 西郊厂房立面：`build\theword_walk_hires_west.png`
+- 灰港出生街路灯、消防栓、盖布车、路障：`build\theword_walk_hires_spawn.png`
+- 商场街油桶：`build\theword_walk_hires_mallstreet.png`
+- 八个地标脚本仍走到 HUD。
 
 ### 13.4 同步与仍缺
 
 - 场景和 `city/` 已同步到 `games/theword_walk/assets`。步行树里误套的 `city/city` 已去掉。
-- 174 个场景引用路径都能在 `view/assets` 找到。
-- 仍缺室内、可进门洞、更多塌楼。3TD DAE 仍未转换。观察者仍加载旧圆环图。
+- 场景引用路径都能在 `view/assets` 找到。`hires-env` 里已有 glTF 立面，尚未转成可进城的内嵌 GLB。
+- 仍缺室内、可进门洞、更多塌楼。3TD DAE 仍未转换。观察者已搁置。
 - 本轮未改 `theword_walk.blood`。步行工人若改敌人出生点，需对着新的 `(0, 92)` 出生街。

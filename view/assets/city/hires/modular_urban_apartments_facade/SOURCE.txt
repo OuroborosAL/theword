@@ -1,0 +1,11 @@
+Pack: Poly Haven modular_urban_apartments_facade
+Name: Modular Urban Apartments Facade
+Source: https://polyhaven.com/a/modular_urban_apartments_facade
+API: https://api.polyhaven.com/files/modular_urban_apartments_facade
+License: CC0 1.0
+Authors: James Ray Cock
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 118215
+GLB: modular_urban_apartments_facade_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

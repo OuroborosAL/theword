@@ -1,5 +1,7 @@
 # theword_view
 
+**搁置。** 观察者和本地 LLM 推演一起搁置，不再推进。本文件只作档案。当前主线是 [`walk/README.md`](walk/README.md) 的魂类步行。
+
 Bones 只读画面层。它读取 theword 一次运行的导出，不改写任何真源。
 
 读取顺序：

@@ -1,0 +1,11 @@
+Pack: Poly Haven security_camera_01
+Name: Security Camera 01
+Source: https://polyhaven.com/a/security_camera_01
+API: https://api.polyhaven.com/files/security_camera_01
+License: CC0 1.0
+Authors: Alexander Otterbeck, Yann Kervran
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 13571
+GLB: security_camera_01_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

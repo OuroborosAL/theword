@@ -1,0 +1,12 @@
+Pack: Poly Haven power_box_01
+Name: Power Box 01
+Source: https://polyhaven.com/a/power_box_01
+API: https://api.polyhaven.com/files/power_box_01
+License: CC0 1.0
+Authors: Rico Cilliers, Yann Kervran
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 21272
+GLB: power_box_01_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

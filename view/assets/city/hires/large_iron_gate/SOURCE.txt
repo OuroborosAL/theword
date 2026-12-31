@@ -1,0 +1,12 @@
+Pack: Poly Haven large_iron_gate
+Name: Large Iron Gate
+Source: https://polyhaven.com/a/large_iron_gate
+API: https://api.polyhaven.com/files/large_iron_gate
+License: CC0 1.0
+Authors: Josh Dean
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 38140
+GLB: large_iron_gate_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

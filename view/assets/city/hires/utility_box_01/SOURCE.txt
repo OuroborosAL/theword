@@ -1,0 +1,11 @@
+Pack: Poly Haven utility_box_01
+Name: Utility Box 01
+Source: https://polyhaven.com/a/utility_box_01
+API: https://api.polyhaven.com/files/utility_box_01
+License: CC0 1.0
+Authors: James Ray Cock
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 4404
+GLB: utility_box_01_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

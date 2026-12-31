@@ -1,0 +1,11 @@
+Pack: Poly Haven fire_hydrant
+Name: Fire Hydrant
+Source: https://polyhaven.com/a/fire_hydrant
+API: https://api.polyhaven.com/files/fire_hydrant
+License: CC0 1.0
+Authors: Gonçalo Felício
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 86316
+GLB: fire_hydrant_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

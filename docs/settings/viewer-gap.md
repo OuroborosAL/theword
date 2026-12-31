@@ -1,5 +1,7 @@
 # Viewer gap: two settings
 
+**搁置。** 观察者和本地 LLM 推演一起搁置，不再推进。本文件只作档案。
+
 **Verified note, 2026-12-30 evening.** This file is a morning snapshot. Later native shots closed several gaps listed below: the 15:40 captures `build/theword_view_wasteland_50.png` and `build/theword_view_darkfantasy_50.png` show setting scenes, graybox buildings, Chinese HUD, two-decimal daylight, and a bottom line that skips ledger JSON. Still open: `strings.zh.txt` unread, Left/Right still step by eid, no `R` reload, places still on a 36 m ring, Kenney GLBs not in the scenes, dark-fantasy sky still `look=fair`. The rest of this note is unchanged.
 
 Date: 2026-12-30. Read-only review of `C:\World\theword-git\view\` and the current export contracts. Nothing in `view/` was built, run or changed for this note. The only picture evidence is the existing capture `view/build/theword_view.png` (2026-12-30 15:06).

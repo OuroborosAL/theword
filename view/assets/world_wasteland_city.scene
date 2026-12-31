@@ -5,6 +5,11 @@
 // 数据塔 approach plaza kept open around (-148, -36).
 // 中央车站 plaza kept open around (0, -150). Visual tower at (0, -170); HUD pin stays (0, -156).
 // Roads, cars, neon, clutter: tags=ghost. Buildings and ruin shells stay solid.
+// E4: 灰港帐篷篝火、商场塔楼、农场太阳能、封锁桥柱。HUD 钉未动。
+// E5: 主路两侧换成错开的 Majadroid 废墟外壳，不按 Kenney 放大。
+// E4 leftover: 商场广告牌残骸、农场水塔粮仓与低太阳能。HUD 钉未动。
+// E5 leftover: 内街、z=108、z=132 与 z=48 北侧换成错开废墟与混合体量。
+// hires-urban: 远郊公寓/厂房立面按真实尺寸摆，主路补路灯、消防栓、路障。HUD 钉未动。
 scene world_wasteland_city min=-260,-24,-260 max=260,90,260
 
 entity air
@@ -540,7 +545,7 @@ entity rd_259 at=-72,0.03,-144 scale=6 tags=ghost
   model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
 entity rd_260 at=-72,0.03,132 scale=6 tags=ghost
   model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-entity bridge_span at=-96,0.04,-168 yaw=90 scale=6 tags=ghost
+entity bridge_span at=-96,0.04,-168 yaw=90 scale=10 tags=ghost
   model file=kenney/wasteland/city-kit-roads/glb/road-bridge.glb
 entity bridge_barrier_a at=-90,0,-176 yaw=90 scale=12 tags=ghost
   model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb
@@ -554,7 +559,7 @@ entity bridge_fence at=-96,0,-180 scale=12 tags=ghost
   model file=kenney/wasteland/city-kit-roads/glb/construction-fence.glb
 
 // --- D0 灰港 spawn / 地下诊所 ---
-entity clinic_van at=18,0,62 yaw=200 scale=1.8 tags=ghost
+entity clinic_van at=16,0,64 yaw=200 scale=2.2 tags=ghost
   model file=kenney/wasteland/car-kit/glb/ambulance.glb
 entity clinic_cot at=22,0,66 yaw=90 scale=4 tags=ghost
   model file=kenney/wasteland/survival-kit/glb/bedroll.glb
@@ -563,11 +568,11 @@ entity clinic_bottle at=14,0,66 scale=10 tags=ghost
 entity clinic_lamp at=18,2.6,62
   light point power=18 range=12 color=#b8d0c8
 entity haven_0 at=-22,0,70 yaw=20 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+  model file=city/kenney/factory-tall.glb
 entity haven_1 at=-36,0,62 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
-entity haven_2 at=36,0,72 yaw=-15 scale=9
-  model file=kenney/wasteland/city-kit-commercial/glb/low-detail-building-wide-a.glb
+  model file=city/kenney/chimney-large.glb
+entity haven_2 at=36,0,72 yaw=-15 scale=2.141
+  model file=city/buildings/town-house.glb
 entity haven_neon at=-18,0,58 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#3dffd0"
 
@@ -586,25 +591,25 @@ entity stn_3 at=-51.01,0,-107.8 yaw=10
   model file=city/ruins/building-05.fbx
 entity stn_4 at=66.54,0,-99.83 yaw=-20
   model file=city/ruins/building-06.fbx
-entity stn_5 at=-42,0,-156 scale=9
-  model file=kenney/wasteland/city-kit-commercial/glb/low-detail-building-wide-a.glb
+entity stn_5 at=-42,0,-156 scale=8
+  model file=city/kenney/factory-tall.glb
 entity station_neon at=-16,0,-146 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#40c8ff"
 
 // --- D2 商贸废墟 / 废弃商场 + 黑市巷 ---
-entity mall at=156,0,-28 yaw=250 scale=12
+entity mall at=166,0,-28 yaw=270 scale=12
   model file=kenney/wasteland/city-kit-commercial/glb/low-detail-building-wide-a.glb
-entity mall_awning at=148,0,-22 yaw=250 scale=12 tags=ghost
+entity mall_awning at=154,0,-28 yaw=270 scale=10 tags=ghost
   model file=kenney/wasteland/city-kit-commercial/glb/detail-awning-wide.glb
-entity mall_wing at=168,0,-18 yaw=250 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+entity mall_wing at=176,0,-14 yaw=200 scale=8
+  model file=city/kenney/factory-tall.glb
 entity mkt_6 at=128,0,-8 yaw=90 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
-entity mkt_7 at=168,0,8 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
-entity mkt_8 at=120,0,-48.26 yaw=180 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
-entity mall_neon at=150,4.4,-28 yaw=250 tags=ghost
+  model file=city/kenney/chimney-large.glb
+entity mkt_7 at=176,0,10 yaw=20 scale=9
+  model file=city/kenney/hopper.glb
+entity mkt_8 at=120,0,-52 yaw=180 scale=8
+  model file=city/kenney/ind-e.glb
+entity mall_neon at=150,5.2,-28 yaw=270 tags=ghost
   model file=wasteland/neon_sign.txt with="high=2.4 wide=3.2 lit=1 tint=#ff3fa4"
 entity alley_box at=118,0,108 yaw=45 scale=10
   model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
@@ -614,8 +619,8 @@ entity alley_van at=108,0,118 yaw=225 scale=1.6 tags=ghost
   model file=kenney/wasteland/car-kit/glb/van.glb
 entity aly_9 at=96,0,88 scale=9
   model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
-entity aly_10 at=155.79,0,118 yaw=90 scale=7
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+entity aly_10 at=155.79,0,118 yaw=90 scale=8
+  model file=city/kenney/hopper.glb
 entity alley_neon at=118,5.2,108 yaw=45 tags=ghost
   model file=wasteland/neon_sign.txt with="high=2.8 wide=2 tint=#ff3fa4 lit=1"
 entity alley_lamp at=118,3.2,108
@@ -629,14 +634,14 @@ entity tower_screen at=-146,0,-40 yaw=45 scale=6 tags=ghost
 entity tower_scanner at=-166,0,-38 yaw=20 scale=5 tags=ghost
   model file=kenney/wasteland/factory-kit/glb/scanner-high.glb
 entity dat_11 at=-118,0,-12 yaw=90 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+  model file=city/kenney/ind-g.glb
 entity dat_12 at=-176,0,-16 scale=6 tags=ghost
   model file=kenney/wasteland/factory-kit/glb/screen-panel-wide.glb
 entity dat_13 at=-128,0,-60 yaw=180 scale=6
   model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
 entity tower_neon at=-148,3,-40 yaw=45 tags=ghost
   model file=wasteland/neon_sign.txt with="high=2.6 lit=1 tint=#40c8ff"
-entity water_tower at=-132,0,148 scale=8
+entity water_tower at=-132,0,148 scale=12
   model file=kenney/wasteland/city-kit-industrial/glb/water-tower.glb
 entity water_tank at=-118,0,140 yaw=20 scale=6
   model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
@@ -650,18 +655,18 @@ entity water_fence at=-132,0,132 tags=ghost
   model file=wasteland/fence.txt with="long=10 lean=1"
 
 // --- D4 农垦台 / 屋顶农场 ---
-entity farm_solar at=162,0,-156 yaw=90 scale=7 tags=ghost
+entity farm_solar at=160,0,-156 yaw=25 scale=5 tags=ghost
   model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
-entity farm_grass at=154,0,-148 yaw=90 scale=6 tags=ghost
+entity farm_grass at=152,0,-154 yaw=90 scale=7 tags=ghost
   model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
-entity farm_hoe at=170,0,-148 yaw=40 scale=10 tags=ghost
+entity farm_hoe at=172,0,-148 yaw=40 scale=8 tags=ghost
   model file=kenney/wasteland/survival-kit/glb/tool-hoe.glb
-entity frm_16 at=128,0,-168 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
-entity frm_17 at=176,0,-128 yaw=90 scale=6
+entity frm_16 at=128,0,-172 yaw=10 scale=8
+  model file=city/kenney/hopper.glb
+entity frm_17 at=178,0,-132 yaw=15 scale=5 tags=ghost
   model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
-entity frm_18 at=120,0,-120 yaw=180 scale=7
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+entity frm_18 at=120,0,-120 yaw=180 scale=8
+  model file=city/kenney/tank.glb
 entity farm_anvil at=148,0,-132 scale=6 tags=ghost
   model file=kenney/wasteland/survival-kit/glb/workbench-anvil.glb
 entity farm_neon at=150,5.3,-140 yaw=90 tags=ghost
@@ -675,71 +680,71 @@ entity bridge_police at=-84,0,-180 yaw=180 scale=1.6 tags=ghost
 entity bridge_cone_car at=-110,0,-186 scale=3 tags=ghost
   model file=kenney/wasteland/car-kit/glb/cone.glb
 entity brk_19 at=-60,0,-188 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+  model file=city/kenney/chimney-large.glb
 entity brk_20 at=-128,0,-188 yaw=90 scale=9
   model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
 entity brk_21 at=-56.94,0,-156.53 yaw=180 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+  model file=city/kenney/factory-tall.glb
 entity bridge_rubble at=-90,0,-190 tags=ghost
   model file=wasteland/rubble.txt with="seed=6"
 
 // --- filler blocks along streets ---
-entity blk_22 at=24,0,24 scale=8
-  model file=city/kenney/building-b.glb
-entity blk_23 at=-24,0,24 yaw=180 scale=8
-  model file=city/kenney/building-d.glb
-entity blk_24 at=24,0,-12 scale=8
-  model file=city/kenney/building-f.glb
-entity blk_25 at=-24,0,-12 yaw=180 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
-entity blk_26 at=24,0,-72 scale=8
-  model file=city/kenney/wide-b.glb
-entity blk_27 at=-24,0,-72 yaw=180 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
-entity blk_28 at=24,0,84 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
-entity blk_29 at=-24,0,84 yaw=180 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
-entity blk_30 at=96,0,24 yaw=90 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
-entity blk_31 at=-96,0,24 yaw=90 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+entity blk_22 at=56,0,16 yaw=0
+  model file=city/ruins/building-03.fbx
+entity blk_23 at=-56,0,16 yaw=180
+  model file=city/ruins/building-03.fbx
+entity blk_24 at=56,0,-8 yaw=0
+  model file=city/ruins/building-04.fbx
+entity blk_25 at=-56,0,-8 yaw=180
+  model file=city/ruins/building-04.fbx
+entity blk_26 at=56,0,-72 yaw=0
+  model file=city/ruins/building-05.fbx
+entity blk_27 at=-56,0,-72 yaw=180
+  model file=city/ruins/building-05.fbx
+entity blk_28 at=56,0,142 yaw=0
+  model file=city/ruins/building-07.fbx
+entity blk_29 at=-80,0,176 yaw=180
+  model file=city/ruins/building-07.fbx
+entity blk_30 at=96,0,24 yaw=90 scale=2.141
+  model file=city/buildings/town-house.glb
+entity blk_31 at=-112,0,24 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
 entity blk_32 at=96,0,-72 yaw=90 scale=8
   model file=city/kenney/building-g.glb
 entity blk_33 at=-96,0,-72 yaw=90 scale=7
   model file=city/kenney/ind-a.glb
-entity blk_34 at=96,0,96 yaw=90 scale=7
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
-entity blk_35 at=-96,0,96 yaw=90 scale=9
-  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity blk_34 at=100,0,96 yaw=90 scale=8
+  model file=city/kenney/ind-g.glb
+entity blk_35 at=-100,0,96 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
 entity blk_36 at=48,0,-168 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+  model file=city/kenney/hopper.glb
 entity blk_37 at=-48,0,-168 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+  model file=city/kenney/chimney-large.glb
 entity blk_38 at=48,0,156 yaw=180 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+  model file=city/kenney/factory-tall.glb
 entity blk_39 at=-48,0,156 yaw=180 scale=6
   model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
 entity blk_40 at=168,0,30.95 yaw=90 scale=2.141
   model file=city/buildings/town-house.glb
 entity blk_41 at=-168,0,32.94 yaw=90 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+  model file=city/kenney/ind-e.glb
 entity blk_42 at=168,0,-72 yaw=90 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+  model file=city/kenney/ind-a.glb
 entity blk_43 at=-168,0,-72 yaw=90 scale=7
   model file=city/kenney/ind-g.glb
-entity blk_44 at=168,0,96 yaw=90 scale=7
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+entity blk_44 at=168,0,96 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
 entity blk_45 at=-168,0,96 yaw=90 scale=9
   model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
 entity blk_46 at=120,0,35.47 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+  model file=city/kenney/ind-e.glb
 entity blk_47 at=-120,0,35.74 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+  model file=city/kenney/chimney-med.glb
 entity blk_48 at=120,0,-96 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+  model file=city/kenney/hopper.glb
 entity blk_49 at=-120,0,-96 scale=8
-  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+  model file=city/kenney/ind-c.glb
 
 // --- outskirts dressing ---
 entity out_rubble_n at=0,0,-210 tags=ghost
@@ -798,10 +803,10 @@ entity d1_ruin at=-51.13,0,-192.74 yaw=10
   model file=city/ruins/building-02.fbx
 entity d1_board at=48,0,-176 tags=ghost
   model file=city/ruins/billboards-4-types.fbx
-entity d2_wide_b at=132,0,-8 yaw=90 scale=12.174
-  model file=city/kenney/wide-b.glb
-entity d2_bldg_c at=176,0,-54.26 scale=17.917
-  model file=city/kenney/building-c.glb
+entity d2_wide_b at=128,0,-8 yaw=90 scale=9
+  model file=city/kenney/ind-a.glb
+entity d2_bldg_c at=184,0,-54 yaw=15 scale=10
+  model file=city/kenney/factory-tall.glb
 entity d2_quat at=120,0,-52 yaw=180 scale=2.552
   model file=city/buildings/quat-building.glb
 entity d2_car at=140,0,-16 yaw=90 scale=1.275 tags=ghost
@@ -882,9 +887,9 @@ entity d3_wall at=-120,0,168 scale=1.333
   model file=city/kenney/factory-wall.glb
 entity d3_catwalk at=-132,0,160 yaw=90 scale=1.995 tags=ghost
   model file=city/kenney/catwalk.glb
-entity d4_house at=132,0,-129.95 yaw=180 scale=5.047
-  model file=city/kenney/mod-house-b.glb
-entity d4_ind at=180,0,-140 yaw=90 scale=8.8
+entity d4_house at=128,0,-124 yaw=180 scale=7
+  model file=city/kenney/factory-tall.glb
+entity d4_ind at=186,0,-142 yaw=90 scale=8
   model file=city/kenney/ind-c.glb
 entity d4_crate at=150,0,-144 yaw=20 scale=0.275 tags=ghost
   model file=city/cyber/scifi-crate.glb
@@ -894,13 +899,13 @@ entity d4_fence at=168,0,-168 scale=1.528 tags=ghost
   model file=city/clutter/fence-long.glb
 entity d4_truck at=140,0,-160 yaw=90 scale=1.333 tags=ghost
   model file=city/kenney/delivery.glb
-entity d4_ruin at=188,0,-183.5 yaw=200
+entity d4_ruin at=206,0,-214 yaw=200
   model file=city/ruins/building-05.fbx
 entity d5_jeep at=-76,0,-172 yaw=180 scale=0.773 tags=ghost
   model file=city/vehicles/jeep.glb
 entity d5_miltruck at=-118,0,-176 scale=1.077 tags=ghost
   model file=city/vehicles/mil-truck.glb
-entity d5_tank at=-108,0,-192 yaw=90 scale=3.129 tags=ghost
+entity d5_tank at=-108,0,-184 yaw=90 scale=6 tags=ghost
   model file=city/cyber/tank.glb
 entity d5_barrier at=-88,0,-164 yaw=90 scale=1.371 tags=ghost
   model file=city/postapo/traffic-barrier.glb
@@ -1008,11 +1013,11 @@ entity nb_42 at=40,0,-88 scale=8.86
   model file=city/kenney/building-f.glb
 entity nb_43 at=-40,0,-88 yaw=180 scale=8.86
   model file=city/kenney/building-g.glb
-entity nb_44 at=40,0,117.26 scale=12.374
+entity nb_44 at=40,0,124 scale=12.374
   model file=city/kenney/building-h.glb
 entity nb_45 at=-40,0,118.43 yaw=180 scale=8.163
   model file=city/kenney/ind-a.glb
-entity nb_46 at=-108,0,8 yaw=90 scale=9.375
+entity nb_46 at=-120,0,8 yaw=90 scale=9.375
   model file=city/kenney/ind-g.glb
 entity nb_47 at=108,0,-88 yaw=90 scale=13.935
   model file=city/kenney/ind-j.glb
@@ -1076,105 +1081,105 @@ entity dn_6 at=-34,0,-84 yaw=90
   model file=city/ruins/building-03.fbx
 entity dn_7 at=34,0,-84 yaw=-90
   model file=city/ruins/building-04.fbx
-entity dn_8 at=-16,0,-60 yaw=90 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_9 at=16,0,-60 yaw=-90 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_10 at=-16,0,-55.13 yaw=90 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_11 at=16,0,-54.35 yaw=-90 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_12 at=-16,0,-12 yaw=90 scale=8.929
-  model file=city/kenney/building-i.glb
-entity dn_13 at=16,0,-12 yaw=-90 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_14 at=-16,0,12 yaw=90 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_15 at=16,0,12 yaw=-90 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_16 at=-16,0,36 yaw=90 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_17 at=16,0,32.48 yaw=-90 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_18 at=-16,0,60 yaw=90 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_19 at=16,0,61.95 yaw=-90 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_20 at=-16,0,84 yaw=90 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_21 at=18.74,0,84 yaw=-90 scale=8.743
-  model file=city/kenney/mod-house-a.glb
-entity dn_22 at=-16,0,108 yaw=90 scale=2.552
-  model file=city/buildings/quat-building.glb
-entity dn_23 at=16,0,108 yaw=-90 scale=2.818
-  model file=city/buildings/big-building.glb
-entity dn_24 at=-16,0,117.96 yaw=90 scale=8.929
-  model file=city/kenney/building-i.glb
-entity dn_25 at=16,0,113.65 yaw=-90 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_26 at=-16,0,156 yaw=90 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_27 at=16,0,156 yaw=-90 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_28 at=56,0,-158.33 yaw=90 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_29 at=88,0,-157.95 yaw=-90 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_30 at=56,0,-132 yaw=90 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_31 at=88,0,-128.48 yaw=-90 scale=6.048
-  model file=city/kenney/building-n.glb
+entity dn_8 at=-52,0,-72 yaw=90
+  model file=city/ruins/building-01.fbx
+entity dn_9 at=52,0,-84 yaw=-90
+  model file=city/ruins/building-06.fbx
+entity dn_10 at=-54,0,-88 yaw=80
+  model file=city/ruins/building-02.fbx
+entity dn_11 at=54,0,-72 yaw=-80
+  model file=city/ruins/building-01.fbx
+entity dn_12 at=-52,0,0 yaw=90
+  model file=city/ruins/building-03.fbx
+entity dn_13 at=54,0,0 yaw=-90
+  model file=city/ruins/building-02.fbx
+entity dn_14 at=-54,0,12 yaw=100
+  model file=city/ruins/building-04.fbx
+entity dn_15 at=54,0,12 yaw=-100
+  model file=city/ruins/building-03.fbx
+entity dn_16 at=-52,0,16 yaw=90
+  model file=city/ruins/building-05.fbx
+entity dn_17 at=52,0,16 yaw=-90
+  model file=city/ruins/building-04.fbx
+entity dn_18 at=-80,0,176 yaw=90
+  model file=city/ruins/building-07.fbx
+entity dn_19 at=54,0,16 yaw=-90
+  model file=city/ruins/building-05.fbx
+entity dn_20 at=-88,0,188 yaw=90
+  model file=city/ruins/building-06.fbx
+entity dn_21 at=54,0,150 yaw=-90
+  model file=city/ruins/building-07.fbx
+entity dn_22 at=-20,0,108 yaw=90 scale=8
+  model file=city/kenney/chimney-large.glb
+entity dn_23 at=72,0,168 yaw=-90
+  model file=city/ruins/building-06.fbx
+entity dn_24 at=-88,0,176 yaw=90
+  model file=city/ruins/building-01.fbx
+entity dn_25 at=72,0,168 yaw=-90
+  model file=city/ruins/building-01.fbx
+entity dn_26 at=-72,0,168 yaw=90
+  model file=city/ruins/building-02.fbx
+entity dn_27 at=54,0,156 yaw=-90
+  model file=city/ruins/building-02.fbx
+entity dn_28 at=52,0,-160 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_29 at=92,0,-158 yaw=-90 scale=9
+  model file=city/kenney/chimney-large.glb
+entity dn_30 at=52,0,-126 yaw=90 scale=7
+  model file=city/kenney/hopper.glb
+entity dn_31 at=92,0,-128 yaw=-90 scale=8
+  model file=city/kenney/ind-a.glb
 entity dn_32 at=38.17,0,-108 yaw=90
   model file=city/ruins/building-05.fbx
-entity dn_33 at=88,0,-108 yaw=-90 scale=7.489
-  model file=city/kenney/building-l.glb
+entity dn_33 at=92,0,-108 yaw=-90 scale=8
+  model file=city/kenney/tank.glb
 entity dn_34 at=40,0,-84 yaw=90
   model file=city/ruins/building-06.fbx
-entity dn_35 at=88,0,-84 yaw=-90 scale=2.818
-  model file=city/buildings/big-building.glb
-entity dn_36 at=56,0,-60 yaw=90 scale=8.929
-  model file=city/kenney/building-i.glb
-entity dn_37 at=88,0,-60 yaw=-90 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_38 at=56,0,-55.13 yaw=90 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_39 at=88,0,-49.63 yaw=-90 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_40 at=56,0,-12 yaw=90 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_41 at=88,0,-12 yaw=-90 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_42 at=56,0,12 yaw=90 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_43 at=88,0,12 yaw=-90 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_44 at=56,0,33.67 yaw=90 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_45 at=89.24,0,34.71 yaw=-90 scale=8.743
-  model file=city/kenney/mod-house-a.glb
-entity dn_46 at=40,0,80 yaw=90
-  model file=city/ruins/building-07.fbx
-entity dn_47 at=104,0,80 yaw=-90
-  model file=city/ruins/building-01.fbx
-entity dn_48 at=56,0,84 yaw=90 scale=8.929
-  model file=city/kenney/building-i.glb
-entity dn_49 at=88,0,84 yaw=-90 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_50 at=56,0,108 yaw=90 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_51 at=88,0,108 yaw=-90 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_52 at=56,0,120.35 yaw=90 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_53 at=88,0,116.48 yaw=-90 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_54 at=56,0,156 yaw=90 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_55 at=88,0,156 yaw=-90 scale=10.909
-  model file=city/kenney/wide-a.glb
+entity dn_35 at=92,0,-84 yaw=-90 scale=8
+  model file=city/kenney/chimney-med.glb
+entity dn_36 at=52,0,-60 yaw=90 scale=8
+  model file=city/kenney/ind-e.glb
+entity dn_37 at=92,0,-60 yaw=-90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_38 at=52,0,-52 yaw=90 scale=7
+  model file=city/kenney/hopper.glb
+entity dn_39 at=92,0,-54 yaw=-90 scale=7
+  model file=city/kenney/ind-c.glb
+entity dn_40 at=52,0,-12 yaw=90 scale=8
+  model file=city/kenney/chimney-large.glb
+entity dn_41 at=92,0,-12 yaw=-90 scale=8
+  model file=city/kenney/ind-g.glb
+entity dn_42 at=52,0,12 yaw=90 scale=7
+  model file=city/kenney/tank.glb
+entity dn_43 at=92,0,12 yaw=-90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_44 at=56,0,8 yaw=90
+  model file=city/ruins/building-03.fbx
+entity dn_45 at=90,0,8 yaw=-90
+  model file=city/ruins/building-04.fbx
+entity dn_46 at=36,0,82 yaw=12
+  model file=city/ruins/building-04.fbx
+entity dn_47 at=108,0,92 yaw=-18
+  model file=city/ruins/building-04.fbx
+entity dn_48 at=56,0,84 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_49 at=88,0,84 yaw=-90 scale=9
+  model file=city/kenney/chimney-large.glb
+entity dn_50 at=52,0,124 yaw=90 scale=8
+  model file=city/kenney/ind-b.glb
+entity dn_51 at=92,0,122 yaw=-90 scale=8
+  model file=city/kenney/hopper.glb
+entity dn_52 at=52,0,120 yaw=90 scale=5
+  model file=city/kenney/chimney-med.glb
+entity dn_53 at=92,0,126 yaw=-90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_54 at=52,0,156 yaw=90 scale=8
+  model file=city/kenney/ind-e.glb
+entity dn_55 at=92,0,156 yaw=-90 scale=9
+  model file=city/kenney/chimney-large.glb
 entity dn_56 at=128,0,-158.33 yaw=90 scale=10.596
   model file=city/kenney/mod-tower-b.glb
-entity dn_57 at=161.24,0,-157.29 yaw=-90 scale=8.743
+entity dn_57 at=182,0,-176 yaw=-90 scale=8.743
   model file=city/kenney/mod-house-a.glb
 entity dn_58 at=128,0,-129.57 yaw=90 scale=2.552
   model file=city/buildings/quat-building.glb
@@ -1204,22 +1209,22 @@ entity dn_70 at=128,0,12 yaw=90 scale=2.552
   model file=city/buildings/quat-building.glb
 entity dn_71 at=160,0,12 yaw=-90 scale=2.818
   model file=city/buildings/big-building.glb
-entity dn_72 at=128,0,33.96 yaw=90 scale=8.929
-  model file=city/kenney/building-i.glb
-entity dn_73 at=160,0,29.65 yaw=-90 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_74 at=128,0,67.13 yaw=90 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_75 at=160,0,61.63 yaw=-90 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_76 at=128,0,84 yaw=90 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_77 at=160,0,84 yaw=-90 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_78 at=128,0,108 yaw=90 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_79 at=160,0,108 yaw=-90 scale=10.909
-  model file=city/kenney/wide-a.glb
+entity dn_72 at=128,0,33.96 yaw=90 scale=10
+  model file=city/kenney/chimney-large.glb
+entity dn_73 at=160,0,29.65 yaw=-90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_74 at=124,0,72 yaw=90 scale=8
+  model file=city/kenney/hopper.glb
+entity dn_75 at=164,0,68 yaw=-90 scale=8
+  model file=city/kenney/ind-e.glb
+entity dn_76 at=128,0,84 yaw=90 scale=2.141
+  model file=city/buildings/town-house.glb
+entity dn_77 at=160,0,84 yaw=-90 scale=8
+  model file=city/kenney/ind-a.glb
+entity dn_78 at=124,0,108 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_79 at=164,0,108 yaw=-90 scale=8
+  model file=city/kenney/hopper.glb
 entity dn_80 at=128,0,117.67 yaw=90 scale=10.596
   model file=city/kenney/mod-tower-b.glb
 entity dn_81 at=161.24,0,118.71 yaw=-90 scale=8.743
@@ -1228,18 +1233,18 @@ entity dn_82 at=128,0,156 yaw=90 scale=2.552
   model file=city/buildings/quat-building.glb
 entity dn_83 at=160,0,156 yaw=-90 scale=2.818
   model file=city/buildings/big-building.glb
-entity dn_84 at=-88,0,-160.29 yaw=90 scale=7.483
+entity dn_84 at=-72,0,-176 yaw=90 scale=7.483
   model file=city/kenney/ind-b.glb
 entity dn_85 at=-56,0,-156 yaw=-90 scale=5
   model file=city/kenney/factory-tall.glb
-entity dn_86 at=-95.36,0,-132 yaw=90 scale=11.983
-  model file=city/kenney/ind-o.glb
-entity dn_87 at=-56,0,-130.3 yaw=-90 scale=7.9
-  model file=city/kenney/ind-m.glb
-entity dn_88 at=-88,0,-108 yaw=90 scale=14.235
-  model file=city/kenney/ind-k.glb
-entity dn_89 at=-48.22,0,-108 yaw=-90 scale=16.359
-  model file=city/kenney/ind-h.glb
+entity dn_86 at=-96,0,-132 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_87 at=-52,0,-130 yaw=-90 scale=8
+  model file=city/kenney/chimney-large.glb
+entity dn_88 at=-96,0,-108 yaw=90 scale=8
+  model file=city/kenney/hopper.glb
+entity dn_89 at=-50,0,-108 yaw=-90 scale=8
+  model file=city/kenney/tank.glb
 entity dn_90 at=-95.36,0,-84 yaw=90 scale=11.983
   model file=city/kenney/ind-o.glb
 entity dn_91 at=-56,0,-84 yaw=-90 scale=5
@@ -1252,14 +1257,14 @@ entity dn_94 at=-88,0,-52.2 yaw=90 scale=5.714
   model file=city/kenney/ind-f.glb
 entity dn_95 at=-48.22,0,-45.81 yaw=-90 scale=16.359
   model file=city/kenney/ind-h.glb
-entity dn_96 at=-88,0,-12 yaw=90 scale=14.235
-  model file=city/kenney/ind-k.glb
-entity dn_97 at=-56,0,-12 yaw=-90 scale=7.9
-  model file=city/kenney/ind-m.glb
-entity dn_98 at=-95.36,0,12 yaw=90 scale=11.983
-  model file=city/kenney/ind-o.glb
-entity dn_99 at=-56,0,12 yaw=-90 scale=5
+entity dn_96 at=-96,0,-12 yaw=90 scale=8
+  model file=city/kenney/chimney-med.glb
+entity dn_97 at=-52,0,-12 yaw=-90 scale=8
+  model file=city/kenney/ind-a.glb
+entity dn_98 at=-96,0,12 yaw=90 scale=8
   model file=city/kenney/factory-tall.glb
+entity dn_99 at=-52,0,12 yaw=-90 scale=7
+  model file=city/kenney/hopper.glb
 entity dn_100 at=-88,0,31.71 yaw=90 scale=7.483
   model file=city/kenney/ind-b.glb
 entity dn_101 at=-56,0,35.75 yaw=-90 scale=8.483
@@ -1268,25 +1273,25 @@ entity dn_102 at=-88,0,60 yaw=90 scale=5.714
   model file=city/kenney/ind-f.glb
 entity dn_103 at=-48.22,0,76.81 yaw=-90 scale=16.359
   model file=city/kenney/ind-h.glb
-entity dn_104 at=-88,0,84 yaw=90 scale=14.235
-  model file=city/kenney/ind-k.glb
-entity dn_105 at=-56,0,84 yaw=-90 scale=7.9
-  model file=city/kenney/ind-m.glb
-entity dn_106 at=-95.36,0,108 yaw=90 scale=11.983
-  model file=city/kenney/ind-o.glb
-entity dn_107 at=-56,0,108 yaw=-90 scale=5
+entity dn_104 at=-96,0,84 yaw=90 scale=8
+  model file=city/kenney/chimney-large.glb
+entity dn_105 at=-52,0,84 yaw=-90 scale=8
+  model file=city/kenney/ind-e.glb
+entity dn_106 at=-96,0,108 yaw=90 scale=8
+  model file=city/kenney/tank.glb
+entity dn_107 at=-52,0,108 yaw=-90 scale=8
   model file=city/kenney/factory-tall.glb
-entity dn_108 at=-88,0,115.71 yaw=90 scale=7.483
-  model file=city/kenney/ind-b.glb
-entity dn_109 at=-56,0,119.75 yaw=-90 scale=8.483
-  model file=city/kenney/ind-d.glb
+entity dn_108 at=-96,0,118 yaw=90 scale=8
+  model file=city/kenney/hopper.glb
+entity dn_109 at=-52,0,120 yaw=-90 scale=8
+  model file=city/kenney/chimney-med.glb
 entity dn_110 at=-88,0,156 yaw=90 scale=5.714
   model file=city/kenney/ind-f.glb
 entity dn_111 at=-48.22,0,160.81 yaw=-90 scale=16.359
   model file=city/kenney/ind-h.glb
 entity dn_112 at=-160,0,-161.77 yaw=90 scale=14.235
   model file=city/kenney/ind-k.glb
-entity dn_113 at=-120.22,0,-156 yaw=-90 scale=16.359
+entity dn_113 at=-120.22,0,-190 yaw=-90 scale=16.359
   model file=city/kenney/ind-h.glb
 entity dn_114 at=-160,0,-132 yaw=90 scale=5.714
   model file=city/kenney/ind-f.glb
@@ -1322,10 +1327,10 @@ entity dn_131 at=-160,0,84 yaw=90 scale=5
   model file=city/kenney/factory-tall.glb
 entity dn_132 at=-128,0,84 yaw=-90 scale=7.483
   model file=city/kenney/ind-b.glb
-entity dn_133 at=-160,0,108 yaw=90 scale=8.483
-  model file=city/kenney/ind-d.glb
-entity dn_134 at=-128,0,108 yaw=-90 scale=5.714
-  model file=city/kenney/ind-f.glb
+entity dn_133 at=-164,0,108 yaw=90 scale=8
+  model file=city/kenney/ind-a.glb
+entity dn_134 at=-124,0,108 yaw=-90 scale=8
+  model file=city/kenney/chimney-med.glb
 entity dn_135 at=-167.78,0,103.19 yaw=90 scale=16.359
   model file=city/kenney/ind-h.glb
 entity dn_136 at=-128,0,114.23 yaw=-90 scale=14.235
@@ -1342,54 +1347,54 @@ entity dn_141 at=-131.75,0,32 yaw=180 scale=8.483
   model file=city/kenney/ind-d.glb
 entity dn_142 at=-127.8,0,64 scale=5.714
   model file=city/kenney/ind-f.glb
-entity dn_143 at=-108,0,32 yaw=180 scale=16.359
+entity dn_143 at=-124,0,16 yaw=180 scale=16.359
   model file=city/kenney/ind-h.glb
-entity dn_144 at=-108,0,64 scale=14.235
-  model file=city/kenney/ind-k.glb
+entity dn_144 at=-112,0,72 yaw=-12 scale=8
+  model file=city/kenney/factory-tall.glb
 entity dn_145 at=-85.7,0,32 yaw=180 scale=7.9
   model file=city/kenney/ind-m.glb
-entity dn_146 at=-84,0,64 scale=11.983
-  model file=city/kenney/ind-o.glb
-entity dn_147 at=-58.37,0,32 yaw=180 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_148 at=-60,0,64 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_149 at=-36,0,32 yaw=180 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_150 at=-36,0,64 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_151 at=-13.95,0,32 yaw=180 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_152 at=-15.83,0,64 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_153 at=13.29,0,30.76 yaw=180 scale=8.743
-  model file=city/kenney/mod-house-a.glb
-entity dn_154 at=14.43,0,64 scale=2.552
+entity dn_146 at=-88,0,72 yaw=8 scale=8
+  model file=city/kenney/hopper.glb
+entity dn_147 at=-58,0,8 yaw=180
+  model file=city/ruins/building-06.fbx
+entity dn_148 at=-80,0,176 yaw=0
+  model file=city/ruins/building-05.fbx
+entity dn_149 at=-36,0,8 yaw=180
+  model file=city/ruins/building-01.fbx
+entity dn_150 at=-36,0,176 yaw=0
+  model file=city/ruins/building-07.fbx
+entity dn_151 at=-48,0,6 yaw=180
+  model file=city/ruins/building-02.fbx
+entity dn_152 at=-80,0,176 yaw=0
+  model file=city/ruins/building-06.fbx
+entity dn_153 at=48,0,6 yaw=180
+  model file=city/ruins/building-03.fbx
+entity dn_154 at=34,0,78 scale=2.552
   model file=city/buildings/quat-building.glb
-entity dn_155 at=36,0,32 yaw=180 scale=2.818
-  model file=city/buildings/big-building.glb
-entity dn_156 at=36,0,64 scale=8.929
-  model file=city/kenney/building-i.glb
-entity dn_157 at=53.65,0,32 yaw=180 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_158 at=52.87,0,64 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_159 at=85.63,0,32 yaw=180 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_160 at=84,0,64 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_161 at=108,0,32 yaw=180 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_162 at=108,0,64 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_163 at=130.05,0,32 yaw=180 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_164 at=129.67,0,64 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_165 at=157.29,0,30.76 yaw=180 scale=8.743
-  model file=city/kenney/mod-house-a.glb
-entity dn_166 at=158.43,0,64 scale=2.552
-  model file=city/buildings/quat-building.glb
+entity dn_155 at=36,0,8 yaw=180
+  model file=city/ruins/building-04.fbx
+entity dn_156 at=36,0,142 yaw=0
+  model file=city/ruins/building-01.fbx
+entity dn_157 at=54,0,8 yaw=180
+  model file=city/ruins/building-05.fbx
+entity dn_158 at=53,0,160 yaw=0
+  model file=city/ruins/building-02.fbx
+entity dn_159 at=86,0,8 yaw=180
+  model file=city/ruins/building-07.fbx
+entity dn_160 at=84,0,142 yaw=0
+  model file=city/ruins/building-03.fbx
+entity dn_161 at=96,0,8 yaw=180
+  model file=city/ruins/building-06.fbx
+entity dn_162 at=108,0,142 yaw=0
+  model file=city/ruins/building-04.fbx
+entity dn_163 at=110,0,8 yaw=180
+  model file=city/ruins/building-01.fbx
+entity dn_164 at=110,0,142 yaw=0
+  model file=city/ruins/building-05.fbx
+entity dn_165 at=180,0,96 yaw=180
+  model file=city/ruins/building-02.fbx
+entity dn_166 at=176,0,142 yaw=0
+  model file=city/ruins/building-07.fbx
 entity dn_170 at=-108,0,-52 yaw=180 scale=11.983
   model file=city/kenney/ind-o.glb
 entity dn_171 at=-108,0,-20 scale=5
@@ -1436,7 +1441,7 @@ entity dn_191 at=128.87,0,-20 scale=2.818
   model file=city/buildings/big-building.glb
 entity dn_192 at=158.04,0,-52 yaw=180 scale=8.929
   model file=city/kenney/building-i.glb
-entity dn_193 at=162.35,0,-20 scale=9.451
+entity dn_193 at=176,0,-8 scale=9.451
   model file=city/kenney/building-j.glb
 entity dn_194 at=-163.09,0,-160 yaw=180 scale=11.983
   model file=city/kenney/ind-o.glb
@@ -1446,11 +1451,11 @@ entity dn_196 at=-127.7,0,-160 yaw=180 scale=7.483
   model file=city/kenney/ind-b.glb
 entity dn_197 at=-131.75,0,-128 scale=8.483
   model file=city/kenney/ind-d.glb
-entity dn_198 at=-108,0,-160 yaw=180 scale=5.714
+entity dn_198 at=-124,0,-176 yaw=180 scale=5.714
   model file=city/kenney/ind-f.glb
 entity dn_199 at=-108,0,-128 scale=16.359
   model file=city/kenney/ind-h.glb
-entity dn_200 at=-89.77,0,-160 yaw=180 scale=14.235
+entity dn_200 at=-64,0,-176 yaw=180 scale=14.235
   model file=city/kenney/ind-k.glb
 entity dn_201 at=-85.7,0,-128 scale=7.9
   model file=city/kenney/ind-m.glb
@@ -1490,10 +1495,10 @@ entity dn_218 at=124.87,0,-160 yaw=180 scale=10.204
   model file=city/kenney/building-k.glb
 entity dn_219 at=130.37,0,-128 scale=7.489
   model file=city/kenney/building-l.glb
-entity dn_220 at=156,0,-160 yaw=180 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_221 at=159.52,0,-128 scale=6.048
-  model file=city/kenney/building-n.glb
+entity dn_220 at=184,0,-148 yaw=180 scale=8
+  model file=city/kenney/chimney-med.glb
+entity dn_221 at=176,0,-124 yaw=0 scale=7
+  model file=city/kenney/ind-e.glb
 entity dn_222 at=-160.2,0,116 yaw=180 scale=5.714
   model file=city/kenney/ind-f.glb
 entity dn_223 at=-156,0,148 scale=16.359
@@ -1510,49 +1515,49 @@ entity dn_228 at=-88.29,0,116 yaw=180 scale=7.483
   model file=city/kenney/ind-b.glb
 entity dn_229 at=-84.25,0,148 scale=8.483
   model file=city/kenney/ind-d.glb
-entity dn_230 at=-52.87,0,116 yaw=180 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_231 at=-58.37,0,148 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_232 at=-36,0,116 yaw=180 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_233 at=-36,0,148 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_234 at=-12,0,116 yaw=180 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_235 at=-13.95,0,148 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_236 at=14.33,0,116 yaw=180 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_237 at=13.29,0,149.24 scale=8.743
-  model file=city/kenney/mod-house-a.glb
-entity dn_238 at=36,0,116 yaw=180 scale=2.552
-  model file=city/buildings/quat-building.glb
-entity dn_239 at=36,0,148 scale=2.818
-  model file=city/buildings/big-building.glb
-entity dn_240 at=57.96,0,116 yaw=180 scale=8.929
-  model file=city/kenney/building-i.glb
-entity dn_241 at=53.65,0,148 scale=9.451
-  model file=city/kenney/building-j.glb
-entity dn_242 at=91.13,0,116 yaw=180 scale=10.204
-  model file=city/kenney/building-k.glb
-entity dn_243 at=85.63,0,148 scale=7.489
-  model file=city/kenney/building-l.glb
-entity dn_244 at=108,0,116 yaw=180 scale=5.079
-  model file=city/kenney/building-m.glb
-entity dn_245 at=108,0,148 scale=6.048
-  model file=city/kenney/building-n.glb
-entity dn_246 at=132,0,116 yaw=180 scale=6
-  model file=city/kenney/low-a.glb
-entity dn_247 at=130.05,0,148 scale=10.909
-  model file=city/kenney/wide-a.glb
-entity dn_248 at=158.33,0,116 yaw=180 scale=10.596
-  model file=city/kenney/mod-tower-b.glb
-entity dn_249 at=157.29,0,149.24 scale=8.743
-  model file=city/kenney/mod-house-a.glb
+entity dn_230 at=-52,0,118 yaw=180 scale=8
+  model file=city/kenney/ind-c.glb
+entity dn_231 at=-56,0,150 yaw=0 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_232 at=-36,0,118 yaw=180 scale=8
+  model file=city/kenney/hopper.glb
+entity dn_233 at=-36,0,150 yaw=0 scale=9
+  model file=city/kenney/chimney-large.glb
+entity dn_234 at=-16,0,120 yaw=180 scale=5
+  model file=city/kenney/tank.glb
+entity dn_235 at=-16,0,150 yaw=0 scale=8
+  model file=city/kenney/ind-e.glb
+entity dn_236 at=16,0,120 yaw=180 scale=5
+  model file=city/kenney/factory-tall.glb
+entity dn_237 at=16,0,150 yaw=0 scale=8
+  model file=city/kenney/chimney-med.glb
+entity dn_238 at=48,0,120 yaw=180 scale=5
+  model file=city/kenney/ind-a.glb
+entity dn_239 at=36,0,150 yaw=0 scale=8
+  model file=city/kenney/hopper.glb
+entity dn_240 at=56,0,120 yaw=180 scale=5
+  model file=city/kenney/chimney-large.glb
+entity dn_241 at=56,0,150 yaw=0 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_242 at=92,0,118 yaw=180 scale=8
+  model file=city/kenney/ind-g.glb
+entity dn_243 at=92,0,150 yaw=0 scale=8
+  model file=city/kenney/tank.glb
+entity dn_244 at=112,0,120 yaw=180 scale=5
+  model file=city/kenney/hopper.glb
+entity dn_245 at=112,0,150 yaw=0 scale=8
+  model file=city/kenney/chimney-med.glb
+entity dn_246 at=128,0,118 yaw=180 scale=8
+  model file=city/kenney/factory-tall.glb
+entity dn_247 at=128,0,150 yaw=0 scale=8
+  model file=city/kenney/ind-b.glb
+entity dn_248 at=164,0,118 yaw=180 scale=8
+  model file=city/kenney/chimney-large.glb
+entity dn_249 at=164,0,150 yaw=0 scale=8
+  model file=city/kenney/hopper.glb
 entity dn_250 at=-40.44,0,92.96 yaw=20
   model file=city/ruins/building-01.fbx
-entity dn_251 at=47.25,0,99.71 yaw=-20
+entity dn_251 at=47.25,0,190 yaw=-20
   model file=city/ruins/building-02.fbx
 entity dn_252 at=37.36,0,-80 yaw=10
   model file=city/ruins/building-03.fbx
@@ -1560,7 +1565,7 @@ entity dn_253 at=-41.6,0,-80 yaw=190
   model file=city/ruins/building-04.fbx
 entity dn_254 at=104,0,16 yaw=90
   model file=city/ruins/building-05.fbx
-entity dn_255 at=-104,0,11 yaw=90
+entity dn_255 at=-176,0,11 yaw=90
   model file=city/ruins/building-06.fbx
 entity dn_256 at=104.67,0,-100
   model file=city/ruins/building-07.fbx
@@ -1834,3 +1839,191 @@ entity stn_yard_barrel at=16,0,-142 tags=ghost
   model file=city/postapo/barrel.glb
 entity stn_yard_bags at=-16,0,-140 yaw=30 tags=ghost
   model file=city/postapo/trash-bags.glb
+
+// E4 district silhouettes. Landmark pins stay. Roads stay 12 m.
+entity e4_mall_tower at=182,0,-40 yaw=270 scale=11
+  model file=city/kenney/skyscraper-b.glb
+entity e4_farm_solar_b at=174,0,-150 yaw=70 scale=5 tags=ghost
+  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity e4_farm_solar_c at=158,0,-168 yaw=0 scale=5 tags=ghost
+  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity e4_farm_grass_b at=152,0,-156 yaw=90 scale=6 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity e4_farm_grass_c at=170,0,-166 yaw=20 scale=6 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity e4_bridge_p1 at=-90,0,-168 scale=14
+  model file=city/kenney/pillar-long.glb
+entity e4_bridge_p2 at=-102,0,-168 scale=14
+  model file=city/kenney/pillar-long.glb
+entity e4_bridge_p3 at=-90,0,-176 scale=14
+  model file=city/kenney/pillar-long.glb
+entity e4_bridge_p4 at=-102,0,-176 scale=14
+  model file=city/kenney/pillar-long.glb
+entity e4_haven_tent at=-10,0,80 yaw=200 scale=0.32 tags=ghost
+  model file=city/clutter/tent.glb
+entity e4_haven_fire at=-8,0,76 scale=0.7 tags=ghost
+  model file=city/clutter/bonfire.glb
+
+// E5 mixed near-road masses. Different silhouettes, still off the 12 m road.
+entity e5_mix_w1 at=-20,0,0 yaw=90 scale=8
+  model file=city/kenney/factory-tall.glb
+entity e5_mix_e1 at=20,0,24 scale=10
+  model file=city/kenney/chimney-large.glb
+entity e5_mix_w2 at=-20,0,-48 yaw=90
+  model file=city/kenney/ind-e.glb
+entity e5_mix_e2 at=20,0,-48 yaw=-90
+  model file=city/buildings/town-house.glb
+entity e5_mix_w3 at=-20,0,120 yaw=90
+  model file=city/kenney/chimney-med.glb
+entity e5_mix_e3 at=20,0,120 yaw=-90
+  model file=city/kenney/factory-tall.glb
+entity e5_mix_s1 at=24,0,34 yaw=180
+  model file=city/kenney/ind-a.glb
+entity e5_mix_n1 at=72,0,68 yaw=12 scale=8
+  model file=city/kenney/tank.glb
+entity e5_mix_s2 at=96,0,34 yaw=180
+  model file=city/buildings/town-house.glb
+entity e5_mix_n2 at=128,0,70 yaw=-8 scale=8
+  model file=city/kenney/factory-tall.glb
+entity e5_mix_s3 at=-72,0,34 yaw=180
+  model file=city/kenney/factory-tall.glb
+entity e5_mix_n3 at=-96,0,70 yaw=10 scale=8
+  model file=city/kenney/chimney-med.glb
+
+// E4/E5 leftover dressing. Landmark pins stay. Majadroid FBX keep native scale.
+entity gap_mall_board_a at=154,0,-20 yaw=270 scale=1.6 tags=ghost
+  model file=city/ruins/billboards-4-types.fbx
+entity gap_mall_board_b at=154,2.4,-34 yaw=270 scale=1.4 tags=ghost
+  model file=city/ruins/billboards-4-types.fbx
+entity gap_mall_wreck at=172,0,-12 yaw=20
+  model file=city/ruins/wreckage-3-types.fbx
+entity gap_mall_stairs at=158,0,-18 yaw=270 tags=ghost
+  model file=city/ruins/fire-stairs.fbx
+entity gap_mall_screen at=154,0,-28 yaw=270 scale=6 tags=ghost
+  model file=kenney/wasteland/factory-kit/glb/screen-panel-wide.glb
+entity gap_mall_sign at=152,0,-16 yaw=250 scale=1.3 tags=ghost
+  model file=city/cyber/signs.glb
+entity gap_mall_boxes at=151,0,-34 yaw=20 scale=0.6 tags=ghost
+  model file=city/clutter/boxes.glb
+entity gap_mall_barrier at=151,0,-24 yaw=90 scale=1.4 tags=ghost
+  model file=city/postapo/traffic-barrier.glb
+entity gap_mall_neon at=154,6.2,-28 yaw=270 tags=ghost
+  model file=wasteland/neon_sign.txt with="high=3.2 wide=4.2 lit=1 tint=#ff3fa4"
+entity gap_farm_wtower at=170,0,-166 scale=11
+  model file=kenney/wasteland/city-kit-industrial/glb/water-tower.glb
+entity gap_farm_tank_a at=186,0,-164 yaw=20 scale=7
+  model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
+entity gap_farm_tank_b at=186,0,-176 yaw=-15 scale=7
+  model file=city/kenney/tank.glb
+entity gap_farm_hopper at=164,0,-170 yaw=10 scale=8
+  model file=city/kenney/hopper.glb
+entity gap_farm_solar_d at=160,0,-160 yaw=40 scale=4.5 tags=ghost
+  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity gap_farm_grass_d at=154,0,-162 yaw=15 scale=6 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity gap_farm_grass_e at=166,0,-152 yaw=80 scale=6 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity gap_farm_fence at=152,0,-168 yaw=90 scale=1.6 tags=ghost
+  model file=city/clutter/fence-long.glb
+entity gap_farm_crates at=150,0,-146 yaw=25 scale=0.55 tags=ghost
+  model file=city/clutter/boxes.glb
+entity gap_z48_board at=64,0,62 yaw=180 scale=2.4 tags=ghost
+  model file=city/ruins/billboards-4-types.fbx
+entity gap_z48_wreck at=80,0,64 yaw=30 tags=ghost
+  model file=city/ruins/wreckage-3-types.fbx
+entity gap_z48_chimney at=48,0,70 yaw=0 scale=8
+  model file=city/kenney/chimney-med.glb
+entity gap_z48_factory at=100,0,70 yaw=180 scale=8
+  model file=city/kenney/factory-tall.glb
+entity gap_inner_ruin_e at=108,0,8 yaw=12
+  model file=city/ruins/building-04.fbx
+entity gap_inner_ruin_w at=-108,0,12 yaw=200
+  model file=city/ruins/building-04.fbx
+entity gap_z132_ruin at=108,0,168 yaw=8
+  model file=city/ruins/building-04.fbx
+entity gap_z108_ruin at=-112,0,88 yaw=190 scale=8
+  model file=city/kenney/factory-tall.glb
+
+// hires-urban subset. Real-world scale. Facades sparingly. Street props ghost.
+entity hires_apt_e at=176,0,-80 yaw=90
+  model file=city/hires/modular_urban_apartments_facade/modular_urban_apartments_facade_2k.glb
+entity hires_fac_w at=-176,0,-80 yaw=90
+  model file=city/hires/modular_factory_facade/modular_factory_facade_2k.glb
+entity hires_apt_n at=108,0,-188 yaw=0
+  model file=city/hires/modular_urban_apartments_facade/modular_urban_apartments_facade_2k.glb
+entity hires_escape_e at=172,0,-62 yaw=90
+  model file=city/hires/modular_fire_escape/modular_fire_escape_2k.glb
+entity hires_shutter_e at=172.4,0,-70 yaw=90
+  model file=city/hires/rollershutter_door/rollershutter_door_2k.glb
+entity hires_ac_e at=172.2,4.2,-74 yaw=90 tags=ghost
+  model file=city/hires/exterior_aircon_unit/exterior_aircon_unit_2k.glb
+entity hires_gate_w at=-168,0,-62 yaw=90
+  model file=city/hires/large_iron_gate/large_iron_gate_2k.glb
+entity hires_fence_w at=-170,0,-96 yaw=90
+  model file=city/hires/modular_chainlink_fence/modular_chainlink_fence_2k.glb
+entity hires_shutter_w at=-172.2,0,-70 yaw=-90
+  model file=city/hires/rollershutter_window_01/rollershutter_window_01_2k.glb
+entity hires_gen_w at=-168,0,-100 yaw=20
+  model file=city/hires/portable_generator/portable_generator_2k.glb
+entity hires_pipes_w at=-169,0,-88 yaw=90 tags=ghost
+  model file=city/hires/modular_industrial_pipes_01/modular_industrial_pipes_01_2k.glb
+entity hires_lamp_spawn_e at=8,0,80 yaw=180 tags=ghost
+  model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
+entity hires_lamp_spawn_w at=-8,0,80 yaw=0 tags=ghost
+  model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
+entity hires_lamp_spawn_e2 at=8,0,56 yaw=180 tags=ghost
+  model file=city/hires/street_lamp_02/street_lamp_02_2k.glb
+entity hires_hydrant_spawn at=7.2,0,86 yaw=90 tags=ghost
+  model file=city/hires/fire_hydrant/fire_hydrant_2k.glb
+entity hires_trash_spawn at=-7.4,0,84 yaw=20 tags=ghost
+  model file=city/hires/metal_trash_can/metal_trash_can_2k.glb
+entity hires_barrier_spawn at=8.2,0,68 yaw=90 tags=ghost
+  model file=city/hires/concrete_road_barrier/concrete_road_barrier_2k.glb
+entity hires_manhole_spawn at=1.6,0.03,78 tags=ghost
+  model file=city/hires/water_manhole_cover/water_manhole_cover_2k.glb
+entity hires_util_spawn at=-8.4,0,74 yaw=90 tags=ghost
+  model file=city/hires/utility_box_01/utility_box_01_2k.glb
+entity hires_car_spawn at=10.2,0,64 yaw=8 tags=ghost
+  model file=city/hires/covered_car/covered_car_2k.glb
+entity hires_seat_spawn at=-9.2,0,60 yaw=90 tags=ghost
+  model file=city/hires/modular_street_seating/modular_street_seating_2k.glb
+entity hires_tyre_spawn at=8.6,0,90 yaw=40 tags=ghost
+  model file=city/hires/old_tyre/old_tyre_2k.glb
+entity hires_bag_spawn at=-8.8,0,88 yaw=15 tags=ghost
+  model file=city/hires/trashbag/trashbag_2k.glb
+entity hires_box_spawn at=8.8,0,73 yaw=25 tags=ghost
+  model file=city/hires/cardboard_box_01/cardboard_box_01_2k.glb
+entity hires_lamp_z48_a at=24,0,56 yaw=180 tags=ghost
+  model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
+entity hires_lamp_z48_b at=48,0,40 yaw=0 tags=ghost
+  model file=city/hires/street_lamp_02/street_lamp_02_2k.glb
+entity hires_hydrant_z48 at=36,0,56 yaw=180 tags=ghost
+  model file=city/hires/fire_hydrant/fire_hydrant_2k.glb
+entity hires_barrier_z48 at=60,0,40.8 yaw=0 tags=ghost
+  model file=city/hires/concrete_road_barrier_02/concrete_road_barrier_02_2k.glb
+entity hires_trash_z48 at=-24,0,56 yaw=10 tags=ghost
+  model file=city/hires/metal_trash_can/metal_trash_can_2k.glb
+entity hires_util_z48 at=72,0,56.4 yaw=180 tags=ghost
+  model file=city/hires/utility_box_02/utility_box_02_2k.glb
+entity hires_cam_z48 at=20,3.2,55.6 yaw=180 tags=ghost
+  model file=city/hires/security_camera_01/security_camera_01_2k.glb
+entity hires_lamp_x144_a at=152,0,-20 yaw=-90 tags=ghost
+  model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
+entity hires_lamp_x144_b at=136,0,20 yaw=90 tags=ghost
+  model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
+entity hires_hydrant_x144 at=152,0,8 yaw=-90 tags=ghost
+  model file=city/hires/fire_hydrant/fire_hydrant_2k.glb
+entity hires_barrier_x144 at=136.2,0,-8 yaw=90 tags=ghost
+  model file=city/hires/concrete_road_barrier/concrete_road_barrier_2k.glb
+entity hires_barrel_x144 at=152.4,0,-48 tags=ghost
+  model file=city/hires/Barrel_01/Barrel_01_2k.glb
+entity hires_propane_w at=-152,0,-20 tags=ghost
+  model file=city/hires/propane_tank/propane_tank_2k.glb
+entity hires_power_mall at=153,2.2,-18 yaw=270 tags=ghost
+  model file=city/hires/power_box_01/power_box_01_2k.glb
+entity hires_shutter_alley at=132,0,96 yaw=45
+  model file=city/hires/rollershutter_door/rollershutter_door_2k.glb
+entity hires_lamp_n at=108,0,-176 yaw=180 tags=ghost
+  model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
+entity hires_fence_n at=108,0,-180 yaw=0
+  model file=city/hires/modular_chainlink_fence/modular_chainlink_fence_2k.glb

@@ -1,0 +1,11 @@
+Pack: Poly Haven covered_car
+Name: Covered Car
+Source: https://polyhaven.com/a/covered_car
+API: https://api.polyhaven.com/files/covered_car
+License: CC0 1.0
+Authors: MP
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 12592
+GLB: covered_car_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

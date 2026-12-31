@@ -1,0 +1,11 @@
+Pack: Poly Haven street_lamp_01
+Name: Street Lamp 01
+Source: https://polyhaven.com/a/street_lamp_01
+API: https://api.polyhaven.com/files/street_lamp_01
+License: CC0 1.0
+Authors: Josh Dean
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 30610
+GLB: street_lamp_01_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

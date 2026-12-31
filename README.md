@@ -30,6 +30,10 @@ Pure `worldsim` workspace organized as **4 cohesive domain modules + 1 thin trun
 
 ## Documentation & Handoff
 
+- **项目规则与开工引导（以后开任务先读）**：[`docs/GOLDEN_RULES.md`](docs/GOLDEN_RULES.md)
+- **模组与模块拆分（每天只攻一个模块）**：[`docs/MODULES.md`](docs/MODULES.md)
+- **子代理名册（每次从已有分类里挑选）**：[`docs/AGENTS.md`](docs/AGENTS.md)
+- **2026-12-31 项目现状**：[`docs/reports/20261231/MASTER.md`](docs/reports/20261231/MASTER.md)
 - **项目交接书（重装/接手必读）**：[`docs/HANDOFF_20261229.md`](docs/HANDOFF_20261229.md)
 - **Bones Windows 编译环境**：[`docs/BONES_WINDOWS_TOOLCHAIN.md`](docs/BONES_WINDOWS_TOOLCHAIN.md)。当前用 MSYS2 Clang 23.1.8；LLVM 官方发布 x64 Windows 的 23.1.8 或更新包后，验证通过再换成官方编译器。
 - **交互式动态架构蓝图（浏览器直接打开）**：[`docs/worldsim_architecture_map.html`](docs/worldsim_architecture_map.html)。首页「00 · 系统全景」给出推演、运行产物、Bones 画面层与玩家之间的现状和预期；01–04 是 theword 内部的分层蓝图、回合时序、依赖矩阵与模块台账。
@@ -53,7 +57,7 @@ Baseline (`feba824`): **`983 passed; 0 failed; 2 ignored`**.
 
 ## Picture
 
-The old Bevy picture crate is archived and no longer in this tree. The current read-only picture layer is the Bones game in [`view/`](view/README.md). It reads `material_pack.json`, or `events.jsonl` plus `state.json`, and never writes the run.
+The old Bevy picture crate is archived and no longer in this tree. The observer window in [`view/`](view/README.md) is shelved together with local LLM inference and is not being advanced. The active playable entry is the Soulslike walk game in [`view/walk/`](view/walk/README.md).
 
 ```powershell
 node view/sync-run.mjs .\runs\demo
