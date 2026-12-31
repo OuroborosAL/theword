@@ -1,0 +1,63 @@
+weight	92796468	27962025	111848100
+picture	colour	2048	2048	2048	false
+picture	relief	2048	2048	2048	false
+picture	colour	2048	2048	2048	false
+picture	relief	2048	2048	2048	false
+picture	colour	2048	2048	2048	false
+map	hips = Bip01 Pelvis
+map	spine = Bip01 Spine
+map	chest = Bip01 Spine2
+map	neck = Bip01 Neck
+map	head = Bip01 Head
+map	jaw = Bip01 MJaw
+map	clavicle_l = Bip01 L Clavicle
+map	clavicle_r = Bip01 R Clavicle
+map	arm_l = Bip01 L UpperArm
+map	arm_r = Bip01 R UpperArm
+map	fore_l = Bip01 L Forearm
+map	fore_r = Bip01 R Forearm
+map	hand_l = Bip01 L Hand
+map	hand_r = Bip01 R Hand
+map	thumb_base_l = Bip01 L Finger0
+map	thumb_base_r = Bip01 R Finger0
+map	index_l = Bip01 L Finger1
+map	index_r = Bip01 R Finger1
+map	index_mid_l = Bip01 L Finger01
+map	index_mid_r = Bip01 R Finger01
+map	index_tip_l = Bip01 L Finger11
+map	index_tip_r = Bip01 R Finger11
+map	fingers_l = Bip01 L Finger2
+map	fingers_r = Bip01 R Finger2
+map	curl_l = Bip01 L Finger21
+map	curl_r = Bip01 R Finger21
+map	fingers_tip_l = Bip01 L Finger02
+map	fingers_tip_r = Bip01 R Finger02
+map	ring_l = Bip01 L Finger3
+map	ring_r = Bip01 R Finger3
+map	ring_mid_l = Bip01 L Finger31
+map	ring_mid_r = Bip01 R Finger31
+map	ring_tip_l = Bip01 L Finger32
+map	ring_tip_r = Bip01 R Finger32
+map	pinky_l = Bip01 L Finger4
+map	pinky_r = Bip01 R Finger4
+map	pinky_mid_l = Bip01 L Finger41
+map	pinky_mid_r = Bip01 R Finger41
+map	pinky_tip_l = Bip01 L Finger42
+map	pinky_tip_r = Bip01 R Finger42
+map	thigh_l = Bip01 L Thigh
+map	thigh_r = Bip01 R Thigh
+map	shin_l = Bip01 L Calf
+map	shin_r = Bip01 R Calf
+map	foot_l = Bip01 L Foot
+map	foot_r = Bip01 R Foot
+map	toe_l = Bip01 L Toe0
+map	toe_r = Bip01 R Toe0
+map	eye_l = Bip01 LEye
+map	eye_r = Bip01 REye
+map	brow_l = Bip01 LInnerEyebrow
+map	brow_r = Bip01 RInnerEyebrow
+map	lip_l = Bip01 LMouthCorner
+map	lip_r = Bip01 RMouthCorner
+note	the material "m002_body" may be skin, or clothes with it: a line `skin = NAME` in the table makes it look alive
+note	the material "m002_head" may be skin, or clothes with it: a line `skin = NAME` in the table makes it look alive
+size	1.8254114	85	7440

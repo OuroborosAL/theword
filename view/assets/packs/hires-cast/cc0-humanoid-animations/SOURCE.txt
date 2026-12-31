@@ -1,0 +1,9 @@
+Free 3D game animations by johnisking, CC0 1.0. LICENSE is the CC0 legal code from the repository.
+Source: https://github.com/johnisking/free-3d-game-animations
+Downloaded 2026-12-31 with curl --noproxy "*".
+humanoid_all_motions.glb came from https://cdn.jsdelivr.net/gh/johnisking/free-3d-game-animations@main/humanoid_all_motions.glb
+Measured about 1476 KB/s on that fetch.
+
+The GLB is a skinned 19-joint humanoid with 40 clips, including walk-loop, run-loop, idle-loop, guard-loop, crouch-loop, jump-loop.
+No finger joints. This is an animation library, not a replacement body for Adventurer.
+Not copied into view/assets/souls-cast.

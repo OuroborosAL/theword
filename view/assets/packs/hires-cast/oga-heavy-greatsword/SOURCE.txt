@@ -1,0 +1,9 @@
+Heavy Greatsword by Lucian Pavel, CC0.
+Page: https://opengameart.org/content/heavy-greatsword
+Download: https://opengameart.org/sites/default/files/Heavy%20Sword.zip
+License field on the page was CC0 on 2026-12-31. The zip had no separate license file.
+
+Files: Heavy Sword.fbx, Heavy Sword.blend, and 2048x2048 PNG maps
+Heavy Sword.png, _AO, _MET, _NRM.
+Static weapon, not rigged. This is the strongest staged replacement for the live Claymore.
+Not copied into the game directory.

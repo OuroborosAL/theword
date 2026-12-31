@@ -1,0 +1,67 @@
+weight	22727332	27962025	111848100
+picture	colour	2048	2048	2048	false
+picture	relief	2048	2048	2048	false
+picture	colour	2048	2048	2048	false
+picture	relief	2048	2048	2048	false
+picture	colour	2048	2048	2048	false
+map	hips = hips
+map	spine = spine
+map	chest = chest
+map	neck = neck
+map	head = head
+map	jaw = jaw
+map	clavicle_l = clavicle_l
+map	clavicle_r = clavicle_r
+map	arm_l = arm_l
+map	arm_r = arm_r
+map	fore_l = fore_l
+map	fore_r = fore_r
+map	hand_l = hand_l
+map	hand_r = hand_r
+map	thumb_base_l = thumb_base_l
+map	thumb_base_r = thumb_base_r
+map	thumb_l = thumb_l
+map	thumb_r = thumb_r
+map	thumb_tip_l = thumb_tip_l
+map	thumb_tip_r = thumb_tip_r
+map	index_l = index_l
+map	index_r = index_r
+map	index_mid_l = index_mid_l
+map	index_mid_r = index_mid_r
+map	index_tip_l = index_tip_l
+map	index_tip_r = index_tip_r
+map	fingers_l = fingers_l
+map	fingers_r = fingers_r
+map	curl_l = curl_l
+map	curl_r = curl_r
+map	fingers_tip_l = fingers_tip_l
+map	fingers_tip_r = fingers_tip_r
+map	ring_l = ring_l
+map	ring_r = ring_r
+map	ring_mid_l = ring_mid_l
+map	ring_mid_r = ring_mid_r
+map	ring_tip_l = ring_tip_l
+map	ring_tip_r = ring_tip_r
+map	pinky_l = pinky_l
+map	pinky_r = pinky_r
+map	pinky_mid_l = pinky_mid_l
+map	pinky_mid_r = pinky_mid_r
+map	pinky_tip_l = pinky_tip_l
+map	pinky_tip_r = pinky_tip_r
+map	thigh_l = thigh_l
+map	thigh_r = thigh_r
+map	shin_l = shin_l
+map	shin_r = shin_r
+map	foot_l = foot_l
+map	foot_r = foot_r
+map	toe_l = toe_l
+map	toe_r = toe_r
+map	eye_l = eye_l
+map	eye_r = eye_r
+map	brow_l = brow_l
+map	brow_r = brow_r
+map	lip_l = lip_l
+map	lip_r = lip_r
+note	the material "m003_body" may be skin, or clothes with it: a line `skin = NAME` in the table makes it look alive
+note	the material "m003_head" may be skin, or clothes with it: a line `skin = NAME` in the table makes it look alive
+size	1.8244784	85	7312
