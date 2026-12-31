@@ -1,0 +1,1877 @@
+{
+  "packedAt": "2026-12-31",
+  "sources": 36,
+  "ok": 36,
+  "fail": 0,
+  "uvRisk": [
+    "packed/polyhaven-urban-facades/modular_street_seating_2k.glb"
+  ],
+  "results": [
+    {
+      "source": "oga-pbr-textured-building/scene.gltf",
+      "glb": "packed/oga-pbr-textured-building/pbr_textured_building.glb",
+      "ok": true,
+      "bytes": 11537268,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 7,
+      "issues": [],
+      "packed": {
+        "bytes": 11537268,
+        "images": 12,
+        "meshes": 7,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "Mat_Frames_baseColor.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 494662
+          },
+          {
+            "name": "Mat_Frames_metallicRoughness.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 419180
+          },
+          {
+            "name": "Mat_Columns_baseColor.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1577824
+          },
+          {
+            "name": "Mat_Columns_metallicRoughness.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 282003
+          },
+          {
+            "name": "Mat_BuildingFrame_metallicRoughness.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 274482
+          },
+          {
+            "name": "Mat_BuildingFrame_baseColor.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 577393
+          },
+          {
+            "name": "Mat_Entrance_metallicRoughness.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 345512
+          },
+          {
+            "name": "Mat_Entrance_baseColor.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 539760
+          },
+          {
+            "name": "Mat_Building_baseColor.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2491447
+          },
+          {
+            "name": "Mat_Building_metallicRoughness.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1450674
+          },
+          {
+            "name": "Mat_Windows_baseColor.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1487616
+          },
+          {
+            "name": "Mat_Windows_metallicRoughness.png",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1011114
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/Barrel_01/Barrel_01_2k.gltf",
+      "glb": "packed/polyhaven-industrial/Barrel_01_2k.glb",
+      "ok": true,
+      "bytes": 2386236,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 2386236,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "Barrel_01_explosive_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 875565
+          },
+          {
+            "name": "Barrel_01_explosive_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 613078
+          },
+          {
+            "name": "Barrel_01_explosive_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 814101
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/barrel_03/barrel_03_2k.gltf",
+      "glb": "packed/polyhaven-industrial/barrel_03_2k.glb",
+      "ok": true,
+      "bytes": 2080308,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 2080308,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "barrel_03_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 496907
+          },
+          {
+            "name": "barrel_03_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 581642
+          },
+          {
+            "name": "barrel_03_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 955198
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/cardboard_box_01/cardboard_box_01_2k.gltf",
+      "glb": "packed/polyhaven-industrial/cardboard_box_01_2k.glb",
+      "ok": true,
+      "bytes": 6686740,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 6686740,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "cardboard_box_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3005768
+          },
+          {
+            "name": "cardboard_box_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1987615
+          },
+          {
+            "name": "cardboard_box_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1309578
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/modular_electric_cables/modular_electric_cables_2k.gltf",
+      "glb": "packed/polyhaven-industrial/modular_electric_cables_2k.glb",
+      "ok": true,
+      "bytes": 17626900,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 49,
+      "issues": [],
+      "packed": {
+        "bytes": 17626900,
+        "images": 6,
+        "meshes": 49,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_electric_cables_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3532531
+          },
+          {
+            "name": "modular_electric_cables_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1628766
+          },
+          {
+            "name": "modular_electric_cables_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2679133
+          },
+          {
+            "name": "modular_electric_cables_boxes_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2707023
+          },
+          {
+            "name": "modular_electric_cables_boxes_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2327515
+          },
+          {
+            "name": "modular_electric_cables_boxes_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3140374
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/modular_industrial_pipes_01/modular_industrial_pipes_01_2k.gltf",
+      "glb": "packed/polyhaven-industrial/modular_industrial_pipes_01_2k.glb",
+      "ok": true,
+      "bytes": 16611292,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 8,
+      "issues": [],
+      "packed": {
+        "bytes": 16611292,
+        "images": 6,
+        "meshes": 8,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_industrial_pipes_01_group01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2788490
+          },
+          {
+            "name": "modular_industrial_pipes_01_group01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1934173
+          },
+          {
+            "name": "modular_industrial_pipes_01_group01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3197008
+          },
+          {
+            "name": "modular_industrial_pipes_01_group02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2840017
+          },
+          {
+            "name": "modular_industrial_pipes_01_group02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2024502
+          },
+          {
+            "name": "modular_industrial_pipes_01_group02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3302784
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/overhead_crane/overhead_crane_2k.gltf",
+      "glb": "packed/polyhaven-industrial/overhead_crane_2k.glb",
+      "ok": true,
+      "bytes": 19429692,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 3,
+      "issues": [],
+      "packed": {
+        "bytes": 19429692,
+        "images": 6,
+        "meshes": 3,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "overhead_crane_trim_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3264905
+          },
+          {
+            "name": "overhead_crane_trim_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1884375
+          },
+          {
+            "name": "overhead_crane_trim_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2993980
+          },
+          {
+            "name": "overhead_crane_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3246311
+          },
+          {
+            "name": "overhead_crane_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2244557
+          },
+          {
+            "name": "overhead_crane_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2767592
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/portable_generator/portable_generator_2k.gltf",
+      "glb": "packed/polyhaven-industrial/portable_generator_2k.glb",
+      "ok": true,
+      "bytes": 12452184,
+      "images": 5,
+      "embedded": 5,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 4,
+      "issues": [],
+      "packed": {
+        "bytes": 12452184,
+        "images": 5,
+        "meshes": 4,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "portable_generator_spec_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 74594
+          },
+          {
+            "name": "portable_generator_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2936023
+          },
+          {
+            "name": "portable_generator_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2680935
+          },
+          {
+            "name": "portable_generator_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3133944
+          },
+          {
+            "name": "portable_generator_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2680935
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/power_box_01/power_box_01_2k.gltf",
+      "glb": "packed/polyhaven-industrial/power_box_01_2k.glb",
+      "ok": true,
+      "bytes": 8414248,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "packed": {
+        "bytes": 8414248,
+        "images": 3,
+        "meshes": 2,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "power_box_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2733825
+          },
+          {
+            "name": "power_box_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1883678
+          },
+          {
+            "name": "power_box_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3011906
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/propane_tank/propane_tank_2k.gltf",
+      "glb": "packed/polyhaven-industrial/propane_tank_2k.glb",
+      "ok": true,
+      "bytes": 7894940,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 7894940,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "propane_tank_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2819806
+          },
+          {
+            "name": "propane_tank_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2550827
+          },
+          {
+            "name": "propane_tank_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2348376
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-industrial/steel_frame_shelves_01/steel_frame_shelves_01_2k.gltf",
+      "glb": "packed/polyhaven-industrial/steel_frame_shelves_01_2k.glb",
+      "ok": true,
+      "bytes": 5567916,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 5567916,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "steel_frame_shelves_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1350248
+          },
+          {
+            "name": "steel_frame_shelves_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1679686
+          },
+          {
+            "name": "steel_frame_shelves_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2393901
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/concrete_road_barrier/concrete_road_barrier_2k.gltf",
+      "glb": "packed/polyhaven-street-props/concrete_road_barrier_2k.glb",
+      "ok": true,
+      "bytes": 10969388,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 10969388,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "concrete_road_barrier_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3888469
+          },
+          {
+            "name": "concrete_road_barrier_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3189621
+          },
+          {
+            "name": "concrete_road_barrier_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2515448
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/concrete_road_barrier_02/concrete_road_barrier_02_2k.gltf",
+      "glb": "packed/polyhaven-street-props/concrete_road_barrier_02_2k.glb",
+      "ok": true,
+      "bytes": 9831460,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 9831460,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "concrete_road_barrier_02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3521614
+          },
+          {
+            "name": "concrete_road_barrier_02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2974035
+          },
+          {
+            "name": "concrete_road_barrier_02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2791052
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/covered_car/covered_car_2k.gltf",
+      "glb": "packed/polyhaven-street-props/covered_car_2k.glb",
+      "ok": true,
+      "bytes": 8052568,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 5,
+      "issues": [],
+      "packed": {
+        "bytes": 8052568,
+        "images": 3,
+        "meshes": 5,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "covered_car_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2956251
+          },
+          {
+            "name": "covered_car_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2034745
+          },
+          {
+            "name": "covered_car_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2661301
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/exterior_aircon_unit/exterior_aircon_unit_2k.gltf",
+      "glb": "packed/polyhaven-street-props/exterior_aircon_unit_2k.glb",
+      "ok": true,
+      "bytes": 25432808,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "packed": {
+        "bytes": 25432808,
+        "images": 12,
+        "meshes": 2,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "exterior_aircon_unit_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1625796
+          },
+          {
+            "name": "exterior_aircon_unit_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1668804
+          },
+          {
+            "name": "exterior_aircon_unit_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2266943
+          },
+          {
+            "name": "exterior_aircon_unit_02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3561963
+          },
+          {
+            "name": "exterior_aircon_unit_01_opacity_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 919689
+          },
+          {
+            "name": "exterior_aircon_unit_02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1693105
+          },
+          {
+            "name": "exterior_aircon_unit_rusted_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2059209
+          },
+          {
+            "name": "exterior_aircon_unit_rusted_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1990502
+          },
+          {
+            "name": "exterior_aircon_unit_rusted_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2328077
+          },
+          {
+            "name": "exterior_aircon_unit_rusted_02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3624562
+          },
+          {
+            "name": "exterior_aircon_unit_rusted_02_opacity_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 998108
+          },
+          {
+            "name": "exterior_aircon_unit_rusted_02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2195033
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/fire_hydrant/fire_hydrant_2k.gltf",
+      "glb": "packed/polyhaven-street-props/fire_hydrant_2k.glb",
+      "ok": true,
+      "bytes": 14681060,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 10,
+      "issues": [],
+      "packed": {
+        "bytes": 14681060,
+        "images": 6,
+        "meshes": 10,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "fire_hydrant_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1847102
+          },
+          {
+            "name": "fire_hydrant_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2012585
+          },
+          {
+            "name": "fire_hydrant_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2322663
+          },
+          {
+            "name": "fire_hydrant_aged_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2097229
+          },
+          {
+            "name": "fire_hydrant_aged_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2191944
+          },
+          {
+            "name": "fire_hydrant_aged_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2268350
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/metal_trash_can/metal_trash_can_2k.gltf",
+      "glb": "packed/polyhaven-street-props/metal_trash_can_2k.glb",
+      "ok": true,
+      "bytes": 17469680,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 8,
+      "issues": [],
+      "packed": {
+        "bytes": 17469680,
+        "images": 6,
+        "meshes": 8,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "metal_trash_can_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3034809
+          },
+          {
+            "name": "metal_trash_can_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2073937
+          },
+          {
+            "name": "metal_trash_can_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2756651
+          },
+          {
+            "name": "metal_trash_can_rust_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 4229931
+          },
+          {
+            "name": "metal_trash_can_rust_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2716140
+          },
+          {
+            "name": "metal_trash_can_rust_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2270609
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/old_tyre/old_tyre_2k.gltf",
+      "glb": "packed/polyhaven-street-props/old_tyre_2k.glb",
+      "ok": true,
+      "bytes": 8669876,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 8669876,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "old_tyre_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2969610
+          },
+          {
+            "name": "old_tyre_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2557591
+          },
+          {
+            "name": "old_tyre_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3056768
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/rusted_wheel_rim_01/rusted_wheel_rim_01_2k.gltf",
+      "glb": "packed/polyhaven-street-props/rusted_wheel_rim_01_2k.glb",
+      "ok": true,
+      "bytes": 7702828,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 7702828,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "rusted_wheel_rim_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3192611
+          },
+          {
+            "name": "rusted_wheel_rim_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1839110
+          },
+          {
+            "name": "rusted_wheel_rim_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2014744
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/security_camera_01/security_camera_01_2k.gltf",
+      "glb": "packed/polyhaven-street-props/security_camera_01_2k.glb",
+      "ok": true,
+      "bytes": 6976996,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 6976996,
+        "images": 4,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "security_camera_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 952350
+          },
+          {
+            "name": "security_camera_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1913417
+          },
+          {
+            "name": "security_camera_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1807993
+          },
+          {
+            "name": "security_camera_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1913417
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/street_lamp_01/street_lamp_01_2k.gltf",
+      "glb": "packed/polyhaven-street-props/street_lamp_01_2k.glb",
+      "ok": true,
+      "bytes": 6900596,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 6900596,
+        "images": 4,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "street_lamp_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1827395
+          },
+          {
+            "name": "street_lamp_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 993834
+          },
+          {
+            "name": "street_lamp_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2332682
+          },
+          {
+            "name": "street_lamp_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 993834
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/street_lamp_02/street_lamp_02_2k.gltf",
+      "glb": "packed/polyhaven-street-props/street_lamp_02_2k.glb",
+      "ok": true,
+      "bytes": 6085124,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 6085124,
+        "images": 4,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "street_lamp_02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1426100
+          },
+          {
+            "name": "street_lamp_02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 963167
+          },
+          {
+            "name": "street_lamp_02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2198645
+          },
+          {
+            "name": "street_lamp_02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 963167
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/utility_box_01/utility_box_01_2k.gltf",
+      "glb": "packed/polyhaven-street-props/utility_box_01_2k.glb",
+      "ok": true,
+      "bytes": 7053680,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 7053680,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "utility_box_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2362673
+          },
+          {
+            "name": "utility_box_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1983621
+          },
+          {
+            "name": "utility_box_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2563064
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/utility_box_02/utility_box_02_2k.gltf",
+      "glb": "packed/polyhaven-street-props/utility_box_02_2k.glb",
+      "ok": true,
+      "bytes": 7096040,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "packed": {
+        "bytes": 7096040,
+        "images": 3,
+        "meshes": 1,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "utility_box_02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2335447
+          },
+          {
+            "name": "utility_box_02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1960930
+          },
+          {
+            "name": "utility_box_02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2598114
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-street-props/water_manhole_cover/water_manhole_cover_2k.gltf",
+      "glb": "packed/polyhaven-street-props/water_manhole_cover_2k.glb",
+      "ok": true,
+      "bytes": 7954336,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "packed": {
+        "bytes": 7954336,
+        "images": 3,
+        "meshes": 2,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "water_manhole_cover_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 4062229
+          },
+          {
+            "name": "water_manhole_cover_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1519932
+          },
+          {
+            "name": "water_manhole_cover_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2167214
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_airduct_circular_01/modular_airduct_circular_01_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_airduct_circular_01_2k.glb",
+      "ok": true,
+      "bytes": 5884492,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 16,
+      "issues": [],
+      "packed": {
+        "bytes": 5884492,
+        "images": 3,
+        "meshes": 16,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_airduct_circular_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1186446
+          },
+          {
+            "name": "modular_airduct_circular_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1959952
+          },
+          {
+            "name": "modular_airduct_circular_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2236978
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_airduct_rectangular_01/modular_airduct_rectangular_01_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_airduct_rectangular_01_2k.glb",
+      "ok": true,
+      "bytes": 4810612,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 18,
+      "issues": [],
+      "packed": {
+        "bytes": 4810612,
+        "images": 6,
+        "meshes": 18,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_airduct_rectangular_01_parts02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 276798
+          },
+          {
+            "name": "modular_airduct_rectangular_01_parts02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 544079
+          },
+          {
+            "name": "modular_airduct_rectangular_01_parts02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 583018
+          },
+          {
+            "name": "modular_airduct_rectangular_01_parts01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 210877
+          },
+          {
+            "name": "modular_airduct_rectangular_01_parts01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 602952
+          },
+          {
+            "name": "modular_airduct_rectangular_01_parts01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 775803
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_chainlink_fence/modular_chainlink_fence_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_chainlink_fence_2k.glb",
+      "ok": true,
+      "bytes": 16203736,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 20,
+      "issues": [],
+      "packed": {
+        "bytes": 16203736,
+        "images": 6,
+        "meshes": 20,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_chainlink_fence_posts_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1869713
+          },
+          {
+            "name": "modular_chainlink_fence_posts_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2425889
+          },
+          {
+            "name": "modular_chainlink_fence_posts_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3004035
+          },
+          {
+            "name": "modular_chainlink_fence_wire_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1882329
+          },
+          {
+            "name": "modular_chainlink_fence_wire_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1746959
+          },
+          {
+            "name": "modular_chainlink_fence_wire_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2082073
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_electricity_poles/modular_electricity_poles_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_electricity_poles_2k.glb",
+      "ok": true,
+      "bytes": 25856760,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 103,
+      "issues": [],
+      "packed": {
+        "bytes": 25856760,
+        "images": 6,
+        "meshes": 103,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_electricity_poles_pieces_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2923685
+          },
+          {
+            "name": "modular_electricity_poles_pieces_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2671327
+          },
+          {
+            "name": "modular_electricity_poles_pieces_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3534574
+          },
+          {
+            "name": "modular_electricity_poles_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3833235
+          },
+          {
+            "name": "modular_electricity_poles_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2652895
+          },
+          {
+            "name": "modular_electricity_poles_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2938395
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_factory_facade/modular_factory_facade_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_factory_facade_2k.glb",
+      "ok": true,
+      "bytes": 51747092,
+      "images": 16,
+      "embedded": 16,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 192,
+      "issues": [],
+      "packed": {
+        "bytes": 51747092,
+        "images": 16,
+        "meshes": 192,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_factory_facade_trim_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3717593
+          },
+          {
+            "name": "modular_factory_facade_trim_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2537009
+          },
+          {
+            "name": "modular_factory_facade_trim_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3129201
+          },
+          {
+            "name": "modular_factory_facade_windows_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2675074
+          },
+          {
+            "name": "modular_factory_facade_windows_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2316599
+          },
+          {
+            "name": "modular_factory_facade_windows_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3333067
+          },
+          {
+            "name": "modular_factory_facade_windows_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2316599
+          },
+          {
+            "name": "modular_factory_facade_garage_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3235785
+          },
+          {
+            "name": "modular_factory_facade_garage_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2189076
+          },
+          {
+            "name": "modular_factory_facade_garage_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2542492
+          },
+          {
+            "name": "modular_factory_facade_brick_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3471100
+          },
+          {
+            "name": "modular_factory_facade_brick_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 4421090
+          },
+          {
+            "name": "modular_factory_facade_brick_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2567917
+          },
+          {
+            "name": "modular_factory_facade_doors_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2099914
+          },
+          {
+            "name": "modular_factory_facade_doors_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2081334
+          },
+          {
+            "name": "modular_factory_facade_doors_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2628673
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_fire_escape/modular_fire_escape_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_fire_escape_2k.glb",
+      "ok": true,
+      "bytes": 16771964,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 7,
+      "issues": [],
+      "packed": {
+        "bytes": 16771964,
+        "images": 6,
+        "meshes": 7,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_fire_escape_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2451897
+          },
+          {
+            "name": "modular_fire_escape_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2123381
+          },
+          {
+            "name": "modular_fire_escape_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2727166
+          },
+          {
+            "name": "modular_fire_escape_02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3800107
+          },
+          {
+            "name": "modular_fire_escape_02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2271643
+          },
+          {
+            "name": "modular_fire_escape_02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2874079
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_metal_gutter/modular_metal_gutter_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_metal_gutter_2k.glb",
+      "ok": true,
+      "bytes": 6361056,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 12,
+      "issues": [],
+      "packed": {
+        "bytes": 6361056,
+        "images": 3,
+        "meshes": 12,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_metal_gutter_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1821842
+          },
+          {
+            "name": "modular_metal_gutter_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1806224
+          },
+          {
+            "name": "modular_metal_gutter_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2250769
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_street_seating/modular_street_seating_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_street_seating_2k.glb",
+      "ok": true,
+      "bytes": 26413824,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 2,
+      "meshes": 16,
+      "issues": [],
+      "packed": {
+        "bytes": 26413824,
+        "images": 12,
+        "meshes": 16,
+        "uvSets": 2,
+        "imageList": [
+          {
+            "name": "modular_street_seating_armrests_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1165480
+          },
+          {
+            "name": "modular_street_seating_armrests_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2299594
+          },
+          {
+            "name": "modular_street_seating_armrests_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2348093
+          },
+          {
+            "name": "modular_street_seating_supports_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1733497
+          },
+          {
+            "name": "modular_street_seating_supports_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2552643
+          },
+          {
+            "name": "modular_street_seating_supports_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2624832
+          },
+          {
+            "name": "modular_street_seating_timber_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2592455
+          },
+          {
+            "name": "modular_street_seating_timber_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2400500
+          },
+          {
+            "name": "modular_street_seating_timber_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3013735
+          },
+          {
+            "name": "modular_street_seating_connectors_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1821216
+          },
+          {
+            "name": "modular_street_seating_connectors_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 758472
+          },
+          {
+            "name": "modular_street_seating_connectors_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2108273
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/modular_urban_apartments_facade/modular_urban_apartments_facade_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/modular_urban_apartments_facade_2k.glb",
+      "ok": true,
+      "bytes": 41311708,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 147,
+      "issues": [],
+      "packed": {
+        "bytes": 41311708,
+        "images": 12,
+        "meshes": 147,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "modular_urban_apartments_facade_objects_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2064585
+          },
+          {
+            "name": "modular_urban_apartments_facade_objects_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2013153
+          },
+          {
+            "name": "modular_urban_apartments_facade_objects_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2748860
+          },
+          {
+            "name": "modular_urban_apartments_facade_trim_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3610799
+          },
+          {
+            "name": "modular_urban_apartments_facade_trim_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2198191
+          },
+          {
+            "name": "modular_urban_apartments_facade_trim_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2559719
+          },
+          {
+            "name": "modular_urban_apartments_facade_trim_02_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 3427345
+          },
+          {
+            "name": "modular_urban_apartments_facade_trim_02_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1991640
+          },
+          {
+            "name": "modular_urban_apartments_facade_trim_02_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2887047
+          },
+          {
+            "name": "modular_urban_apartments_facade_plaster_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 4895944
+          },
+          {
+            "name": "modular_urban_apartments_facade_plaster_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2238064
+          },
+          {
+            "name": "modular_urban_apartments_facade_plaster_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2352206
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/rollershutter_door/rollershutter_door_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/rollershutter_door_2k.glb",
+      "ok": true,
+      "bytes": 8663456,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "packed": {
+        "bytes": 8663456,
+        "images": 4,
+        "meshes": 2,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "rollershutter_door_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1471465
+          },
+          {
+            "name": "rollershutter_door_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2321049
+          },
+          {
+            "name": "rollershutter_door_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2284955
+          },
+          {
+            "name": "rollershutter_door_graffiti_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2536479
+          }
+        ]
+      }
+    },
+    {
+      "source": "polyhaven-urban-facades/rollershutter_window_01/rollershutter_window_01_2k.gltf",
+      "glb": "packed/polyhaven-urban-facades/rollershutter_window_01_2k.glb",
+      "ok": true,
+      "bytes": 8426892,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "packed": {
+        "bytes": 8426892,
+        "images": 4,
+        "meshes": 2,
+        "uvSets": 1,
+        "imageList": [
+          {
+            "name": "rollershutter_window_01_nor_gl_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 1413906
+          },
+          {
+            "name": "rollershutter_window_01_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2217772
+          },
+          {
+            "name": "rollershutter_window_01_arm_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2247637
+          },
+          {
+            "name": "rollershutter_window_01_graffiti_diff_2k.jpg",
+            "width": 2048,
+            "height": 2048,
+            "bytes": 2490054
+          }
+        ]
+      }
+    }
+  ]
+}

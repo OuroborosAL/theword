@@ -1,0 +1,10 @@
+Pack: hires-env packed GLBs
+Packed: 2026-12-31
+Tool: view/assets/packs/hires-env/_tools/pack_glb.mjs
+Verify: view/assets/packs/hires-env/_tools/verify_glb.mjs
+Sources: Poly Haven 2K glTF plus sidecar JPG, and OpenGameArt PBR textured building glTF plus sidecar PNG
+License: Poly Haven models CC0 1.0. PBR building CC-BY 4.0, author volkanongun. See each source pack LICENSE/SOURCE and oga-pbr-textured-building/MODELS.csv.
+GLB: 36 self-contained files. Textures embedded. No external uri.
+Failed: none
+UV risk: modular_street_seating_2k.glb keeps TEXCOORD_1. Bones uses one UV set.
+Not packed: oga-pbr-industrial and oga-pbr-industrial-baked remain BLEND. No Blender on this host.

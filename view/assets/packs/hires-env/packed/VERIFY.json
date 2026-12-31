@@ -1,0 +1,742 @@
+{
+  "files": 36,
+  "ok": 36,
+  "fail": 0,
+  "uvRisk": [
+    "packed/polyhaven-urban-facades/modular_street_seating_2k.glb"
+  ],
+  "maxEdge": 2048,
+  "rows": [
+    {
+      "glb": "packed/oga-pbr-textured-building/pbr_textured_building.glb",
+      "ok": true,
+      "bytes": 11537268,
+      "magic": "glTF",
+      "version": 2,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 7,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/Barrel_01_2k.glb",
+      "ok": true,
+      "bytes": 2386236,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/barrel_03_2k.glb",
+      "ok": true,
+      "bytes": 2080308,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/cardboard_box_01_2k.glb",
+      "ok": true,
+      "bytes": 6686740,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/modular_electric_cables_2k.glb",
+      "ok": true,
+      "bytes": 17626900,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 49,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/modular_industrial_pipes_01_2k.glb",
+      "ok": true,
+      "bytes": 16611292,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 8,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/overhead_crane_2k.glb",
+      "ok": true,
+      "bytes": 19429692,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 3,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/portable_generator_2k.glb",
+      "ok": true,
+      "bytes": 12452184,
+      "magic": "glTF",
+      "version": 2,
+      "images": 5,
+      "embedded": 5,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 4,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/power_box_01_2k.glb",
+      "ok": true,
+      "bytes": 8414248,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/propane_tank_2k.glb",
+      "ok": true,
+      "bytes": 7894940,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-industrial/steel_frame_shelves_01_2k.glb",
+      "ok": true,
+      "bytes": 5567916,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/concrete_road_barrier_02_2k.glb",
+      "ok": true,
+      "bytes": 9831460,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/concrete_road_barrier_2k.glb",
+      "ok": true,
+      "bytes": 10969388,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/covered_car_2k.glb",
+      "ok": true,
+      "bytes": 8052568,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 5,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/exterior_aircon_unit_2k.glb",
+      "ok": true,
+      "bytes": 25432808,
+      "magic": "glTF",
+      "version": 2,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/fire_hydrant_2k.glb",
+      "ok": true,
+      "bytes": 14681060,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 10,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/metal_trash_can_2k.glb",
+      "ok": true,
+      "bytes": 17469680,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 8,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/old_tyre_2k.glb",
+      "ok": true,
+      "bytes": 8669876,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/rusted_wheel_rim_01_2k.glb",
+      "ok": true,
+      "bytes": 7702828,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/security_camera_01_2k.glb",
+      "ok": true,
+      "bytes": 6976996,
+      "magic": "glTF",
+      "version": 2,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/street_lamp_01_2k.glb",
+      "ok": true,
+      "bytes": 6900596,
+      "magic": "glTF",
+      "version": 2,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/street_lamp_02_2k.glb",
+      "ok": true,
+      "bytes": 6085124,
+      "magic": "glTF",
+      "version": 2,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/utility_box_01_2k.glb",
+      "ok": true,
+      "bytes": 7053680,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/utility_box_02_2k.glb",
+      "ok": true,
+      "bytes": 7096040,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 1,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-street-props/water_manhole_cover_2k.glb",
+      "ok": true,
+      "bytes": 7954336,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_airduct_circular_01_2k.glb",
+      "ok": true,
+      "bytes": 5884492,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 16,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_airduct_rectangular_01_2k.glb",
+      "ok": true,
+      "bytes": 4810612,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 18,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_chainlink_fence_2k.glb",
+      "ok": true,
+      "bytes": 16203736,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 20,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_electricity_poles_2k.glb",
+      "ok": true,
+      "bytes": 25856760,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 103,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_factory_facade_2k.glb",
+      "ok": true,
+      "bytes": 51747092,
+      "magic": "glTF",
+      "version": 2,
+      "images": 16,
+      "embedded": 16,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 192,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_fire_escape_2k.glb",
+      "ok": true,
+      "bytes": 16771964,
+      "magic": "glTF",
+      "version": 2,
+      "images": 6,
+      "embedded": 6,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 7,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_metal_gutter_2k.glb",
+      "ok": true,
+      "bytes": 6361056,
+      "magic": "glTF",
+      "version": 2,
+      "images": 3,
+      "embedded": 3,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 12,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_street_seating_2k.glb",
+      "ok": true,
+      "bytes": 26413824,
+      "magic": "glTF",
+      "version": 2,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 2,
+      "meshes": 16,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/modular_urban_apartments_facade_2k.glb",
+      "ok": true,
+      "bytes": 41311708,
+      "magic": "glTF",
+      "version": 2,
+      "images": 12,
+      "embedded": 12,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 147,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/rollershutter_door_2k.glb",
+      "ok": true,
+      "bytes": 8663456,
+      "magic": "glTF",
+      "version": 2,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    },
+    {
+      "glb": "packed/polyhaven-urban-facades/rollershutter_window_01_2k.glb",
+      "ok": true,
+      "bytes": 8426892,
+      "magic": "glTF",
+      "version": 2,
+      "images": 4,
+      "embedded": 4,
+      "maxEdge": 2048,
+      "uvSets": 1,
+      "meshes": 2,
+      "issues": [],
+      "sizes": [
+        "2048x2048",
+        "2048x2048",
+        "2048x2048",
+        "2048x2048"
+      ]
+    }
+  ]
+}
