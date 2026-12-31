@@ -1,0 +1,12 @@
+Pack: Poly Haven metal_jerrycan
+Name: Metal Jerrycan
+Source: https://polyhaven.com/a/metal_jerrycan
+API: https://api.polyhaven.com/files/metal_jerrycan
+License: CC0 1.0
+Authors: Sean Buckley
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 20022
+GLB: metal_jerrycan_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

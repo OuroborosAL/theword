@@ -1,0 +1,12 @@
+Pack: Poly Haven industrial_wall_lamp
+Name: Industrial Wall Lamp
+Source: https://polyhaven.com/a/industrial_wall_lamp
+API: https://api.polyhaven.com/files/industrial_wall_lamp
+License: CC0 1.0
+Authors: Kuutti Siitonen
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 4446
+GLB: industrial_wall_lamp_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

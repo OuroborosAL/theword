@@ -1,0 +1,12 @@
+Pack: Poly Haven rollershutter_window_03
+Name: Rollershutter Window 03
+Source: https://polyhaven.com/a/rollershutter_window_03
+API: https://api.polyhaven.com/files/rollershutter_window_03
+License: CC0 1.0
+Authors: MP
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 1120
+GLB: rollershutter_window_03_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

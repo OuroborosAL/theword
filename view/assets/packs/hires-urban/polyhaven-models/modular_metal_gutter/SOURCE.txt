@@ -1,0 +1,11 @@
+Pack: Poly Haven modular_metal_gutter
+Name: Modular Metal Gutter
+Source: https://polyhaven.com/a/modular_metal_gutter
+API: https://api.polyhaven.com/files/modular_metal_gutter
+License: CC0 1.0
+Authors: Maxim Domnin
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 16490
+GLB: modular_metal_gutter_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

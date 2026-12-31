@@ -1,0 +1,11 @@
+Pack: Poly Haven flood_lights
+Name: Flood Lights
+Source: https://polyhaven.com/a/flood_lights
+API: https://api.polyhaven.com/files/flood_lights
+License: CC0 1.0
+Authors: James Ray Cock
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 76868
+GLB: flood_lights_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

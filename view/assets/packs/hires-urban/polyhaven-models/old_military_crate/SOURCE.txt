@@ -1,0 +1,12 @@
+Pack: Poly Haven old_military_crate
+Name: Old Military Crate
+Source: https://polyhaven.com/a/old_military_crate
+API: https://api.polyhaven.com/files/old_military_crate
+License: CC0 1.0
+Authors: Jack Mavar
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 10476
+GLB: old_military_crate_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

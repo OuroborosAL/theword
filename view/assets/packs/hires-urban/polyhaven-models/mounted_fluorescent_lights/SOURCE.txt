@@ -1,0 +1,12 @@
+Pack: Poly Haven mounted_fluorescent_lights
+Name: Mounted Fluorescent Lights
+Source: https://polyhaven.com/a/mounted_fluorescent_lights
+API: https://api.polyhaven.com/files/mounted_fluorescent_lights
+License: CC0 1.0
+Authors: Ulan Cabanilla
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 17820
+GLB: mounted_fluorescent_lights_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

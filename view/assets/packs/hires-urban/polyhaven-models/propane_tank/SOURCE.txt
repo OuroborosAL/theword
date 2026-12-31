@@ -1,0 +1,12 @@
+Pack: Poly Haven propane_tank
+Name: Propane Tank
+Source: https://polyhaven.com/a/propane_tank
+API: https://api.polyhaven.com/files/propane_tank
+License: CC0 1.0
+Authors: Slinc
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 5238
+GLB: propane_tank_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

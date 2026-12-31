@@ -1,0 +1,9 @@
+Creative Commons CC0 1.0 Universal
+https://creativecommons.org/publicdomain/zero/1.0/
+
+All assets staged in this folder are CC0:
+- Poly Haven models and textures, https://polyhaven.com/license
+- ambientCG materials, https://ambientcg.com/
+
+Each subfolder also keeps its own License.txt and SOURCE.txt.
+Attribution is not required. Authors are recorded in SOURCE.txt.

@@ -1,0 +1,12 @@
+Pack: Poly Haven caged_hanging_light
+Name: Caged Hanging Light
+Source: https://polyhaven.com/a/caged_hanging_light
+API: https://api.polyhaven.com/files/caged_hanging_light
+License: CC0 1.0
+Authors: Ulan Cabanilla
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 22893
+GLB: caged_hanging_light_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

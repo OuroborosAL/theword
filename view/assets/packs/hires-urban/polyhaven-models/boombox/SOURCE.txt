@@ -1,0 +1,12 @@
+Pack: Poly Haven boombox
+Name: Boombox
+Source: https://polyhaven.com/a/boombox
+API: https://api.polyhaven.com/files/boombox
+License: CC0 1.0
+Authors: Thomas Paul Mouilleron
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 10168
+GLB: boombox_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

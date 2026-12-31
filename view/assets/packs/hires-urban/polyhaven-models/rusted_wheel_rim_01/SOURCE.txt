@@ -1,0 +1,11 @@
+Pack: Poly Haven rusted_wheel_rim_01
+Name: Rusted Wheel Rim 01
+Source: https://polyhaven.com/a/rusted_wheel_rim_01
+API: https://api.polyhaven.com/files/rusted_wheel_rim_01
+License: CC0 1.0
+Authors: John Hutcheson
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 16440
+GLB: rusted_wheel_rim_01_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

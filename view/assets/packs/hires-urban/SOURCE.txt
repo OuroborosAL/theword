@@ -1,0 +1,7 @@
+Pack: hires-urban
+Sources:
+- Poly Haven models and textures, https://polyhaven.com
+- ambientCG 2K materials, https://ambientcg.com
+License: CC0 1.0
+Downloaded: 2026-12-31
+Notes: 2K maps only. Poly Haven glTF files were packed to GLB with embedded textures. Second pass downloads used curl --noproxy *. See MANIFEST.md.

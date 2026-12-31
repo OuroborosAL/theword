@@ -1,0 +1,12 @@
+Pack: Poly Haven modular_pipes_plastic_01
+Name: Modular Pipes Plastic 01
+Source: https://polyhaven.com/a/modular_pipes_plastic_01
+API: https://api.polyhaven.com/files/modular_pipes_plastic_01
+License: CC0 1.0
+Authors: Amal Kumar
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 49708
+GLB: modular_pipes_plastic_01_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

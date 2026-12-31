@@ -1,0 +1,12 @@
+Pack: Poly Haven barrel_03
+Name: Barrel 03
+Source: https://polyhaven.com/a/barrel_03
+API: https://api.polyhaven.com/files/barrel_03
+License: CC0 1.0
+Authors: Serhii Khromov
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 1473
+GLB: barrel_03_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

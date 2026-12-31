@@ -1,0 +1,11 @@
+Pack: Poly Haven old_tyre
+Name: Old Tyre
+Source: https://polyhaven.com/a/old_tyre
+API: https://api.polyhaven.com/files/old_tyre
+License: CC0 1.0
+Authors: MP
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 2880
+GLB: old_tyre_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

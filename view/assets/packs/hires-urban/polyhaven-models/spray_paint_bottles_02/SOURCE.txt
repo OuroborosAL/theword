@@ -1,0 +1,11 @@
+Pack: Poly Haven spray_paint_bottles_02
+Name: Spray Paint Bottles 02
+Source: https://polyhaven.com/a/spray_paint_bottles_02
+API: https://api.polyhaven.com/files/spray_paint_bottles_02
+License: CC0 1.0
+Authors: Riley Queen
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 6576
+GLB: spray_paint_bottles_02_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

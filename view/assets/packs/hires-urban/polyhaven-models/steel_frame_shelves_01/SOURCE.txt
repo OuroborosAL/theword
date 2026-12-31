@@ -1,0 +1,12 @@
+Pack: Poly Haven steel_frame_shelves_01
+Name: Steel Frame Shelves 01
+Source: https://polyhaven.com/a/steel_frame_shelves_01
+API: https://api.polyhaven.com/files/steel_frame_shelves_01
+License: CC0 1.0
+Authors: James Ray Cock
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 4348
+GLB: steel_frame_shelves_01_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

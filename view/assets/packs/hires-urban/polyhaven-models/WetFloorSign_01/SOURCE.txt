@@ -1,0 +1,12 @@
+Pack: Poly Haven WetFloorSign_01
+Name: Wet Floor Sign 01
+Source: https://polyhaven.com/a/WetFloorSign_01
+API: https://api.polyhaven.com/files/WetFloorSign_01
+License: CC0 1.0
+Authors: Fran Calvente
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 228
+GLB: WetFloorSign_01_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

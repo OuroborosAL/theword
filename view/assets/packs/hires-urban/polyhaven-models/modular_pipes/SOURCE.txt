@@ -1,0 +1,12 @@
+Pack: Poly Haven modular_pipes
+Name: Modular Pipes
+Source: https://polyhaven.com/a/modular_pipes
+API: https://api.polyhaven.com/files/modular_pipes
+License: CC0 1.0
+Authors: Kuutti Siitonen
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 47428
+GLB: modular_pipes_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

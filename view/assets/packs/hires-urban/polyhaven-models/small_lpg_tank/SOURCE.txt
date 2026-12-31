@@ -1,0 +1,12 @@
+Pack: Poly Haven small_lpg_tank
+Name: Small Lpg Tank
+Source: https://polyhaven.com/a/small_lpg_tank
+API: https://api.polyhaven.com/files/small_lpg_tank
+License: CC0 1.0
+Authors: Ulan Cabanilla
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 15042
+GLB: small_lpg_tank_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

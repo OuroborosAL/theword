@@ -1,0 +1,11 @@
+Pack: Poly Haven rollershutter_door
+Name: Rollershutter Door
+Source: https://polyhaven.com/a/rollershutter_door
+API: https://api.polyhaven.com/files/rollershutter_door
+License: CC0 1.0
+Authors: MP
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 1104
+GLB: rollershutter_door_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

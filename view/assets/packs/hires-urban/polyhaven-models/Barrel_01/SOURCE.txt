@@ -1,0 +1,11 @@
+Pack: Poly Haven Barrel_01
+Name: Barrel_01
+Source: https://polyhaven.com/a/Barrel_01
+API: https://api.polyhaven.com/files/Barrel_01
+License: CC0 1.0
+Authors: Jorge Camacho
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 2682
+GLB: Barrel_01_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

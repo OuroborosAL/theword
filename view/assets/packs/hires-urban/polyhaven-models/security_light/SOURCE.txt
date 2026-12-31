@@ -1,0 +1,11 @@
+Pack: Poly Haven security_light
+Name: Security Light
+Source: https://polyhaven.com/a/security_light
+API: https://api.polyhaven.com/files/security_light
+License: CC0 1.0
+Authors: Maximilian Schuster
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 4668
+GLB: security_light_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

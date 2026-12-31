@@ -1,0 +1,11 @@
+Pack: Poly Haven modular_chainlink_fence
+Name: Modular Chainlink Fence
+Source: https://polyhaven.com/a/modular_chainlink_fence
+API: https://api.polyhaven.com/files/modular_chainlink_fence
+License: CC0 1.0
+Authors: James Ray Cock, Amal Kumar
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 89232
+GLB: modular_chainlink_fence_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

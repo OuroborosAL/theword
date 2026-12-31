@@ -1,0 +1,12 @@
+Pack: Poly Haven plastic_crate_03
+Name: Plastic Crate 03
+Source: https://polyhaven.com/a/plastic_crate_03
+API: https://api.polyhaven.com/files/plastic_crate_03
+License: CC0 1.0
+Authors: Pacific Penguin
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 21740
+GLB: plastic_crate_03_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

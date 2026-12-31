@@ -1,0 +1,12 @@
+Pack: Poly Haven hand_truck
+Name: Hand Truck
+Source: https://polyhaven.com/a/hand_truck
+API: https://api.polyhaven.com/files/hand_truck
+License: CC0 1.0
+Authors: Mutanzom3D
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 13220
+GLB: hand_truck_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

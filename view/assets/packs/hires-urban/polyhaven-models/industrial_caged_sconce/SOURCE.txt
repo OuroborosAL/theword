@@ -1,0 +1,12 @@
+Pack: Poly Haven industrial_caged_sconce
+Name: Industrial Caged Sconce
+Source: https://polyhaven.com/a/industrial_caged_sconce
+API: https://api.polyhaven.com/files/industrial_caged_sconce
+License: CC0 1.0
+Authors: Ulan Cabanilla
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 26576
+GLB: industrial_caged_sconce_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

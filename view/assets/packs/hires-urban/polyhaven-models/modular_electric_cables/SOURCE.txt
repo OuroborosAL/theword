@@ -1,0 +1,11 @@
+Pack: Poly Haven modular_electric_cables
+Name: Modular Electric Cables
+Source: https://polyhaven.com/a/modular_electric_cables
+API: https://api.polyhaven.com/files/modular_electric_cables
+License: CC0 1.0
+Authors: Kuutti Siitonen
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 42078
+GLB: modular_electric_cables_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

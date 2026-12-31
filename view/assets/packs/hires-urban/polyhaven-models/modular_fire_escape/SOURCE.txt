@@ -1,0 +1,11 @@
+Pack: Poly Haven modular_fire_escape
+Name: Modular Fire Escape
+Source: https://polyhaven.com/a/modular_fire_escape
+API: https://api.polyhaven.com/files/modular_fire_escape
+License: CC0 1.0
+Authors: Juniix
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 11322
+GLB: modular_fire_escape_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

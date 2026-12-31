@@ -1,0 +1,11 @@
+Pack: Poly Haven trashbag
+Name: Trashbag
+Source: https://polyhaven.com/a/trashbag
+API: https://api.polyhaven.com/files/trashbag
+License: CC0 1.0
+Authors: Benny Weimer
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 4482
+GLB: trashbag_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

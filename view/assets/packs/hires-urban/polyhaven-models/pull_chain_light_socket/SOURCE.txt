@@ -1,0 +1,12 @@
+Pack: Poly Haven pull_chain_light_socket
+Name: Pull Chain Light Socket
+Source: https://polyhaven.com/a/pull_chain_light_socket
+API: https://api.polyhaven.com/files/pull_chain_light_socket
+License: CC0 1.0
+Authors: Josh Dean
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 10902
+GLB: pull_chain_light_socket_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

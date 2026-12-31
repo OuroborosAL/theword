@@ -1,0 +1,12 @@
+Pack: Poly Haven worn_metal_rack
+Name: Worn Metal Rack
+Source: https://polyhaven.com/a/worn_metal_rack
+API: https://api.polyhaven.com/files/worn_metal_rack
+License: CC0 1.0
+Authors: Luca B
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 6372
+GLB: worn_metal_rack_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

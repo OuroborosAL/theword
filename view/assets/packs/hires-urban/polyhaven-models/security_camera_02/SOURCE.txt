@@ -1,0 +1,12 @@
+Pack: Poly Haven security_camera_02
+Name: Security Camera 02
+Source: https://polyhaven.com/a/security_camera_02
+API: https://api.polyhaven.com/files/security_camera_02
+License: CC0 1.0
+Authors: Garrison Gager, Yann Kervran
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 12477
+GLB: security_camera_02_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

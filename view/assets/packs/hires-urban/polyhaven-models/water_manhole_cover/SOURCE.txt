@@ -1,0 +1,11 @@
+Pack: Poly Haven water_manhole_cover
+Name: Water Manhole Cover
+Source: https://polyhaven.com/a/water_manhole_cover
+API: https://api.polyhaven.com/files/water_manhole_cover
+License: CC0 1.0
+Authors: Raunox
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 6301
+GLB: water_manhole_cover_2k.glb embedded from 2k glTF
+Downloaded: 2026-12-31

@@ -1,0 +1,12 @@
+Pack: Poly Haven korean_fire_extinguisher_01
+Name: Korean Fire Extinguisher 01
+Source: https://polyhaven.com/a/korean_fire_extinguisher_01
+API: https://api.polyhaven.com/files/korean_fire_extinguisher_01
+License: CC0 1.0
+Authors: UM JOORIN
+Resolution downloaded: 2k
+Native max_resolution: 8192x8192
+Polycount: 9913
+GLB: korean_fire_extinguisher_01_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

@@ -1,0 +1,12 @@
+Pack: Poly Haven CoffeeCart_01
+Name: Coffee Cart 01
+Source: https://polyhaven.com/a/CoffeeCart_01
+API: https://api.polyhaven.com/files/CoffeeCart_01
+License: CC0 1.0
+Authors: Joe Seabuhr
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 27659
+GLB: CoffeeCart_01_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31

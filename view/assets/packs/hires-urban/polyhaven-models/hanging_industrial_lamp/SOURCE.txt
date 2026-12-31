@@ -1,0 +1,12 @@
+Pack: Poly Haven hanging_industrial_lamp
+Name: Hanging Industrial Lamp
+Source: https://polyhaven.com/a/hanging_industrial_lamp
+API: https://api.polyhaven.com/files/hanging_industrial_lamp
+License: CC0 1.0
+Authors: Kuutti Siitonen
+Resolution downloaded: 2k
+Native max_resolution: 4096x4096
+Polycount: 9530
+GLB: hanging_industrial_lamp_2k.glb embedded from 2k glTF
+Transport: curl --noproxy *
+Downloaded: 2026-12-31
