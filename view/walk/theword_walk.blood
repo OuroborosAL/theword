@@ -15,13 +15,19 @@
 ///   PAD_BACK       rest at the 灰港 bonfire
 ///   PAD_R3         level vigor at the bonfire
 ///   PAD_L2         block away from the bonfire; level endurance at the bonfire
-///   PAD_START      Bones pause / pad settings
+///   PAD_START      pause menu (Resume / Restart / Settings / Quit)
 ///   Guide          level strength at the bonfire
 ///   D-pad Up       jump
 ///   D-pad Left     unequip
 ///   D-pad Right    equip
 ///   D-pad Down     interact (chest / bonfire prompt)
+///   PAD_A          confirm on the death screen (back at the last bonfire)
 /// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest, Ctrl block, V jump, 4 unequip, 5 equip, 1 vigor, 2 endurance, 3 strength, G interact
+/// Death screen: Enter or Space (or PAD_A) respawns at the last bonfire.
+/// Shell: the kit's own title (Play / Continue with a save / Restart / 退出 / Settings), pause (Start or Escape) and
+/// settings page. 退出 on the title and 退出游戏 in the pause menu close the game; Escape on the title does too.
+/// Saves: the bonfire rest, a respawn and a new round write slot "walk" through logic.save; volumes and quality write
+/// slot "walk_settings". Both live in the engine's own save folder (BONES_SAVE / SDL_GetPrefPath), never a fixed path.
 namespace theword_walk
 
 const PLACE_REACH: f32 = 24.0
@@ -168,6 +174,16 @@ const PAD_RIGHT: u32 = 14
 const PAD_DOWN: u32 = 12
 const INTERACT_REACH: f32 = 2.4
 const CHEST_TALL: f32 = 0.62
+/// Save envelope versions (`logic.save`). Raise one when the meaning of a field changes.
+const SAVE_VERSION: u32 = 1
+const SETTINGS_VERSION: u32 = 1
+const SAVE_SLOT: str = "walk"
+const SETTINGS_SLOT: str = "walk_settings"
+/// Seconds on the death screen before a confirm key counts: the blow that killed must not respawn on its own tick.
+const DEATH_READ: f32 = 0.45
+/// Title item added with `KitDesc.more`; index 0 closes the game. Pause's own extra item is the same.
+const MORE_QUIT: str = "退出"
+const MORE_PAUSE_QUIT: str = "退出游戏"
 
 /// One thing the player can walk up to and use with the interact key: a chest, the bonfire.
 /// `action` picks what happens: "chest" (slot is the dungeon chest number) or "bonfire".
@@ -179,6 +195,56 @@ struct Interactable {
     slot: u64 = 0
     yaw: f32 = 0.0
     opened: bool = false
+}
+
+/// The bonfire checkpoint, written by slot "walk" and read on the next visit. Only what a soulslike keeps:
+/// who the player is, what is in the bag and in the hands, the last bonfire, the dungeon's chests and foes, the drop.
+/// Fields added later keep their default in an older save (the derive reads them one by one).
+@derive(logic.State) struct WalkSave {
+    rank: u32 = 1
+    vigor: u32 = 1
+    endurance: u32 = 1
+    strength: u32 = 1
+    hp: u32 = 5
+    stamina: f32 = 80.0
+    poise: f32 = POISE_MAX
+    /// Souls in the bag (the bag's own stack, so there is one place that holds them).
+    souls: u32 = 0
+    bag_flask: u32 = FLASK_MAX
+    bag_sword: u32 = 0
+    bag_shield: u32 = 1
+    right_hand: str = ITEM_SWORD
+    left_hand: str = ""
+    /// The last bonfire (炉火), and whether the player rested there: a respawn stands behind it.
+    fire_x: f32 = 0.0
+    fire_z: f32 = 88.0
+    rested: bool = false
+    /// Where the player stood when the save was written.
+    at_x: f32 = 0.0
+    at_z: f32 = 0.0
+    place: str = ""
+    /// The dungeon: how many chests were opened, which ones (bit per slot), which maze foes are down.
+    chest_opened: u64 = 0
+    chest_bits: u64 = 0
+    maze_foes: u64 = 0
+    maze_foe_bits: u64 = 0
+    maze_chests: u64 = 0
+    /// Doors of the recipe that were opened. The sewer recipe has `locks: 0`, so this stays 0 today.
+    maze_locks: u32 = 0
+    /// The souls left where the player fell.
+    drop_on: bool = false
+    drop_souls: u32 = 0
+    drop_x: f32 = 0.0
+    drop_z: f32 = 0.0
+}
+
+/// The player's own numbers from the settings page: volumes and quality. Keys are the kit's own store.
+@derive(logic.State) struct ShellSettings {
+    master: f32 = 0.8
+    music: f32 = 0.6
+    effects: f32 = 0.8
+    voices: f32 = 0.9
+    quality: u64 = 2
 }
 
 pub struct Game {
@@ -295,6 +361,19 @@ pub struct Game {
     chest_open_mesh: u32 = 0
     chest_total: u64 = 0
     chest_opened: u64 = 0
+    /// Shell (stage 6.1): which menu was last seen, and what the title / pause extra items asked for.
+    menu_was: kit.Menu = kit.Menu.Title
+    menu_logged: bool = false
+    /// Death screen: the player is down and has not pressed confirm yet, and whether the screen was shown.
+    death_pending: bool = false
+    death_shown: bool = false
+    /// Save (stage 6.3): a slot "walk" save was read at boot and waits for the world to stand.
+    save_pending: bool = false
+    save_file: WalkSave = WalkSave {}
+    have_save: bool = false
+    save_version: u32 = 0
+    /// The loaded state is in this Game and the round has not begun anew: `ticks == 1` must not reset it.
+    state_loaded: bool = false
 }
 
 fn place_count() -> u64 { 8 }
@@ -989,6 +1068,7 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     let k = kit.Kit.open(kit.KitDesc {
         title: "废土行者", tagline: "手柄优先：灰港街上的魂类战斗", assets: "games/theword_walk/assets"
         camera: "orbit distance 5.8 height 1.55 pitch -11 recenter 3.2 follow 0.10 follow_y 0.16 turn 0.55 lead 0.18 lead_max 1.2 speed_distance 0.9 speed_fov 8 fast 6.2 pull_in 0.08 ease_out 0.45", song: .Some(mixer.SongDesc { mood: .Calm })
+        more: [MORE_QUIT], more_paused: [MORE_PAUSE_QUIT]
     })
     k.bind("run", "奔跑", app.KEY_LSHIFT, kit.PAD_L3)
     k.bind("dodge", "翻滚", app.KEY_SPACE, kit.PAD_A)
@@ -1008,8 +1088,11 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     k.bind("equip", "装备", app.KEY_5, PAD_RIGHT)
     // Interact is G / D-pad Down: the only inputs nothing else uses.
     k.bind("interact", "交互", app.KEY_G, PAD_DOWN)
+    // Confirm: Enter or PAD_A (Space / PAD_A is dodge in play, and dodge does nothing while the player is down).
+    k.bind("confirm", "确认", app.KEY_ENTER, kit.PAD_A)
     k.hits("")
     k.ready()
+    read_settings(mut k)
     k.frame.lamps_yield = true
     k.sound("step", "soft footstep on gravel")
     k.sound("jump", "jump")
@@ -1067,6 +1150,7 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     if shield == 0 { app.log("walk: KiteShield missing, block has no shield") } else { app.log("walk: loaded souls-cast/KiteShield.glb") }
     let g = Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, foe_recover, foe_swinging, blade, axe, bone_blade, shield, blade_seated, axe_seated, qmap }
     g.load_creatures()
+    g.read_save()
     g.add_bonfire_spot()
     // Chest bodies: a plain crate while shut, a lower darker one once opened.
     g.chest_mesh = g.k.batch.add_mesh(geo.box(math.Vec3.new(0.95, CHEST_TALL, 0.68)), geo.Material { albedo: math.Vec3.new(0.46, 0.30, 0.14), rough: 0.78 })
@@ -1142,6 +1226,247 @@ pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.light_armed = false
     g.heavy_armed = false
     g.dead_wait = 0.0
+}
+
+/// A round that starts at tick 1: a new game, or the player back on their feet after dying at the last bonfire.
+/// A round that `Continue` keeps (`k.saved`) never reaches tick 1, so the loaded state stays as it is.
+fn Game.begin_round(mut g: Game) needs { plat.Plat } {
+    if g.state_loaded {
+        g.state_loaded = false
+        app.log("walk: round continue rank=${g.rank} souls=${g.souls} flasks=${g.flasks} rested=${g.rested}")
+        return
+    }
+    if g.death_pending { g.respawn() } else { g.new_game() }
+}
+
+/// A new game from the title: level 1, an empty purse, the bonfire at 灰港, and a save that says so.
+fn Game.new_game(mut g: Game) needs { plat.Plat } {
+    g.vigor = 1
+    g.endurance = 1
+    g.strength = 1
+    g.rank = 1
+    g.drop_on = false
+    g.drop_souls = 0
+    g.drop_x = 0.0
+    g.drop_z = 0.0
+    g.rested = false
+    g.fire_x = 0.0
+    g.fire_z = 88.0
+    g.death_pending = false
+    g.death_shown = false
+    g.restart()
+    g.here = WILD
+    g.last_place = WILD
+    app.log("walk: new game rank=${g.rank} vigor=${g.vigor} endurance=${g.endurance} strength=${g.strength} souls=${g.souls} flasks=${g.flasks} at x=${g.hero.body.pos.x} y=${g.hero.body.pos.y} z=${g.hero.body.pos.z} rested=${g.rested}")
+    g.save_game("new game")
+}
+
+/// Back on the player's feet after the death screen: at the last bonfire, with the world put back,
+/// the flasks filled and the dropped souls still lying where they fell.
+fn Game.respawn(mut g: Game) needs { plat.Plat } {
+    g.death_pending = false
+    g.death_shown = false
+    // The bonfire is the respawn point: `spawn_hero` stands the hero 3 m behind it.
+    g.rested = true
+    g.restart()
+    app.log("walk: respawn at bonfire x=${g.hero.body.pos.x} y=${g.hero.body.pos.y} z=${g.hero.body.pos.z} fire=${g.fire_x} ${g.fire_z} place=${g.last_place} rank=${g.rank} vigor=${g.vigor} endurance=${g.endurance} strength=${g.strength} hp=${g.hp}/${g.max_hp()} stam=${g.stamina} souls=${g.souls} flasks=${g.flasks} drop_on=${g.drop_on} drop_souls=${g.drop_souls} drop_x=${g.drop_x} drop_z=${g.drop_z}")
+    g.bag_tell("respawn")
+    g.save_game("respawn")
+}
+
+/// The death settlement line and the flag that the death screen is on.
+fn Game.show_death(mut g: Game) needs { plat.Plat } {
+    g.death_shown = true
+    g.death_pending = true
+    app.log("walk: death settle title=你已倒下 drop=${g.drop_souls} souls=${g.souls} rank=${g.rank} place=${g.last_place} drop_x=${g.drop_x} drop_z=${g.drop_z} hint=按确认在最后篝火重生")
+}
+
+//# The shell: title, pause, settings and the two save slots
+fn menu_word(m: kit.Menu) -> str {
+    match m { .Title => "title", .Play => "play", .Pause => "pause", .Settings => "settings", .Over => "over", .Page => "page" }
+}
+
+/// Reads the player's volumes and quality from slot "walk_settings". Called once in `init`, after `k.ready()`.
+fn read_settings(mut k: kit.Kit) needs { plat.Plat } {
+    let s = ShellSettings { master: k.settings.master, music: k.settings.music, effects: k.settings.effects, voices: k.settings.voices, quality: k.settings.quality }
+    let got = logic.load(SETTINGS_SLOT, mut s)
+    if !got.problem.is_empty() {
+        app.log("walk: settings none slot=$SETTINGS_SLOT reason=${got.problem} master=${k.settings.master} music=${k.settings.music} effects=${k.settings.effects} quality=${k.settings.quality}")
+        return
+    }
+    k.settings.master = s.master
+    k.settings.music = s.music
+    k.settings.effects = s.effects
+    k.settings.voices = s.voices
+    k.settings.quality = s.quality
+    app.log("walk: settings loaded version=${got.version} slot=$SETTINGS_SLOT away=${got.away} master=${s.master} music=${s.music} effects=${s.effects} voices=${s.voices} quality=${s.quality}")
+}
+
+fn Game.save_settings(g: Game, why: str) needs { plat.Plat } {
+    let s = ShellSettings { master: g.k.settings.master, music: g.k.settings.music, effects: g.k.settings.effects, voices: g.k.settings.voices, quality: g.k.settings.quality }
+    let bad = logic.save(SETTINGS_SLOT, s, SETTINGS_VERSION)
+    if bad.is_empty() {
+        app.log("walk: settings saved why=$why slot=$SETTINGS_SLOT version=${SETTINGS_VERSION} master=${s.master} music=${s.music} effects=${s.effects} voices=${s.voices} quality=${s.quality}")
+    } else {
+        app.log("walk: settings save failed why=$why slot=$SETTINGS_SLOT error=$bad")
+    }
+}
+
+/// Reads slot "walk" once at boot. The state itself waits until `apply_save` (the level and the dungeon stand then).
+fn Game.read_save(mut g: Game) needs { plat.Plat } {
+    let s = WalkSave {}
+    let got = logic.load(SAVE_SLOT, mut s)
+    if !got.problem.is_empty() {
+        g.have_save = false
+        app.log("walk: load none slot=$SAVE_SLOT reason=${got.problem}")
+        return
+    }
+    g.have_save = true
+    g.save_pending = true
+    g.save_version = got.version
+    // The title then offers "Continue" (which keeps this state) and "Restart".
+    g.k.saved = true
+    app.log("walk: load ok slot=$SAVE_SLOT version=${got.version} away=${got.away} rank=${s.rank} vigor=${s.vigor} endurance=${s.endurance} strength=${s.strength} hp=${s.hp} souls=${s.souls} flasks=${s.bag_flask} bag_sword=${s.bag_sword} bag_shield=${s.bag_shield} right=${hand_word(s.right_hand, "none")} left=${hand_word(s.left_hand, "none")} rested=${s.rested} fire=${s.fire_x} ${s.fire_z} at x=${s.at_x} z=${s.at_z} place=${s.place} chest_opened=${s.chest_opened}/${s.maze_chests} chest_bits=${s.chest_bits} maze_foes=${s.maze_foes} maze_foes_down=${s.maze_foe_bits} drop_on=${s.drop_on} drop_souls=${s.drop_souls}")
+    if got.version < SAVE_VERSION { app.log("walk: load migrate from=${got.version} to=${SAVE_VERSION} old fields kept as they are") }
+    g.save_file = s
+}
+
+/// Which dungeon chests were opened: one bit per chest slot.
+fn Game.chest_bits(g: Game) -> u64 {
+    let bits: u64 = 0
+    for s in 0..g.interactables.len() {
+        if g.interactables[s].action != "chest" || !g.interactables[s].opened { continue }
+        bits = bits | (1u64 << g.interactables[s].slot.to_u32())
+    }
+    bits
+}
+
+/// Which maze foes are down: one bit per maze foe slot.
+fn Game.maze_foe_bits(g: Game) -> u64 {
+    let bits: u64 = 0
+    for n in 0..g.maze_foes.len() {
+        let i = g.maze_foes[n]
+        if i < g.foe_hp.len() && g.foe_hp[i] == 0 { bits = bits | (1u64 << n.to_u32()) }
+    }
+    bits
+}
+
+/// Writes the bonfire checkpoint into slot "walk".
+fn Game.save_game(mut g: Game, why: str) needs { plat.Plat } {
+    g.bag_sync()
+    let s = WalkSave {
+        rank: g.rank, vigor: g.vigor, endurance: g.endurance, strength: g.strength
+        hp: g.hp, stamina: g.stamina, poise: g.poise
+        souls: g.bag.count(ITEM_SOULS), bag_flask: g.bag.count(ITEM_FLASK), bag_sword: g.bag.count(ITEM_SWORD), bag_shield: g.bag.count(ITEM_SHIELD)
+        right_hand: g.right_hand.clone(), left_hand: g.left_hand.clone()
+        fire_x: g.fire_x, fire_z: g.fire_z, rested: g.rested
+        at_x: g.hero.body.pos.x, at_z: g.hero.body.pos.z, place: g.here.clone()
+        chest_opened: g.chest_opened, chest_bits: g.chest_bits(), maze_foes: g.maze_foes.len(), maze_foe_bits: g.maze_foe_bits(), maze_chests: g.chest_total, maze_locks: 0u32
+        drop_on: g.drop_on, drop_souls: g.drop_souls, drop_x: g.drop_x, drop_z: g.drop_z
+    }
+    let bad = logic.save(SAVE_SLOT, s, SAVE_VERSION)
+    if bad.is_empty() {
+        app.log("walk: save ok slot=$SAVE_SLOT version=${SAVE_VERSION} why=$why rank=${s.rank} vigor=${s.vigor} endurance=${s.endurance} strength=${s.strength} hp=${s.hp} stam=${s.stamina} souls=${s.souls} flasks=${s.bag_flask} bag_sword=${s.bag_sword} bag_shield=${s.bag_shield} right=${hand_word(s.right_hand, "none")} left=${hand_word(s.left_hand, "none")} rested=${s.rested} fire=${s.fire_x} ${s.fire_z} at x=${s.at_x} z=${s.at_z} place=${s.place} chest_opened=${s.chest_opened}/${s.maze_chests} chest_bits=${s.chest_bits} maze_foes=${s.maze_foes} maze_foe_bits=${s.maze_foe_bits} drop_on=${s.drop_on} drop_souls=${s.drop_souls}")
+    } else {
+        app.log("walk: save failed slot=$SAVE_SLOT why=$why version=${SAVE_VERSION} error=$bad")
+    }
+}
+
+/// Puts the saved checkpoint into the running game, once the level and the dungeon stand.
+fn Game.apply_save(mut g: Game) needs { plat.Plat } {
+    if !g.save_pending { return }
+    g.save_pending = false
+    let s = g.save_file
+    // A clean world first: foes, creatures, maze and the bag go back to their start, then the save is laid over it.
+    g.restart()
+    g.vigor = if s.vigor < 1 { 1 } else { s.vigor }
+    g.endurance = if s.endurance < 1 { 1 } else { s.endurance }
+    g.strength = if s.strength < 1 { 1 } else { s.strength }
+    g.rank = if s.rank < 1 { 1 } else { s.rank }
+    // Bag: fixed stacks, so the counts say everything that is in it.
+    g.bag = logic.Inventory { places: BAG_PLACES, fixed: true }
+    if s.bag_flask > 0 { let _ = g.bag.put(ITEM_FLASK, s.bag_flask, bag_stack(ITEM_FLASK)) }
+    if s.bag_shield > 0 { let _ = g.bag.put(ITEM_SHIELD, s.bag_shield, bag_stack(ITEM_SHIELD)) }
+    if s.bag_sword > 0 { let _ = g.bag.put(ITEM_SWORD, s.bag_sword, bag_stack(ITEM_SWORD)) }
+    if s.souls > 0 { let _ = g.bag.put(ITEM_SOULS, s.souls, bag_stack(ITEM_SOULS)) }
+    g.bag_sync()
+    g.right_hand = s.right_hand.clone()
+    g.left_hand = s.left_hand.clone()
+    g.hp = if s.hp == 0 || s.hp > g.max_hp() { g.max_hp() } else { s.hp }
+    g.stamina = if s.stamina <= 0.0 || s.stamina > g.max_stam() { g.max_stam() } else { s.stamina }
+    g.stam_logged = g.stamina
+    g.poise = g.max_poise()
+    g.fire_x = s.fire_x
+    g.fire_z = s.fire_z
+    g.rested = s.rested
+    g.drop_on = s.drop_on
+    g.drop_souls = s.drop_souls
+    g.drop_x = s.drop_x
+    g.drop_z = s.drop_z
+    // The dungeon: chests that were opened stay open, maze foes that were down stay down.
+    let opened_now: u64 = 0
+    for c in 0..g.interactables.len() {
+        if g.interactables[c].action != "chest" { continue }
+        if s.chest_bits & (1u64 << g.interactables[c].slot.to_u32()) != 0 {
+            g.interactables[c].opened = true
+            opened_now += 1
+        }
+    }
+    g.chest_opened = opened_now
+    let down_now: u64 = 0
+    for n in 0..g.maze_foes.len() {
+        let i = g.maze_foes[n]
+        if i >= g.foes.len() { continue }
+        if s.maze_foe_bits & (1u64 << n.to_u32()) != 0 {
+            g.foe_hp[i] = 0
+            g.foes[i].act("dead")
+            down_now += 1
+        }
+    }
+    // Position: where the player stood when the save was written (the bonfire), else behind the last bonfire.
+    let px = if s.at_x == 0.0 && s.at_z == 0.0 { g.fire_x } else { s.at_x }
+    let pz = if s.at_x == 0.0 && s.at_z == 0.0 { g.fire_z + 3.0 } else { s.at_z }
+    let py = g.level.height(px, pz)
+    g.hero.place(mut g.level.world, math.Vec3.new(px, py, pz), g.hero.yaw)
+    g.k.rig.face(g.hero.yaw, g.tilt)
+    g.here = if s.place.is_empty() { WILD } else { s.place.clone() }
+    g.state_loaded = true
+    app.log("walk: load applied version=${g.save_version} rank=${g.rank} vigor=${g.vigor} endurance=${g.endurance} strength=${g.strength} hp=${g.hp}/${g.max_hp()} stam=${g.stamina} souls=${g.souls} flasks=${g.flasks} bag_sword=${g.bag.count(ITEM_SWORD)} bag_shield=${g.bag.count(ITEM_SHIELD)} right=${hand_word(g.right_hand, "none")} left=${hand_word(g.left_hand, "none")} rested=${g.rested} fire=${g.fire_x} ${g.fire_z} chest_opened=${g.chest_opened}/${g.chest_total} chest_bits=${g.chest_bits()} maze_foes_down=${down_now}/${g.maze_foes.len()} drop_on=${g.drop_on} drop_souls=${g.drop_souls} at x=${px} y=${py} z=${pz} place=${g.here}")
+    g.bag_tell("load")
+    g.loadout_tell("load")
+}
+
+/// The shell of the game each frame: which menu stands, what the title and pause extra items asked for,
+/// and writing the settings when the player leaves the settings page.
+fn Game.shell_menu(mut g: Game) needs { plat.Plat } {
+    let m = g.k.menu
+    if !g.menu_logged {
+        g.menu_logged = true
+        g.menu_was = m
+        app.log("walk: menu boot=${menu_word(m)} title=${if g.k.saved { "continue+restart" } else { "play" }} more=$MORE_QUIT paused_more=$MORE_PAUSE_QUIT")
+    } else if m != g.menu_was {
+        app.log("walk: menu ${menu_word(g.menu_was)} -> ${menu_word(m)}")
+    }
+    if g.menu_was == .Settings && m != .Settings { g.save_settings("leave settings") }
+    g.menu_was = m
+    if g.k.picked is .Some(n) {
+        if n == 0 {
+            app.log("walk: title item more=0 action=quit")
+            g.save_settings("quit")
+            g.k.app.quit = true
+        } else {
+            app.log("walk: title item more=$n action=none")
+        }
+    }
+    if g.k.picked_paused is .Some(n) {
+        if n == 0 {
+            app.log("walk: pause item more=0 action=quit")
+            g.save_settings("quit")
+            g.k.app.quit = true
+        } else {
+            app.log("walk: pause item more=$n action=none")
+        }
+    }
 }
 
 fn Game.terrain_hit(g: Game, h: geo.Hit) -> bool {
@@ -1303,7 +1628,7 @@ fn Game.face_lock(mut g: Game) {
 }
 
 pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
-    if g.k.ticks == 1 { g.restart() }
+    if g.k.ticks == 1 { g.begin_round() }
     if g.hp == 0 {
         g.dead_wait += kit.TICK
         g.hero.rest()
@@ -1312,9 +1637,11 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
             else { g.foes[i].rest() }
         }
         g.level.step(mut g.k, g.hero.body.pos)
-        if g.dead_wait > 1.6 {
-            app.log("walk: restart after death at ${g.last_place} drop=${g.drop_souls}")
-            g.restart()
+        if !g.death_shown { g.show_death() }
+        // Death settlement: the player presses confirm (Enter, Space or PAD_A) to stand at the last bonfire again.
+        if g.death_shown && g.dead_wait >= DEATH_READ && (g.k.actions.pressed("confirm") || g.k.actions.pressed("dodge")) {
+            app.log("walk: death confirm wait=${g.dead_wait} by=confirm")
+            g.respawn()
         }
         return
     }
@@ -1735,7 +2062,8 @@ fn Game.foe_strike_player(mut g: Game, i: u64, dmg: u32, reach: f32) needs { pla
             if g.hp == 0 {
                 g.hero.act("dead")
                 g.dead_wait = 0.0
-                if g.drop_on { app.log("walk: lost unrecovered souls ${g.drop_souls}") }
+                // Souls left on the ground from an earlier death are lost for good when the player falls again.
+                if g.drop_on { app.log("walk: lost unrecovered souls ${g.drop_souls} at x=${g.drop_x} z=${g.drop_z} by=foe$i") }
                 g.bag_sync()
                 g.drop_on = g.souls > 0
                 g.drop_souls = g.souls
@@ -1743,8 +2071,9 @@ fn Game.foe_strike_player(mut g: Game, i: u64, dmg: u32, reach: f32) needs { pla
                 g.drop_z = g.hero.body.pos.z
                 if g.souls > 0 { let _ = g.bag_sub(ITEM_SOULS, g.souls) }
                 g.bag_sync()
-                app.log("walk: player down drop=${g.drop_souls} x=${g.drop_x} z=${g.drop_z}")
+                app.log("walk: player down drop=${g.drop_souls} x=${g.drop_x} z=${g.drop_z} hp=${g.hp} at ${g.last_place}")
                 g.bag_tell("drop")
+                g.show_death()
             } else { g.hero.act("hurt") }
             app.log("walk: player hp=${g.hp}")
         }
@@ -1904,6 +2233,12 @@ fn Game.hud(mut g: Game) {
     let riposte_on = g.riposte > 0.0
     let parry_flash = g.parry_hud > 0.0
     let inter_key = g.k.keys("interact")
+    let confirm_key = g.k.keys("confirm")
+    let drop_n = g.drop_souls
+    let drop_x = g.drop_x
+    let drop_z = g.drop_z
+    let death_ready = g.dead_wait >= DEATH_READ
+    let death_place = g.last_place.clone()
     let spot_label = if g.spot_i >= 0 && g.spot_i.to_u64() < g.interactables.len() { g.interactables[g.spot_i.to_u64()].label.clone() } else { "" }
     let chest_open_n = g.chest_opened
     let chest_all_n = g.chest_total
@@ -1932,12 +2267,26 @@ fn Game.hud(mut g: Game) {
         u.scene_text("篝火：$rest 休息，${vigor_key} 加生命，${endu_key} 加耐力，${str_key} 加力量，升级需 $cost 魂", 15.0)
     }
     u.scene_text(pad_line, 14.0)
-    if hp == 0 { u.scene_text("你倒下了，魂留在原地，即将回到篝火", 18.0) }
     u.close()
     u.open("hint", ui.Area { anchor: .Bottom, dy: 22.0, gap: 3.0 })
     u.scene_text("左杆行走 推满奔跑  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LT格挡  LB锁定  RB药瓶  Back休息  十字上跳  十字左卸下  十字右装备  十字下交互  篝火R3生命 LT耐力", 16.0)
     u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${block_key} 格挡，${lock} 锁定，${flask} 药瓶，${rest} 休息，${jump_key} 跳跃，${unequip_key} 卸下，${equip_key} 装备，${inter_key} 交互，1 生命，2 耐力，3 力量。收招后再轻击是连段", 13.0)
     u.close()
+    if hp == 0 {
+        // Death settlement: the title, the souls left behind, and the confirm key that stands the player up at the last bonfire.
+        u.dialog("death", ui.Area { w: .Px(520.0), gap: 10.0 })
+        u.title("你已倒下")
+        u.text("倒下的地方：${death_place}。魂掉在倒下处：${drop_n}。")
+        u.rule()
+        u.text("等级 ${rank} · 药瓶 ${flasks} · 背包魂 ${souls}")
+        u.text("掉落的魂 x=${drop_x} z=${drop_z}，重生后走回去捡；再倒下一次就丢。")
+        if death_ready {
+            u.text("按 ${confirm_key} 在最后点燃的篝火重生。")
+        } else {
+            u.text("……")
+        }
+        u.close()
+    }
     g.k.ui = u
 }
 
@@ -2041,6 +2390,8 @@ fn Game.rest_now(mut g: Game, why: str) needs { plat.Plat } {
     g.reset_maze()
     app.log("walk: rested at bonfire by=$why souls=${g.souls} rank=${g.rank} hp=${g.hp} stam=${g.stamina} flasks=${g.flasks}")
     g.bag_tell("rest")
+    // A bonfire rest is the checkpoint: who the player is, what the bag holds, and the dungeon as it stands now.
+    g.save_game(why)
 }
 
 /// Put the dungeon's foes back at their recipe spots with full health and shut its chests again.
@@ -2207,6 +2558,8 @@ fn Game.bury_maze(mut g: Game) needs { rhi.Host, plat.Plat } {
 pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
     if !g.k.begin() { return }
     g.k.pads_page()
+    // The shell first: what the title and the pause menu asked for, and the menu the player is looking at now.
+    g.shell_menu()
     if !g.pad_boot {
         g.log_pad()
         g.pad_boot = true
@@ -2218,6 +2571,8 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
     g.log_pad_use()
     if g.level.follow(mut g.k) { g.maze_on = false; g.restart() }
     if g.level.ready && !g.maze_on { g.bury_maze() }
+    // A save read at boot waits for the level and the dungeon, then goes into the round before its first tick.
+    if g.save_pending && g.maze_on { g.apply_save() }
     if g.level.ready { while g.k.tick() { g.step() } }
     g.hero.film(mut g.k, g.level.world)
     g.keep_shot()

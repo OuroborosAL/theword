@@ -5,7 +5,7 @@
 - 作品定位（**用户 2027-01-01 明确，最高优先级**）：标签 **黑暗奇幻 · 类魂 · 废土末日 · 科技 · ARPG · 日系游戏 · 日系剧情**；设定为**高科技文明在末日之后的黑暗奇幻世界**，美术目标是精致高模、真实建筑、机械生物、怪兽、龙等。
 - 重构：**2027-01-01 20:50（UTC+8）**，按用户要求完整结构化重写。读者：**新开会话的主会话代理**（本会话装的 bones 技能/MCP 需新会话才进入工具表）。
 - 增补：**2027-01-01 晚**追加“新会话直接开工”交接（第 0 节已批准决策 + 执行计划路径 + MCP 加载原因说明）；本文件已被 git 跟踪（提交 `3d78357`）。
-- 进度更新（**2027-01-02 01:2x 核对**）：阶段 0（文档收口，`bf4b166`）与阶段 1（脚本回归 + 场景 decal/悬空警告，`d7d80fc`）已合并 `main` 并推送；阶段 3（交互系统 + 迷宫敌人 + 箱子 + 篝火复位）已在 `mod/3-dungeon-interact` 完成并验收（exe 2027-01-02 01:15:29，证据 `build\theword_walk_stage3*.png/.log`），本轮一并提交；文档定位已按用户标签统一（黑暗奇幻 · 类魂 · 废土末日 · 科技 · ARPG · 日系游戏 · 日系剧情）。资产高模调研已下载至 `view/assets/packs/darkfantasy-hires/`（未跟踪）。
+- 进度更新（**2027-01-02 01:5x 核对**）：阶段 0（文档收口，`bf4b166`）、阶段 1（脚本回归 + 场景 decal/悬空警告，`d7d80fc`）、阶段 3（交互系统 + 迷宫敌人 + 箱子 + 篝火复位，`58942ff`）已合并 `main` 并推送；阶段 6.1/6.3（标题/暂停/设置/死亡结算/篝火重生/掉魂规则 + 设置与篝火存档）已在 `mod/6-shell-save` 完成并验收（exe 2027-01-02 01:48:08，证据 `build\theword_walk_stage6_*.png/.log`），本轮一并提交；文档定位已按用户标签统一（黑暗奇幻 · 类魂 · 废土末日 · 科技 · ARPG · 日系游戏 · 日系剧情）。资产高模调研已下载至 `view/assets/packs/darkfantasy-hires/`（未跟踪）。
 - 本文件是唯一入口。规则细节以 [`GOLDEN_RULES.md`](GOLDEN_RULES.md) 为准，模块边界以 [`MODULES.md`](MODULES.md) 为准，派工名册以 [`AGENTS.md`](AGENTS.md) 为准，阶段计划以 [`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md) 为准；**当前执行计划（已批准）在 [`reports/20270101/EXECUTION-PLAN-APPROVED.md`](reports/20270101/EXECUTION-PLAN-APPROVED.md)**（Command Code 计划原文在 `C:\Users\12257\.commandcode\plans\theword-roadmap-execution.md`）。
 - 结论均有当天磁盘/命令/截图日志支撑；旧文档与本文件冲突时，**以本文件 + 当天 `git`/磁盘为准**，并顺手修正旧文档。
 
@@ -196,8 +196,8 @@ $env:BONES_SHOT="C:\World\bones-games-engine\build\shot.png"
 
 1. ~~**通用交互系统（`interact` 关键字为 0）**：门/箱/拾取/篝火统一“靠近-提示-按键-执行”。~~ **已在阶段 3 完成**：`Interactable` 结构 + `interact` 键（键盘 G / 手柄十字键下），靠近显示提示，按 G 执行；篝火与 4 个迷宫箱子都走该交互。
 2. ~~**迷宫敌人 + 箱子落地**：`bury_maze` 已生成 2 敌/4 箱数据，但没刷成可打敌人、箱子没开箱函数。~~ **已在阶段 3 完成**：迷宫 2 敌可锁定/打倒/掉魂；4 箱可开（魂/药瓶/装备），篝火复位联动；证据 `build\theword_walk_stage3.log`（`maze foe 0 at`, `lock on maze foe 6`, `foe 6 down`, `chest open i=2 reward=souls`, `maze reset ... reopened=2`）。
-3. **死亡—结算—篝火重生闭环**（`respawn` 为 0）。
-4. **存档/设置持久化、标题/暂停/设置菜单、音频接线**（`view/assets/sounds/` 有 11 个 `.sfx` 配方，代码只接了 5 个 `k.sound` 描述钩子）。
+3. ~~**死亡—结算—篝火重生闭环**（`respawn` 为 0）。~~ **已在阶段 6.1 完成**：死亡显示结算页（你已倒下 / 掉落的魂 / 坐标 / 按 Enter 在最后点燃的篝火重生），确认后 `walk: respawn at bonfire ...`；掉魂/捡魂/再死丢失有日志（`walk: lost unrecovered souls`、`walk: recovered souls`）。
+4. **存档/设置持久化、标题/暂停/设置菜单**：**已在阶段 6.1/6.3 完成**——标题（开始/继续/重开/退出/设置）、暂停（继续/退出游戏/重开/设置/退出）、设置页（音量/键位/画质）与 `logic.save/load` 存档（`walk` 与 `walk_settings` 两个槽，版本 1）；证据 `build\theword_walk_stage6_*.log/.png`。**音频接线**仍缺（`view/assets/sounds/` 有 11 个 `.sfx` 配方，代码只接了 5 个 `k.sound` 描述钩子）。
 5. **城市换装 E5**：主路仍是 Kenney road kit（scale 12），`city/kenney` 25 个 GLB 待替换；原 29 warning（floating/buried）已在阶段 1 用 `floats`/`sunk` 标签降到 12 warnings（全 overlap）；原 5 个 decal `.mat` 缺失 + 429 条 decal 缺 `color` 已在阶段 1 补入 `view/assets/*.mat` 后归零。**画风/建模与目标（黑暗奇幻高模）仍有差距**：需按用户标签引入高精度真实建筑、机械生物、怪兽、龙等素材（见阶段 7 / 资产清单）。
 6. **室内玩法 E6→D4**：15 栋能进门，但只有桌椅，没有室内篝火/拾取/敌人/NPC。
 7. **动作收尾**：跳跃落地（源码 L1510 已有 `walk: jump land` 日志分支，但在 19:05 首次构建前从未编译验证；且无 `Hero.landing()` 硬直）、跳砍、握持终轮（先量包围盒/柄心，两轮无新证据就停）。
