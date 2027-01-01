@@ -1423,6 +1423,9 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     let light = g.k.actions.pressed("light") || g.k.actions.pressed("light_rt") || g.k.actions.buffered("light") || g.k.clicked()
     let heavy = g.k.actions.pressed("heavy") || g.k.actions.buffered("heavy")
     let busy = !g.ready_act() || g.hero.doing() == "roll" || g.hero.doing() == "dodge" || g.hero.doing() == "dead" || g.hero.doing() == "hurt" || g.hero.doing() == "light" || g.hero.doing() == "heavy"
+    // Read the heavy cost once, before spend_stam takes it: heavy_cost() reads the live stamina,
+    // so calling it again after the spend logged 34.0 when only 24.0 was charged (stage 1 regression).
+    let hcost = g.heavy_cost()
     if light && !busy && roll_ready && back_ready && g.spend_stam(STAM_LIGHT) {
         if g.locked { g.face_lock() }
         if g.combo_window > 0.0 && g.combo == 1 { g.combo = 2 } else { g.combo = 1 }
@@ -1439,7 +1442,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
             app.log("walk: parry riposte")
             g.riposte = 0.0
         }
-    } else if heavy && !busy && roll_ready && back_ready && g.spend_stam(g.heavy_cost()) {
+    } else if heavy && !busy && roll_ready && back_ready && g.spend_stam(hcost) {
         if g.locked { g.face_lock() }
         g.combo = 0
         g.combo_window = 0.0
@@ -1449,7 +1452,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         g.last_swing_heavy = true
         g.swing_phase = 1
         g.k.hear_at("swing", g.hero.body.pos)
-        app.log("walk: heavy swing cost=${g.heavy_cost()}")
+        app.log("walk: heavy swing cost=$hcost")
         app.log("walk: swing heavy buildup")
     }
     g.was_striking = g.hero.doing() == "light" || g.hero.doing() == "heavy"

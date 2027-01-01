@@ -1,0 +1,31 @@
+about A sun-bleached concert poster with torn edges
+size = 0.6
+depth = 0.0015
+tall = 1.42
+field hue = 0.1 0..1 colour of the print
+field worn = 0.5 0..1 torn and faded
+torn = fbm(9, octaves=6)
+edge = min(min(u, 1-u), min(v, 1-v)*1.42)
+rip = scatter(4, shape=shard, length=0.7, width=0.4, layers=1, vary=0.7, amount=0.25).mask
+paper = smooth(edge + (torn-0.5)*0.12*worn - 0.012, 0.0, 0.006)*(1 - rip*smooth(worn, 0.2, 1.0)*(1-smooth(edge, 0.08, 0.2)))
+crease = 1 - smooth(min(abs(u-0.5), abs(v-0.5)*1.42), 0.0, 0.006)
+wrinkle = ridged(3, octaves=4)
+ink = ramp(hue, #c5381f, 0.33 #d98a15, 0.66 #1f6f73, #54307a)
+dark = #1b1a22
+cream = #e4d9bd
+sx = u - 0.5
+sy = (v - 0.40)*1.42
+sr = pow(sx*sx + sy*sy, 0.5)
+sun = 1 - smooth(sr, 0.275, 0.28)
+bands = smooth(abs(fract(v*17)-0.5) - v*0.3, 0.12, 0.14)
+hill = smooth(v*1.42 - 0.74 + abs(fract(u*2.5+0.2)-0.5)*0.32, 0.0, 0.005)
+hill2 = smooth(v*1.42 - 0.86 + abs(fract(u*1.5+0.6)-0.5)*0.30, 0.0, 0.005)
+title = smooth(0.055 - abs(v-0.085), 0.0, 0.004)*smooth(0.40 - abs(sx), 0.0, 0.004)*smooth(abs(fract(u*9)-0.5), 0.07, 0.1)*smooth(abs(abs(fract(u*9)-0.5)-0.32) + abs(v-0.085)*3, 0.05, 0.07)
+foot = smooth(abs(fract(v*28)-0.5), 0.18, 0.24)*smooth(v, 0.80, 0.805)*(1-smooth(v, 0.94, 0.945))*smooth(0.36 - abs(sx), 0.0, 0.004)*smooth(noise(40, y=28), 0.38, 0.44)
+art = mix(mix(cream, ink, sun*(1-bands*smooth(v, 0.36, 0.38))), dark, max(hill2, title))
+art = mix(mix(art, ink*0.55, hill*(1-hill2)), cream, foot*hill2)
+fade = 0.75 + fbm(6)*0.4
+color = mix(art, #d8ceb4, worn*0.25 + crease*0.4)*fade*(1-wrinkle*0.12)
+height = 0.4 + paper*0.4 - crease*0.2 + wrinkle*0.25
+rough = 0.75
+opacity = paper

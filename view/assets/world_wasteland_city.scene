@@ -757,7 +757,7 @@ entity station_neon at=-16,0,-146 tags=ghost
   place on ground
 
 // --- D2 商贸废墟 / 废弃商场 + 黑市巷 ---
-entity mall_neon at=150,5.232,-28 yaw=270 tags=ghost
+entity mall_neon at=150,5.232,-28 yaw=270 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=2.4 wide=3.2 lit=1 tint=#ff3fa4"
 entity alley_box at=118,0,108 yaw=45 scale=10
   model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
@@ -768,7 +768,7 @@ entity alley_van at=108,0,118 yaw=225 scale=1.6 tags=ghost
 entity aly_9 at=96,0,88 scale=9
   model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
   place on ground
-entity alley_neon at=118,5.625,108 yaw=45 tags=ghost
+entity alley_neon at=118,5.625,108 yaw=45 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=2.8 wide=2 tint=#ff3fa4 lit=1"
 entity alley_lamp at=118,3.625,108
   light point power=16 range=10 color=#ffc070
@@ -813,7 +813,7 @@ entity water_fence at=-132,0,132 tags=ghost
 entity farm_solar at=160,0,-156 yaw=25 scale=5 tags=ghost
   model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
   place on ground
-entity farm_grass at=152,0,-154 yaw=90 scale=7 tags=ghost
+entity farm_grass at=152,0,-154 yaw=90 scale=7 tags=ghost,sunk
   model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
   place on ground
 entity farm_hoe at=172,0,-148 yaw=40 scale=8 tags=ghost
@@ -828,7 +828,7 @@ entity frm_18 at=120,0,-120 yaw=180 scale=8
 entity farm_anvil at=148,0,-132 scale=6 tags=ghost
   model file=kenney/wasteland/survival-kit/glb/workbench-anvil.glb
   place on ground
-entity farm_neon at=150,12.994,-140 yaw=90 tags=ghost
+entity farm_neon at=150,12.994,-140 yaw=90 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=2 lit=1 tint=#80ff90"
 
 
@@ -1638,10 +1638,10 @@ entity e4_farm_solar_b at=174,0,-150 yaw=70 scale=5 tags=ghost
 entity e4_farm_solar_c at=158,0,-168 yaw=0 scale=5 tags=ghost
   model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
   place on ground
-entity e4_farm_grass_b at=152,0,-156 yaw=90 scale=6 tags=ghost
+entity e4_farm_grass_b at=152,0,-156 yaw=90 scale=6 tags=ghost,sunk
   model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
   place on ground
-entity e4_farm_grass_c at=170,0,-166 yaw=20 scale=6 tags=ghost
+entity e4_farm_grass_c at=170,0,-166 yaw=20 scale=6 tags=ghost,sunk
   model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
   place on ground
 entity e4_bridge_p1 at=-90,0,-168 scale=14
@@ -1689,7 +1689,7 @@ entity gap_mall_boxes at=151,0,-34 yaw=20 scale=0.6 tags=ghost
 entity gap_mall_barrier at=151,0,-24 yaw=90 scale=1.4 tags=ghost
   model file=city/postapo/traffic-barrier.glb
   place on ground
-entity gap_mall_neon at=154,6.411,-28 yaw=270 tags=ghost
+entity gap_mall_neon at=154,6.411,-28 yaw=270 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=3.2 wide=4.2 lit=1 tint=#ff3fa4"
 entity gap_farm_wtower at=200,0,-166 scale=11
   model file=kenney/wasteland/city-kit-industrial/glb/water-tower.glb
@@ -1703,10 +1703,10 @@ entity gap_farm_tank_b at=186,0,-176 yaw=-15 scale=7
 entity gap_farm_solar_d at=160,0,-160 yaw=40 scale=4.5 tags=ghost
   model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
   place on ground
-entity gap_farm_grass_d at=154,0,-162 yaw=15 scale=6 tags=ghost
+entity gap_farm_grass_d at=154,0,-162 yaw=15 scale=6 tags=ghost,sunk
   model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
   place on ground
-entity gap_farm_grass_e at=166,0,-152 yaw=80 scale=6 tags=ghost
+entity gap_farm_grass_e at=166,0,-152 yaw=80 scale=6 tags=ghost,sunk
   model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
   place on ground
 entity gap_farm_fence at=152,0,-168 yaw=90 scale=1.6 tags=ghost
@@ -1728,7 +1728,7 @@ entity hires_escape_e at=190,0,-62 yaw=90
 entity hires_shutter_e at=190.4,0,-70 yaw=90
   model file=city/hires/rollershutter_door/rollershutter_door_2k.glb
   place on ground
-entity hires_ac_e at=172.2,8.39,-74 yaw=90 tags=ghost
+entity hires_ac_e at=172.2,8.39,-74 yaw=90 tags=ghost,floats
   model file=city/hires/exterior_aircon_unit/exterior_aircon_unit_2k.glb
 entity hires_gate_w at=-168,0,-62 yaw=90
   model file=city/hires/large_iron_gate/large_iron_gate_2k.glb
@@ -1802,7 +1802,7 @@ entity hires_trash_z48 at=-24,0,56 yaw=10 tags=ghost
 entity hires_util_z48 at=72,0,56.4 yaw=180 tags=ghost
   model file=city/hires/utility_box_02/utility_box_02_2k.glb
   place on ground
-entity hires_cam_z48 at=20,3.2,55.6 yaw=180 tags=ghost
+entity hires_cam_z48 at=20,3.2,55.6 yaw=180 tags=ghost,floats
   model file=city/hires/security_camera_01/security_camera_01_2k.glb
 entity hires_lamp_x144_a at=152,0,-20 yaw=-90 tags=ghost
   model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
@@ -1822,7 +1822,7 @@ entity hires_barrel_x144 at=152.4,0,-48 tags=ghost
 entity hires_propane_w at=-152,0,-20 tags=ghost
   model file=city/hires/propane_tank/propane_tank_2k.glb
   place on ground
-entity hires_power_mall at=153,2.286,-18 yaw=270 tags=ghost
+entity hires_power_mall at=153,2.286,-18 yaw=270 tags=ghost,floats
   model file=city/hires/power_box_01/power_box_01_2k.glb
 entity hires_shutter_alley at=132,0,96 yaw=45
   model file=city/hires/rollershutter_door/rollershutter_door_2k.glb
@@ -1845,7 +1845,7 @@ entity hires2_shutter_z48_a at=64.2,0,41.15 yaw=0
 entity hires2_shutter_z48_b at=75.6,0,41.15 yaw=0
   model file=city/hires/rollershutter_window_03/rollershutter_window_03_2k.glb
   place on ground
-entity hires2_gutter_z48 at=71.4,2.4,40.85 yaw=0 tags=ghost
+entity hires2_gutter_z48 at=71.4,2.4,40.85 yaw=0 tags=ghost,floats
   model file=city/hires/modular_metal_gutter/modular_metal_gutter_2k.glb
 entity hires2_duct_z48 at=79.4,1.1,41.05 yaw=0 tags=ghost
   model file=city/hires/modular_airduct_rectangular_01/modular_airduct_rectangular_01_2k.glb
@@ -1872,9 +1872,9 @@ entity hires2_rim_z48 at=62.8,0,41.15 yaw=70 tags=ghost
 entity hires2_flood_z48 at=73.2,0,40.7 yaw=0 tags=ghost
   model file=city/hires/flood_lights/flood_lights_2k.glb
   place on ground
-entity hires2_wlamp_z48 at=67.8,2.3,40.95 yaw=0 tags=ghost
+entity hires2_wlamp_z48 at=67.8,2.3,40.95 yaw=0 tags=ghost,floats
   model file=city/hires/industrial_wall_lamp/industrial_wall_lamp_2k.glb
-entity hires2_slamp_z48 at=77.4,2.2,40.95 yaw=0 tags=ghost
+entity hires2_slamp_z48 at=77.4,2.2,40.95 yaw=0 tags=ghost,floats
   model file=city/hires/security_light/security_light_2k.glb
 entity hires2_ladder_z48 at=80.4,0,41.05 yaw=0 tags=ghost
   model file=city/hires/ladder_sectioned_01/ladder_sectioned_01_2k.glb
@@ -1906,7 +1906,7 @@ entity hires2_rack_e at=168,0,80 yaw=90
 entity hires2_barrel2_e at=152.6,0,72 tags=ghost
   model file=city/hires/Barrel_02/Barrel_02_2k.glb
   place on ground
-entity hires2_hlamp_e at=170,9.702,84 tags=ghost
+entity hires2_hlamp_e at=170,9.702,84 tags=ghost,floats
   model file=city/hires/hanging_industrial_lamp/hanging_industrial_lamp_2k.glb
 entity hires2_cart_spawn at=-8.6,0,70 yaw=90
   model file=city/hires/CoffeeCart_01/CoffeeCart_01_2k.glb
@@ -1989,9 +1989,9 @@ entity hires4_crate_x72 at=65.4,0,52.0 yaw=20 tags=ghost
 entity hires4_rim_x72 at=78.6,0,50.0 yaw=70 tags=ghost
   model file=city/hires/rusted_wheel_rim_02/rusted_wheel_rim_02_2k.glb
   place on ground
-entity hires4_cam_x72 at=65.1,3.1,58.0 yaw=90 tags=ghost
+entity hires4_cam_x72 at=65.1,3.1,58.0 yaw=90 tags=ghost,floats
   model file=city/hires/security_camera_02/security_camera_02_2k.glb
-entity hires4_sconce_x72 at=65.0,2.4,66.0 yaw=90 tags=ghost
+entity hires4_sconce_x72 at=65.0,2.4,66.0 yaw=90 tags=ghost,floats
   model file=city/hires/industrial_caged_sconce/industrial_caged_sconce_2k.glb
 entity hires4_boom_x72 at=78.6,0,74.0 yaw=15 tags=ghost
   model file=city/hires/boombox/boombox_2k.glb
@@ -2002,11 +2002,11 @@ entity hires4_spray_x72 at=65.4,0,80.0 yaw=40 tags=ghost
 entity hires4_pipes_x72 at=78.7,0.1,102.0 yaw=90 tags=ghost
   model file=city/hires/modular_pipes_plastic_01/modular_pipes_plastic_01_2k.glb
   place on ground
-entity hires4_hang_x72 at=65.2,3.2,90.0 yaw=90 tags=ghost
+entity hires4_hang_x72 at=65.2,3.2,90.0 yaw=90 tags=ghost,floats
   model file=city/hires/caged_hanging_light/caged_hanging_light_2k.glb
-entity hires4_fluoro_x72 at=78.8,2.6,84.0 yaw=-90 tags=ghost
+entity hires4_fluoro_x72 at=78.8,2.6,84.0 yaw=-90 tags=ghost,floats
   model file=city/hires/mounted_fluorescent_lights/mounted_fluorescent_lights_2k.glb
-entity hires4_pull_x72 at=65.2,2.5,74.0 yaw=90 tags=ghost
+entity hires4_pull_x72 at=65.2,2.5,74.0 yaw=90 tags=ghost,floats
   model file=city/hires/pull_chain_light_socket/pull_chain_light_socket_2k.glb
 entity hires4_trash_x72 at=78.6,0,96.0 yaw=10 tags=ghost
   model file=city/hires/metal_trash_can/metal_trash_can_2k.glb
@@ -2028,9 +2028,9 @@ entity hires4_crate_nx72 at=-78.6,0,56.0 yaw=25 tags=ghost
 entity hires4_rim_nx72 at=-65.4,0,100.0 yaw=50 tags=ghost
   model file=city/hires/rusted_wheel_rim_02/rusted_wheel_rim_02_2k.glb
   place on ground
-entity hires4_sconce_nx72 at=-65.0,2.4,76.0 yaw=-90 tags=ghost
+entity hires4_sconce_nx72 at=-65.0,2.4,76.0 yaw=-90 tags=ghost,floats
   model file=city/hires/industrial_caged_sconce/industrial_caged_sconce_2k.glb
-entity hires4_cam_nx72 at=-78.8,3.1,92.0 yaw=-90 tags=ghost
+entity hires4_cam_nx72 at=-78.8,3.1,92.0 yaw=-90 tags=ghost,floats
   model file=city/hires/security_camera_02/security_camera_02_2k.glb
 entity hires4_pipes_nx72 at=-65.3,0.1,112.0 yaw=-90 tags=ghost
   model file=city/hires/modular_pipes_plastic_01/modular_pipes_plastic_01_2k.glb
@@ -2055,13 +2055,13 @@ entity hires4_crate_z108 at=8.4,0,114.8 yaw=20 tags=ghost
 entity hires4_rim_z108 at=32.0,0,101.2 yaw=65 tags=ghost
   model file=city/hires/rusted_wheel_rim_02/rusted_wheel_rim_02_2k.glb
   place on ground
-entity hires4_hang_z108 at=18.0,3.2,114.8 yaw=180 tags=ghost
+entity hires4_hang_z108 at=18.0,3.2,114.8 yaw=180 tags=ghost,floats
   model file=city/hires/caged_hanging_light/caged_hanging_light_2k.glb
-entity hires4_fluoro_z108 at=22.0,2.6,101.2 yaw=0 tags=ghost
+entity hires4_fluoro_z108 at=22.0,2.6,101.2 yaw=0 tags=ghost,floats
   model file=city/hires/mounted_fluorescent_lights/mounted_fluorescent_lights_2k.glb
-entity hires4_sconce_z108 at=14.0,2.4,101.1 yaw=180 tags=ghost
+entity hires4_sconce_z108 at=14.0,2.4,101.1 yaw=180 tags=ghost,floats
   model file=city/hires/industrial_caged_sconce/industrial_caged_sconce_2k.glb
-entity hires4_cam_z108 at=26.0,3.1,114.9 yaw=0 tags=ghost
+entity hires4_cam_z108 at=26.0,3.1,114.9 yaw=0 tags=ghost,floats
   model file=city/hires/security_camera_02/security_camera_02_2k.glb
 entity hires4_spray_z108 at=10.0,0,101.3 yaw=30 tags=ghost
   model file=city/hires/spray_paint_bottles_02/spray_paint_bottles_02_2k.glb
@@ -2072,7 +2072,7 @@ entity hires4_boom_z108 at=30.0,0,114.8 yaw=10 tags=ghost
 entity hires4_pipes_z108 at=36.0,0.1,101.2 yaw=0 tags=ghost
   model file=city/hires/modular_pipes_plastic_01/modular_pipes_plastic_01_2k.glb
   place on ground
-entity hires4_pull_z108 at=20.0,2.5,114.8 yaw=0 tags=ghost
+entity hires4_pull_z108 at=20.0,2.5,114.8 yaw=0 tags=ghost,floats
   model file=city/hires/pull_chain_light_socket/pull_chain_light_socket_2k.glb
 entity hires4_lamp_z108_c at=64.0,0,101.2 yaw=180 tags=ghost
   model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
@@ -2097,13 +2097,13 @@ entity hires4_crate_z132 at=12.0,0,125.3 yaw=15 tags=ghost
 entity hires4_rim_z132 at=2.0,0,138.8 yaw=40 tags=ghost
   model file=city/hires/rusted_wheel_rim_02/rusted_wheel_rim_02_2k.glb
   place on ground
-entity hires4_sconce_z132 at=6.0,2.4,125.1 yaw=180 tags=ghost
+entity hires4_sconce_z132 at=6.0,2.4,125.1 yaw=180 tags=ghost,floats
   model file=city/hires/industrial_caged_sconce/industrial_caged_sconce_2k.glb
-entity hires4_hang_z132 at=14.0,3.2,138.8 yaw=0 tags=ghost
+entity hires4_hang_z132 at=14.0,3.2,138.8 yaw=0 tags=ghost,floats
   model file=city/hires/caged_hanging_light/caged_hanging_light_2k.glb
-entity hires4_fluoro_z132 at=10.0,2.6,125.2 yaw=180 tags=ghost
+entity hires4_fluoro_z132 at=10.0,2.6,125.2 yaw=180 tags=ghost,floats
   model file=city/hires/mounted_fluorescent_lights/mounted_fluorescent_lights_2k.glb
-entity hires4_cam_z132 at=18.0,3.1,125.1 yaw=180 tags=ghost
+entity hires4_cam_z132 at=18.0,3.1,125.1 yaw=180 tags=ghost,floats
   model file=city/hires/security_camera_02/security_camera_02_2k.glb
 entity hires4_spray_z132 at=1.0,0,125.3 yaw=25 tags=ghost
   model file=city/hires/spray_paint_bottles_02/spray_paint_bottles_02_2k.glb
@@ -2114,7 +2114,7 @@ entity hires4_boom_z132 at=20.0,0,138.8 yaw=5 tags=ghost
 entity hires4_pipes_z132 at=22.0,0.1,125.2 yaw=0 tags=ghost
   model file=city/hires/modular_pipes_plastic_01/modular_pipes_plastic_01_2k.glb
   place on ground
-entity hires4_pull_z132 at=7.0,2.5,138.8 yaw=0 tags=ghost
+entity hires4_pull_z132 at=7.0,2.5,138.8 yaw=0 tags=ghost,floats
   model file=city/hires/pull_chain_light_socket/pull_chain_light_socket_2k.glb
 entity hires4_trash_z132 at=24.0,0,138.7 yaw=12 tags=ghost
   model file=city/hires/metal_trash_can/metal_trash_can_2k.glb
@@ -2136,7 +2136,7 @@ entity hires4_crate_z60 at=58.0,0,65.5 yaw=20 tags=ghost
 entity hires4_rim_z60 at=62.0,0,54.6 yaw=55 tags=ghost
   model file=city/hires/rusted_wheel_rim_02/rusted_wheel_rim_02_2k.glb
   place on ground
-entity hires4_sconce_z60 at=68.0,2.4,65.5 yaw=180 tags=ghost
+entity hires4_sconce_z60 at=68.0,2.4,65.5 yaw=180 tags=ghost,floats
   model file=city/hires/industrial_caged_sconce/industrial_caged_sconce_2k.glb
 entity hires4_lamp_z108_d at=18.0,0,114.8 yaw=0 tags=ghost
   model file=city/hires/street_lamp_01/street_lamp_01_2k.glb
