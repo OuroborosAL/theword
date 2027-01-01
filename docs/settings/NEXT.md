@@ -1,17 +1,19 @@
 # 后续计划书
 
-日期：2027-01-01 晚。读者：主会话和按名册派工的人。
+> **以路线图与已批准执行计划为准**：本文件以 2027-01-01 路线图（[`docs/reports/20270101/PROJECT-AUDIT-ROADMAP.md`](../reports/20270101/PROJECT-AUDIT-ROADMAP.md)）与已批准执行计划（[`docs/reports/20270101/EXECUTION-PLAN-APPROVED.md`](../reports/20270101/EXECUTION-PLAN-APPROVED.md)）为准；阶段顺序、文件边界、验收标准有冲突时，一律以执行计划为准。第 1 节“当前磁盘”已于 2027-01-01 阶段 0 按命令核对更新。
+
+日期：2027-01-01 晚（阶段 0 文档收口，核对时刻 2027-01-01 21:35）。读者：主会话和按名册派工的人。
 
 本文件只规划。改计划时不改 `crates/` 与 `view/` 源码。已经完成的观察者、导演、本地 LLM 推演继续冻结。
 
-开工先读 [`GOLDEN_RULES.md`](../GOLDEN_RULES.md)、[`MODULES.md`](../MODULES.md)、[`AGENTS.md`](../AGENTS.md)。当天磁盘以本文件第 1 节为准。旧的 [`PLAN.md`](PLAN.md) 和 [`CONTINUE.md`](CONTINUE.md) 还停在 12 月 31 日，不能当现状页。
+开工先读 [`GOLDEN_RULES.md`](../GOLDEN_RULES.md)、[`MODULES.md`](../MODULES.md)、[`AGENTS.md`](../AGENTS.md)。当天磁盘以本文件第 1 节为准（阶段 0 已核对）。[`PLAN.md`](PLAN.md) 与 [`CONTINUE.md`](CONTINUE.md) 已在阶段 0 改到当前磁盘，可当现状页；[`MODULES.md`](../MODULES.md) 是模块现状表。
 
 ---
 
 ## 1. 当前磁盘
 
-- 主干：`main`。最新提交 `4196f04`，已把步行切片、可进屋建筑、地下迷宫快进合并进来。本地 `main` 比 `origin/main` 超前 2 个提交。未再推送。
-- 步行程序：`C:\World\bones-games-engine\build\theword_walk.exe`，时间戳 **2027-01-01 03:17:24**。
+- 主干：`main`，最新提交 `b1f16ec`（`docs: handover for new-session start with approved execution plan`，2027-01-01 21:32:51 +0800；核对时刻 2027-01-01 21:35）。历史已在 2027-01-01 晚本地瘦身为单一根提交 `8c6d342`；本地 `main` 暂无 upstream 跟踪；瘦身后与远端无共同祖先（普通 `git push` 会被拒，推送须用户确认后 `--force-with-lease`；`backup/assets-ab1964a` 永不推送）。旧全历史备份在 `C:\World\theword-full-history-20270101.bundle`（3.07 GB，16 ref，已校验）。
+- 步行程序：`C:\World\bones-games-engine\build\theword_walk.exe`，时间戳 **2027-01-01 20:41:24**（27,463,168 字节）。真源 `view/` → 引擎副本用 `view/walk/sync-to-engine.ps1` 一键同步（`-Build` 跑 `blood check` + release build）。
 - 地图：`view/assets/world_wasteland_city.scene`。场景约 745 个 entity。15 栋 Bones `building` 可以走进去。出生点 `start at=0,0.26,92`。
 - 地下：诊所东侧 `(28, 56)` 埋了 6 室下水道迷宫。人能下到 `y=-5.9848`。迷宫日志写了 2 个 foes、4 个 chests，步行里还没有把它们刷成可打的敌人和可捡的箱子。
 - 战斗：轻击/重击已分 buildup / strike / recover。弹反窗有完美、普通、早按失败、按住仍普通格挡。灰港西南狼人有 slash / heavy，半血进第二阶段。
@@ -35,6 +37,8 @@
 ---
 
 ## 3. 建议顺序
+
+> 执行顺序以已批准执行计划 [`docs/reports/20270101/EXECUTION-PLAN-APPROVED.md`](../reports/20270101/EXECUTION-PLAN-APPROVED.md) 第 2 节为准：**阶段 0 文档收口 → 1 脚本回归+清 decal/悬空警告 → 3 交互系统+迷宫敌人箱子 → 6.1 外壳/死亡重生 → 6.3 存档 → 2 城市换装 → 4 室内 → 5 落地/跳砍/握持 → 6.2 音频 → 7 内容与打包**。下面九步是 2027-01-01 晚的旧顺序，只作存档参考，冲突时以执行计划为准。
 
 按依赖排。每一步写清模块、派谁、改哪些文件、完成定义、验收看什么。
 

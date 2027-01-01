@@ -54,13 +54,14 @@
 
 ### 1.3 Git 历史瘦身结果（避免新会话误判）
 
-- 2027-01-01 晚按用户明确指令完成**本地历史瘦身**：旧 11 个分支与全部历史压缩为**单一根提交 `8c6d342`**（`slim: single-commit snapshot ...`）；随后普通提交 `3d78357 docs: restructure HANDOVER as the new-session handoff and record history slim` 把本交接书重构纳入跟踪，当前 `main` 停在 `3d78357`（无 upstream 跟踪）。最新哈希以 `git log --oneline` 为准。
+- 2027-01-01 晚按用户明确指令完成**本地历史瘦身**：旧 11 个分支与全部历史压缩为**单一根提交 `8c6d342`**（`slim: single-commit snapshot ...`）；随后普通提交 `3d78357 docs: restructure HANDOVER as the new-session handoff and record history slim` 把本交接书重构纳入跟踪，再有 `b1f16ec docs: handover for new-session start with approved execution plan`（2027-01-01 21:32:51 +0800）把「新会话直接开工」交接与 `docs/reports/20270101/EXECUTION-PLAN-APPROVED.md` 纳入跟踪。**最新提交 `b1f16ec`（基于 `3d78357`，根提交 `8c6d342`）**，当前 `main` 与 `mod/0-docs-sync` 都停在 `b1f16ec`，**无 upstream 跟踪**。最新哈希以 `git log --oneline` 为准。
 - 瘦身後 **`.git` 仅约 0.09 GB**（pack 91 MB / 2130 对象；瘦身前 3.94 GB，其中 3.54 GiB 是松散资产对象）。
 - **旧全历史完整备份**：`C:\World\theword-full-history-20270101.bundle`（**3.07 GB，16 个 ref，`git bundle verify` 通过**），含 main、所有 `mod/*`、`upload/*`、本地独有的 `backup/assets-ab1964a` 资产分支、远端跟踪与 HEAD。
   - 恢复整段：`git clone C:\World\theword-full-history-20270101.bundle theword-restored`；或在本仓 `git fetch <bundle> 'refs/heads/*:refs/heads/old/*'`。
-- 当前本地分支**只有 `main`**；三个 remote 配置保留（`origin`、`github-ssh`、`github-ssh-443`，均指向 `OuroborosAL/theword`），远端跟踪引用已在 gc 前清除（下次 fetch 重建）；`main` 暂无 upstream 跟踪。
+- 当前本地分支**只有 `main` 与阶段 0 的 `mod/0-docs-sync`**（同在 `b1f16ec`）；三个 remote 配置保留（`origin`、`github-ssh`、`github-ssh-443`，均指向 `OuroborosAL/theword`），远端跟踪引用已在 gc 前清除（下次 fetch 重建）；`main` 暂无 upstream 跟踪。
 - **本地 main 与 GitHub 旧历史无共同祖先，没有 force-push。** 推送红线见 5.4。
-- 工作区：**被跟踪文件 0 改动**（2027-01-01 晚交接书增补与 `docs/reports/20270101/EXECUTION-PLAN-APPROVED.md` 已提交为 `27de07f`）；约 50 个未跟踪项全是本地大资产与 `.cursor/mcp.json`（本就不该提交，见 5.2）。
+- 工作区：`main` 上**被跟踪文件 0 改动**（2027-01-01 晚交接书增补与 `docs/reports/20270101/EXECUTION-PLAN-APPROVED.md` 已在 `b1f16ec` 中提交；旧提交 `27de07f` 不在当前历史上，只是遗留的悬空对象）；约 50 个未跟踪项全是本地大资产与 `.cursor/mcp.json`（本就不该提交，见 5.2）。
+- **阶段 0 文档收口改动**（`docs/MODULES.md`、`docs/settings/{NEXT,CONTINUE,PLAN}.md`、`docs/settings/PLAY.txt`、`docs/HANDOVER.md`）在分支 `mod/0-docs-sync` 的未提交工作区（2027-01-01 21:35 核对：被跟踪文件仅这 6 个被修改）；已把旧提交 `4196f04`、旧 exe 时间戳 `2027-01-01 03:17:24` / `2026-12-31 17:47:02` 统一到当前 `main` @ `b1f16ec` 与 exe `2027-01-01 20:41:24`。
 - 本仓 git 身份已设为仓库局部 `OuroborosAL <26377331+OuroborosAL@users.noreply.github.com>`（未动全局）。
 
 ### 1.4 技能与 MCP 安装事实
@@ -199,7 +200,7 @@ $env:BONES_SHOT="C:\World\bones-games-engine\build\shot.png"
 
 ### 4.3 已批准阶段顺序（2027-01-01 用户确认，直接执行）
 
-**阶段 0 文档收口 → 1 脚本化回归 + 清 decal/悬空警告 → 3 交互系统 + 迷宫敌人箱子 → 6.1/6.3 死亡重生 + 存档 → 2 城市换装 → 4 室内 → 5 落地/跳砍/握持 → 6.2 音频 → 7 内容与打包。** 旧 `settings/NEXT.md`、`CONTINUE.md`、`PLAN.md` 里的提交 `4196f04` 是 `mod/gaps-hires-assets` 分支尖、不是 main，exe 时间停在 03:17；阶段 0 统一它们，此前以本文件和路线图为准。
+**阶段 0 文档收口 → 1 脚本化回归 + 清 decal/悬空警告 → 3 交互系统 + 迷宫敌人箱子 → 6.1/6.3 死亡重生 + 存档 → 2 城市换装 → 4 室内 → 5 落地/跳砍/握持 → 6.2 音频 → 7 内容与打包。** **阶段 0 已在 `mod/0-docs-sync` 完成文档统一**：旧 `settings/NEXT.md`、`CONTINUE.md`、`PLAN.md` 里的提交 `4196f04` 是旧分支 `mod/gaps-hires-assets` 的尖、不是 main（旧提交仍在 `C:\World\theword-full-history-20270101.bundle` 里可查），旧 exe 时间停在 03:17；这些文档已改按 `b1f16ec` 与 exe `2027-01-01 20:41:24` 校准。后续以本文件、路线图和已批准执行计划 `EXECUTION-PLAN-APPROVED.md` 为准。
 
 每阶段的详细文件边界、子代理分工、参照目录与验收标准在已批准执行计划 [`reports/20270101/EXECUTION-PLAN-APPROVED.md`](reports/20270101/EXECUTION-PLAN-APPROVED.md)。
 
@@ -286,7 +287,7 @@ Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
 
 - 当天报告：`docs/reports/20270101/`（`SUMMARY-AM/PM/EVENING.md`、`MERGED.md`、`99dabf31-lowpoly-purge.md`、`PROJECT-AUDIT-ROADMAP.md`）；前一天 `docs/reports/20261231/`（`MASTER.md` + 50+ 分路报告）。
 - 代码评审：`docs/review/20261231-runtime-review/`（`FINAL.md` + `initial/` 29 + `cross/` 21 + `cross2/` 21）。
-- 规则/计划：`GOLDEN_RULES.md`、`MODULES.md`、`AGENTS.md`、`settings/{NEXT,CONTINUE,PLAN,PLAY}.{md,txt}`（NEXT/CONTINUE/PLAN 待阶段 0 校准）。
+- 规则/计划：`GOLDEN_RULES.md`、`MODULES.md`、`AGENTS.md`、`settings/{NEXT,CONTINUE,PLAN,PLAY}.{md,txt}`（已按 2027-01-01 磁盘校准到阶段 0，`mod/0-docs-sync`）。
 - 运行证据：`C:\World\bones-games-engine\build\theword_walk_*.png/.log/.script`（947 项，含 `theword_walk_maze*`、`*parry*`、`*boss_moves*`、`theword_walk_reorg_verify.*`、`theword_walk_postclean.*`）。
 - 架构蓝图：`docs/worldsim_architecture_map.html`（浏览器打开；主要描述 Rust worldsim）。
 
@@ -300,7 +301,7 @@ Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
 
 1. 第一行动作：加载 bones 技能（本文件第 0 行），确认 `mcp__bones__*` 或 CLI 可用。
 2. 读本文件 → 执行计划 `docs\reports\20270101\EXECUTION-PLAN-APPROVED.md` → `MODULES.md` → `AGENTS.md` → 路线图对应阶段；用 `git log --oneline`、`git status`、`Test-Path` 核对当天磁盘（不要只信本文字）。
-3. 向用户复述：当前阶段、目标动词、模块编号、文件边界、验收证据；**复述后直接开始阶段 0**，不再等待逐项确认（已批准决策见第 0 节）。
+3. 向用户复述：当前阶段、目标动词、模块编号、文件边界、验收证据；**阶段 0 文档收口改动已在分支 `mod/0-docs-sync` 工作区完成（`docs/` 下 6 个文件：MODULES.md、settings/{NEXT,CONTINUE,PLAN}.md、settings/PLAY.txt、HANDOVER.md，待按第 5 节提交、合并 `main`、推送），复述后直接接续阶段 0 收尾并进阶段 1**，不再等待逐项确认（已批准决策见第 0 节）。
 4. 实现按第 2 节派固定子代理（遵守永久规则：一类任务一个持久子代理）；主会话做同步、编译、亲自验收、更新文档、合并、提交推送。
 5. 每阶段结束写清：改了哪些路径、跑了什么命令、证据在哪、还剩什么、核对时刻；提交/推送严格按第 5 节。
 

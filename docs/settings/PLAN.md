@@ -4,7 +4,7 @@
 
 后文步骤从**当前磁盘状态**接着做。已经完成的装配、50 回合离线局、观察者窗口、导演切片，当作已有实验结果冻结。
 
-开工先读 [`GOLDEN_RULES.md`](../GOLDEN_RULES.md)、[`MODULES.md`](../MODULES.md)、[`AGENTS.md`](../AGENTS.md)。当前细计划以 [`NEXT.md`](NEXT.md) 为准，现场缺口以 [`CONTINUE.md`](CONTINUE.md) 为准。计划句子不是磁盘。
+开工先读 [`GOLDEN_RULES.md`](../GOLDEN_RULES.md)、[`MODULES.md`](../MODULES.md)、[`AGENTS.md`](../AGENTS.md)。阶段顺序与细计划以已批准执行计划 [`EXECUTION-PLAN-APPROVED.md`](../reports/20270101/EXECUTION-PLAN-APPROVED.md) 为准（[`NEXT.md`](NEXT.md) 已标注以 2027-01-01 路线图为准），现场缺口以 [`CONTINUE.md`](CONTINUE.md) 为准。计划句子不是磁盘。
 
 ## 产品定义
 
@@ -26,13 +26,13 @@
 
 玩法说明见 [`PLAY.txt`](PLAY.txt)。步行源码说明见 [`view/walk/README.md`](../../view/walk/README.md)。现场缺口见 [`CONTINUE.md`](CONTINUE.md)。
 
-## 现状（2026-12-31 傍晚对照磁盘）
+## 现状（2026-12-31 傍晚对照磁盘；2027-01-01 阶段 0 更新步行 exe 时间与路径事实）
 
 观察者和本地 LLM 推演一起搁置。下面步骤 1 到 8 只作冻结记录，不再推进。当前主线是入口 B 魂类步行。
 
 已完成、当作实验结果保留：
 
-- Windows 编译环境见 `docs/BONES_WINDOWS_TOOLCHAIN.md`。`C:\World\bones-games-engine\build\theword_view.exe` 时间戳 **2026-12-30 18:05:11**。`C:\World\theword-git\target\debug\app.exe` 时间戳 **2026-12-30 18:02:01**。`C:\World\bones-games-engine\build\theword_walk.exe` 时间戳 **2026-12-31 17:47:02**。
+- Windows 编译环境见 `docs/BONES_WINDOWS_TOOLCHAIN.md`。`C:\World\bones-games-engine\build\theword_view.exe` 时间戳 **2026-12-30 18:05:11**（冻结实验）。旧 `app.exe` 时间戳 2026-12-30 18:02:01；`target` 目录已按 2027-01-01 清理删除，该 exe 不在盘上，只作冻结记录。`C:\World\bones-games-engine\build\theword_walk.exe` 时间戳 **2027-01-01 20:41:24**。
 - 世界包装在 `worlds/wasteland/` 与 `worlds/darkfantasy/`。
 - 废土 8 地点、8 人；奇幻 8 地点、8 人。`worlds/*/cards.yaml` 每人开局 `food: 80`。
 - **步骤 1 已完成。** `runs/wasteland_50` 与 `runs/darkfantasy_50` 各 50 回合 `--offline`。`conservation_error == false`，无人死亡，八人停在开局地点，每人剩粮 30。对照局保持 turn 50。
@@ -48,8 +48,9 @@
 
 入口 B 当前磁盘：
 
+- 真源仓库 `C:\World\theword-git`：主干 `main` @ `b1f16ec`（2027-01-01 21:32:51 +0800）；历史已本地瘦身为单一根提交 `8c6d342`，本地 `main` 暂无 upstream 跟踪，瘦身后与远端无共同祖先，旧全历史备份 `C:\World\theword-full-history-20270101.bundle`。真源到引擎副本一键同步：`view/walk/sync-to-engine.ps1`（`-Build` 跑 `blood check` + release build）。
 - 源码在 `view/walk/`：`theword_walk.blood`、`package.blood`、`start.blood`、`README.md`。
-- `theword_walk.exe` 时间戳 **2027-01-01 03:17:24**。`SDL3.dll` 在同一目录。
+- `theword_walk.exe` 时间戳 **2027-01-01 20:41:24**（27,463,168 字节）。`SDL3.dll` 在同一目录。
 - 默认手柄：左杆行走，推满奔跑，右杆镜头，L3 奔跑，A 翻滚，B 后撤，X/RT 轻击，Y 重击，LB 锁定，RB 药瓶，Back 篝火休息，R3 加生命，LT 弹反/格挡，Start 打开 Bones 手柄设置。键盘鼠标是后备。
 - 步行加载 `world_wasteland_city`。出生在灰港。15 栋 Bones `building` 能走进去。
 - 玩家是 Rocketbox male adult 02，身高 1.82 m，右手 Heavy Sword。日志写 `walk: wore rocketbox-male-adult-02 ... height=1.82`。
@@ -162,7 +163,7 @@ cd C:\World\bones-games-engine
 
 ## 步骤 9 — 废土步行切片（当前主线）
 
-入口 B。玩家操作魂类步行。程序是 `C:\World\bones-games-engine\build\theword_walk.exe`，时间戳 2026-12-31 17:47:02。源码在 `view/walk`。当前加载 `world_wasteland_city`，灰港出生。玩家是 Rocketbox male adult 02，1.82 m，右手 Heavy Sword。敌人仍是 Punk / Witch / Soldier。RPG 第一圈已写入。
+入口 B。玩家操作魂类步行。程序是 `C:\World\bones-games-engine\build\theword_walk.exe`，时间戳 2027-01-01 20:41:24。源码在 `view/walk`。当前加载 `world_wasteland_city`，灰港出生。玩家是 Rocketbox male adult 02，1.82 m，右手 Heavy Sword。敌人仍是 Punk / Witch / Soldier。RPG 第一圈已写入。
 
 已验收：
 
@@ -201,16 +202,19 @@ cd C:\World\bones-games-engine
 
 ## 建议顺序
 
-观察者和本地 LLM 推演一起搁置，不再推进。当前只按 [`MODULES.md`](../MODULES.md) 做魂类步行和城市模块。细账以 [`CONTINUE.md`](CONTINUE.md) 和 [`NEXT.md`](NEXT.md) 为准。
+观察者和本地 LLM 推演一起搁置，不再推进。当前只按 [`MODULES.md`](../MODULES.md) 做魂类步行和城市模块。阶段顺序以已批准执行计划 [`EXECUTION-PLAN-APPROVED.md`](../reports/20270101/EXECUTION-PLAN-APPROVED.md) 为准，细账以 [`CONTINUE.md`](CONTINUE.md) 和 [`NEXT.md`](NEXT.md) 为准。
 
-下一步：
+下一步（已批准阶段顺序）：
 
-1. E5 换掉仍被引用的 Kenney 路和街具，再删文件
-2. D3 地下迷宫接敌人和开箱
-3. E6 后接 D4，接灰港旅馆室内交互
-4. D3 跳跃落地、跳砍
-5. D1 / D4 开窗实按
-6. D5 握持重开
-7. 入口 A、入口 C 继续搁置
+1. 阶段 0 文档收口（本次，`mod/0-docs-sync`；改动待主会话验收提交）
+2. 阶段 1 脚本回归 + 清 decal/悬空警告
+3. 阶段 3 交互系统 + 迷宫敌人箱子
+4. 阶段 6.1 外壳/死亡重生、6.3 存档
+5. 阶段 2 E5 城市换装（换掉仍被引用的 Kenney 路和街具，再删文件）
+6. 阶段 4 室内
+7. 阶段 5 落地/跳砍/握持
+8. 阶段 6.2 音频
+9. 阶段 7 内容与打包
+10. 入口 A（观察者）、入口 C（本地 LLM）继续搁置
 
 一人加代理时，代理每次只领一步，交回：改了哪些路径、跑了哪条命令、截图或 `inspect` 摘录、未完成项。

@@ -8,7 +8,7 @@
 
 入口 B  玩家操作的废土魂类切片
   程序  C:\World\bones-games-engine\build\theword_walk.exe
-  当前 exe 时间戳 2027-01-01 03:17:24。源码在 view\walk。
+  当前 exe 时间戳 2027-01-01 20:41:24。源码在 view\walk。
   默认手柄。键盘鼠标是后备。步行加载 world_wasteland_city，出生在灰港。
   玩家是 Rocketbox male adult 02，身高 1.82 m，右手 Heavy Sword。敌人是灰港 Punk、车站 Witch、黑市 Soldier。灰港西南狼人是最小 Boss。
 
