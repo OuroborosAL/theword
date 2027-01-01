@@ -27,7 +27,7 @@
 | 工作区 tracked 改动 | `README.md`(+1 入口)、`view/walk/README.md`(同步命令改 robocopy)、`docs/GOLDEN_RULES.md`(+10，**整理前就存在，非本次所改**) |
 | 未跟踪（本地，勿 `git add -A`） | `docs/HANDOVER.md`、`docs/review/`(72 个评审文件)、`.cursor/mcp.json`、`view/assets/city/hires/`、`view/assets/creatures/`、`view/assets/packs/hires-*`、`view/assets/souls-cast/*-grip.glb` 等（`.agents/` 重复技能副本已在第二轮删除） |
 | 跟踪文件规模 | git 索引 2298 个（`view/` 1492、`runs/` 254、`crates/` 231、`vendor/` 142、`docs/` 105、`.cursor/` 33）；第二轮清理已从工作区删除其中 267 个运行输出/补丁文件（`runs/`、`view/assets/run/`、4 个 `Cargo.toml.orig`），**未提交**，`git checkout HEAD -- <path>` 可恢复 |
-| `.git` 体积 | 约 3.94 GB（历史里含已删资产与备份分支；**不建议**为瘦身重写历史，见第 8 节） |
+| `.git` 体积 | 整理前约 3.94 GB（3.54 GiB 松散对象）。**2027-01-01 20:40 已按用户指令完成本地瘦身**：全分支 bundle 备份后压缩为单一根提交 `8c6d342`，旧分支/远端跟踪引用清除并 `gc --prune=now`，`.git` 降到约 **0.09 GB**；旧全历史在 `C:\World\theword-full-history-20270101.bundle`（3.07 GB，16 refs，已校验）与 GitHub。**尚未 force-push**，见第 8 节第 5 条更新 |
 
 ### 1.2 代码规模（当天实测）
 
@@ -268,9 +268,9 @@ sequenceDiagram
 
 ### 4.4 工程化缺口（建议新模块 I）
 
-14. **一键同步/构建/验收脚本**：现在同步命令已在两个 README 里改成 robocopy，但仍需手敲。建议加 `view/walk/sync-to-engine.ps1`（只做同步）与可选的 `build-verify.ps1`（同步→check→build→headless 截图/日志→打开证据）。**这是新文件，需用户批准**（上一轮用户只选了"同步并编译"，没选加脚本）。
+14. **一键同步/构建/验收脚本**：`view/walk/sync-to-engine.ps1` **已创建并实测通过**（默认 robocopy 同步；`-Build` 跑 check+build；`-Verify -Frames N` 无窗截图冒烟；文件为 UTF-8 BOM 以兼容 Windows PowerShell 5.1）。后续如需可再加独立 `build-verify` 包装与 CI。
 15. **CI 缺失（无 `.github`）**：可加一个 Windows 或跨平台 job：Rust `cargo fmt --check`、`clippy`、`test`；Blood 侧在有 Windows runner + Blood 工具链时跑 `blood check` 与 `scene check`。资产不上传，CI 只取源码与场景。
-16. **仓库体积/历史**：`.git` 3.9 GB，含已删资产的历史提交与 `backup/assets-ab1964a` 分支。**不建议** `git filter-repo`/重写历史（要 force-push、会让所有克隆与分支失效，且 GitHub 上已有旧资产）。更安全：保持现状，新资产继续只留本地；如确需瘦身，另开任务评估 BFG + 协调克隆。
+16. **仓库体积/历史**：整理前 `.git` 3.9 GB，含已删资产的历史提交与 `backup/assets-ab1964a` 分支。~~不建议重写历史~~ **已在 2027-01-01 由用户明确批准并在本地执行瘦身**（无 filter-repo/Python，采用 bundle 全量备份 + orphan 单根提交 + 删旧引用 + gc）。剩余风险只在**远端同步**：本地 main 与 GitHub 历史已无共同祖先，推送需 `git push --force-with-lease`（高风险、影响其他克隆/分支，必须用户再次明确批准）；本地独有资产分支已保存在 bundle，未推远端。
 17. **文档一致性**：`settings/NEXT.md`、`CONTINUE.md`、`PLAN.md` 仍写 `4196f04`（那是 `mod/gaps-hires-assets` 分支尖，不是当前 main）与 exe 03:17；批准本路线图后，以 HANDOVER + 本文为准统一这三个文件，避免"多个互相矛盾的计划"。
 
 ### 4.5 Rust worldsim 线（A，冻结中，仅记录）
@@ -439,9 +439,9 @@ C:\Users\12257\.commandcode\
 2. **H（菜单/音频/存档）与 I（脚本/CI/打包）是否纳入本轮计划？** 它们在 MODULES A–G 之外，属于新增模块编号，需要你点头。
 3. **Rust worldsim 的 9 个缺陷（阶段 R）**：保持冻结只记录，还是批准单开修复阶段？
 4. **提交策略**：当前工作区含 3 个修改、约 267 个已跟踪文件删除（`runs/`、`view/assets/run/`、`.orig`）、以及未跟踪的 HANDOVER/评审/路线图。是否要我按**明确文件名单**（文档 + 评审 + 该删的运行产物，绝不 `git add -A`，不含资产/缓存/`.cursor/mcp.json`）提交一个 commit？推送仍等你明确要求。
-5. **仓库历史瘦身（3.9 GB `.git`）**：建议**不做**（重写历史风险高、GitHub 已有旧资产）；如要做需单独评估并协调所有克隆。
+5. **仓库历史瘦身（3.9 GB `.git`）——本地已完成，待决定是否推远端**：已做本地瘦身（根提交 `8c6d342`，`.git` 0.09 GB，旧历史 bundle 备份）。**不要在未确认前 force-push**；若要让 GitHub 也瘦身，需用户明确批准后 `git push --force-with-lease origin main`，并协调其他克隆重新克隆；`backup/assets-ab1964a` 资产分支不要推。仅本地使用则无需任何推送。
 6. **新技能/MCP 生效**：需要新开一个 Command Code 会话；当前会话我已用 CLI/探针验证安装正确。
-7. **一键同步脚本**：是否批准新增 `view/walk/sync-to-engine.ps1`（上一轮你只选了手动同步+编译，所以我没创建）。
+7. **一键同步脚本**：已完成 `view/walk/sync-to-engine.ps1` 并验证（同步 + `-Build` 编译通过）；无需再批准。
 
 ---
 

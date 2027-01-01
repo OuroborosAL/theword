@@ -1,357 +1,292 @@
-# 交接书（事实版）
+> ⚡ **新代理第一动作（读到本文件第一行就执行）**：立即加载 **Bones 引擎技能**——技能列表有 `bones` 就激活；没有就直接读 `C:\World\theword-git\.cursor\skills\bones\SKILL.md`（按需读其 `references/`），有 `mcp__bones__*` 工具优先用 MCP（58 个），否则用 CLI `node C:\World\bones-games-engine\tools\bones ...`。**先 `guide/api/check`，不要先翻引擎 `engine/`、`library/` 源码。** 加载完再读本文件第 1 节。
 
-最近更新：**2027-01-01 20:16（UTC+8）**（20:14 第二轮清理后重新 `check`/`build`/120 帧无窗冒烟通过）。读者：下一位接手的人或代理。
-本文件只写**当前磁盘、git、实跑验证过的事实**和开工规则。规则权威在 [`GOLDEN_RULES.md`](GOLDEN_RULES.md)，模块边界在 [`MODULES.md`](MODULES.md)，派工名册在 [`AGENTS.md`](AGENTS.md)。
-**待审核的完成度评估、架构图、缺口与补完计划**：[`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md)。批准计划前不改玩法功能代码。
+# 交接书 · theword（新会话作战手册）
+
+- 重构：**2027-01-01 20:50（UTC+8）**，按用户要求完整结构化重写。读者：**新开会话的主会话代理**（本会话装的 bones 技能/MCP 需新会话才进入工具表）。
+- 本文件是唯一入口。规则细节以 [`GOLDEN_RULES.md`](GOLDEN_RULES.md) 为准，模块边界以 [`MODULES.md`](MODULES.md) 为准，派工名册以 [`AGENTS.md`](AGENTS.md) 为准，阶段计划以 [`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md) 为准。
+- 结论均有当天磁盘/命令/截图日志支撑；旧文档与本文件冲突时，**以本文件 + 当天 `git`/磁盘为准**，并顺手修正旧文档。
 
 ---
 
-## 1. 交接状态
-
-| 项目 | 当前值（2027-01-01 20:16 核对） |
-| --- | --- |
-| 唯一项目根 | `C:\World\theword-git`（`C:\World` 下 theword 相关目录只剩它一个） |
-| 分支 / 提交 | `main` @ `497cf9b`（2027-01-01 18:08），本地与 `origin/main` 同点 |
-| GitHub | `OuroborosAL/theword`；`origin` = `ssh://git@ssh.github.com:443/OuroborosAL/theword.git`（另有 `github-ssh`、`github-ssh-443`） |
-| git 工作树 | 仅 `C:/World/theword-git [main]`。旧 `C:\World\theword-upload` linked worktree 已移除 |
-| 保留分支 | `upload/gaps-hires-assets` @ `66c1225`（== `origin/mod/gaps-hires-assets`）、`mod/gaps-hires-assets` @ `4196f04`、`backup/assets-ab1964a` @ `ab1964a`（**本地资产备份，不要推送**）、若干 `mod/*` |
-| 引擎 | `C:\World\bones-games-engine`，git `06a0471` **Bones 0.11.0**（远端 `main` 头就是它，标签 v0.11.0，**已是最新**）；origin 已改为 `ssh://git@ssh.github.com:443/spacemandev-git/bones-games-engine.git`（HTTPS 拉取被连接重置，SSH 443 可用） |
-| Blood | **0.0.28**（`workspace.blood` 钉版，`blood-version check` = `ok: Blood 0.0.28`；`blood pkg fetch` = 5 verified dependencies）。当前引擎与 Blood 是配套最新，无新版本可升 |
-| 步行程序 | `C:\World\bones-games-engine\build\theword_walk.exe`，时间戳 **2027-01-01 20:14:11**（第二轮清理后重新构建），27,463,168 字节；同目录 `SDL3.dll`、`wgpu_native.dll` |
-| 步行源码 / 场景 | `view/walk/theword_walk.blood`（2009 行 / 104 函数）；`view/assets/world_wasteland_city.scene`（745 entity） |
-| 同步副本 | `C:\World\bones-games-engine\games\theword_walk\`，963.5 MB / 440 文件（六处同名嵌套重复已清） |
-| 场景检查 | `node tools/bones scene check games/theword_walk/assets/world_wasteland_city.scene` → **0 errors, 29 warnings, 2 notes**，退出 0 |
-| 步行实跑 | 两轮无窗验证：19:06 的 300 帧 `theword_walk_reorg_verify.*` 与 20:14 的 120 帧 `theword_walk_postclean.*`，均正常出图、`745 things, 745 built`、日志正常（控制台重定向的中文乱码只是编码问题，游戏内 HUD 正常） |
-| Rust 测试 | 清理前 `cargo test --workspace` → **985 passed, 0 failed, 2 ignored**（随后 `target/` 已 `cargo clean`，下次 Rust 构建为全量） |
-| Command Code 技能 | 用户级 `C:\Users\12257\.commandcode\skills\bones\`（33 文件，来自仓库 `.cursor/skills/bones`）；`cmdc skills list` 可见 |
-| Command Code MCP | 用户级 `C:\Users\12257\.commandcode\mcp.json`：`bones` stdio / user / enabled，探针验证 **58 个工具**；**新开会话才作为 `mcp__bones__*` 加载** |
-| 磁盘 / git | C 盘可用约 **1181.8 GB**；工作区 323 项 = **267 个已跟踪文件删除** + 3 个修改 + 53 个未跟踪（删除均未提交，git HEAD 可恢复） |
-
-### 1.1 Git 边界
-
-当前 `main` 是**源码、场景、文档和低模删除后的快照，不是资产包快照**。用户明确说过“资产不用传”。
-
-本地保留、不要上传：
-
-- `view/assets/city/hires/`、`view/assets/creatures/`
-- `view/assets/packs/` 下未跟踪的 `hires-*` 源包和 `_dl`、`_probe`、`_tools`、`adopt` 缓存/脚本（`packs/souls-cast` 980 文件、`packs/found` 168 文件是**已跟踪**的资产源，别误删；其中 `souls-cast/adopt` 有 2 个跟踪文件，清理时已跳过）
-- `.cursor/mcp.json`（含本机绝对路径与 MSVC/SDK 环境变量）
-- 引擎 `build/theword_walk_*` 证据（947 项，被 `docs/reports/20270101/` 约 37 处引用，**原地保留**）
-
-`.cursor/skills/bones/` 已提交（33 文件）。`docs/HANDOVER.md`、`docs/review/`、根 `README.md` 入口改动、`view/walk/README.md` 同步修正、路线图目前都**未提交**。
-
-**已从工作区删除但仍在 git HEAD（可恢复）的运行产物/补丁残留**：`runs/`（254 个模拟局输出）、`view/assets/run/`（9 个观察者同步快照）、4 个 `vendor/**/Cargo.toml.orig`。恢复：`git checkout HEAD -- runs view/assets/run vendor`。
-
-上传前不要执行 `git add -A`。先看分支基点、暂存名单、单文件大小和用户要的文件类型。提交/推送只在用户明确要求时进行；提交信息末尾加：
+## 0. 给用户的“新会话转交话术”（复制这段发给新会话）
 
 ```text
-Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
+读 C:\World\theword-git\docs\HANDOVER.md，严格按第 0 行先加载 bones 技能，
+再按第 2 节“主会话派单协议”继续。先复述当前目标、模块边界和验收证据，
+再派子代理；不要直接大改玩法/场景代码。
 ```
 
-### 1.2 编译、同步与引擎更新
+新会话先确认：`/skills` 能看到 `bones`、`/mcp` 里 `bones` 为 connected（58 工具）。任一缺失：技能用上面的 SKILL.md 兜底，MCP 用第 3.4 节 CLI 兜底，不阻塞开工。
 
-- 引擎：`C:\World\bones-games-engine`（origin 已改 SSH 443；HTTPS 会连接重置）
-- 步行副本：`games\theword_walk\`
-- Blood：`C:\Users\12257\.blood\toolchains\v0.0.28\bin\blood.exe`
+---
 
-**更新核查（2027-01-01 20:05）**：`git fetch origin` 后 `origin/main` 就是本地 `06a0471`，无新提交；`workspace.blood` 与 `blood-version check` 都钉在 0.0.28；`blood pkg fetch` 输出 `5 verified dependencies`。即**引擎与 Blood 已是配套最新，不需要升级**。以后更新按 [`BONES_WINDOWS_TOOLCHAIN.md`](BONES_WINDOWS_TOOLCHAIN.md)：引擎 `git pull` → 若 `workspace.blood` 版本变化则 `blood toolchain install <ver>` → `blood pkg fetch`。
+## 1. 项目是什么 · 当前事实（2027-01-01 20:50 核对）
 
-**不要再用 `Copy-Item <目录> <已存在的同名目录> -Recurse`**：Windows PowerShell 5.1 会套出 `city\city`、`souls-cast\souls-cast` 这类嵌套副本（已清出约 1.15 GB）。目录合并用 `robocopy /E`（退出码 0–7 成功，≥8 错误）：
+### 1.1 一句话
+
+`C:\World\theword-git` 是**唯一完整项目仓库**，内含三条线：
+
+1. **Blood 魂类步行游戏 `theword_walk`（当前唯一主线，活跃）**：`view/walk/theword_walk.blood`（2009 行 / 104 函数）+ `view/assets/world_wasteland_city.scene`（745 entity）。
+2. **Rust 世界模拟 worldsim（冻结，但 985 测试全绿）**：`crates/{kernel,world,mind,llm,app,support}` 约 4.8 万行；观察者/导演/本地 LLM 一并冻结。
+3. **Blood 观察者 `theword_view`（冻结实验）**：`view/*.blood`（约 1180 行），读 worldsim 的 run 数据；其旧场景缺 commercial 楼是已知冻结问题，**不要修**。
+
+**Bones 引擎是仓库外工具链，不进本仓库**：`C:\World\bones-games-engine`（git `06a0471`，Bones **0.11.0**，标签 v0.11.0）。真源在 `theword-git\view`，运行/构建副本在 `bones-games-engine\games\theword_walk`，exe 与证据在 `bones-games-engine\build\`。
+
+### 1.2 工具链版本（已验证）
+
+| 工具 | 版本 / 路径 |
+| --- | --- |
+| Blood | **0.0.28**，`C:\Users\12257\.blood\toolchains\v0.0.28\bin\blood.exe`（也在 PATH）；`workspace.blood` 钉版，与引擎配套，**不要擅自升** |
+| Bones 引擎 | 0.11.0 / `06a0471`，`C:\World\bones-games-engine` |
+| Node | v26.15.1（MCP 用 `node tools/bones mcp`） |
+| Rust | cargo/rustc 1.101.0（Rust 线冻结，仅回归用） |
+| C 编译器 | MSYS2 UCRT64 Clang 23.1.8（`C:\msys64\ucrt64\bin`），完整环境变量见 `.cursor/mcp.json` |
+| 网络 | GitHub HTTPS 会连接重置；**SSH 443 可用**：`ssh://git@ssh.github.com:443/OuroborosAL/theword.git`（theword 与 engine 的 origin 都已切） |
+
+### 1.3 Git 历史瘦身结果（避免新会话误判）
+
+- 2027-01-01 晚按用户明确指令完成**本地历史瘦身**：旧 11 个分支与全部历史压缩为**单一根提交 `8c6d342`**（`slim: single-commit snapshot ...`）；本交接书重构会在其后再产生一个普通提交，最新哈希以 `git log --oneline` 为准。
+- 瘦身後 **`.git` 仅约 0.09 GB**（pack 91 MB / 2130 对象；瘦身前 3.94 GB，其中 3.54 GiB 是松散资产对象）。
+- **旧全历史完整备份**：`C:\World\theword-full-history-20270101.bundle`（**3.07 GB，16 个 ref，`git bundle verify` 通过**），含 main、所有 `mod/*`、`upload/*`、本地独有的 `backup/assets-ab1964a` 资产分支、远端跟踪与 HEAD。
+  - 恢复整段：`git clone C:\World\theword-full-history-20270101.bundle theword-restored`；或在本仓 `git fetch <bundle> 'refs/heads/*:refs/heads/old/*'`。
+- 当前本地分支**只有 `main`**；三个 remote 配置保留（`origin`、`github-ssh`、`github-ssh-443`，均指向 `OuroborosAL/theword`），远端跟踪引用已在 gc 前清除（下次 fetch 重建）；`main` 暂无 upstream 跟踪。
+- **本地 main 与 GitHub 旧历史无共同祖先，没有 force-push。** 推送红线见 5.4。
+- 工作区：**被跟踪文件 0 改动**；约 50 个未跟踪项全是本地大资产与 `.cursor/mcp.json`（本就不该提交，见 5.2）。
+- 本仓 git 身份已设为仓库局部 `OuroborosAL <26377331+OuroborosAL@users.noreply.github.com>`（未动全局）。
+
+### 1.4 技能与 MCP 安装事实
+
+- 仓库内技能真源：`.cursor/skills/bones/`（33 文件，**已被 git 跟踪**；`SKILL.md` + 24 个 `references/*.md` + `game.mjs`/`answers.test.mjs`/`reading.md`）。
+- Command Code 用户级技能：`C:\Users\12257\.commandcode\skills\bones\`（从仓库版复制，33 文件），`cmdc skills list` 可见全局 `bones`。
+- Command Code 用户级 MCP：`C:\Users\12257\.commandcode\mcp.json` 注册 `bones`（stdio / user，命令 `node C:\World\bones-games-engine\tools\bones mcp`，环境变量与 `.cursor/mcp.json` 一致）；握手返回 `bones 0.11.0`、**58 个工具**，任意 cwd 可启动。
+- **旧会话工具表启动时已固定，看不到新装的 bones；新会话才生效。** 不生效时：读仓库 SKILL.md + 用第 3.4 节 CLI，等价完成。
+
+---
+
+## 2. 主会话工作模式：只派单 · 集成 · 验收（玩法/场景实现交子代理）
+
+> 用户明确要求：**主会话的实现任务派给子代理**。主会话自己只做：读现状、拆模块、写派单、同步、编译、**亲自验收证据**、更新文档、在用户授权时提交。
+
+### 2.1 派单四要素（缺一不派）
+
+每张派工单必须写清四块（AGENTS.md 派工规矩 7、8）：
+
+1. **引擎技能（怎么干）**：要求子代理先读 `.cursor/skills/bones/SKILL.md`，改前用 `node tools/bones guide|api|check`（或 `mcp__bones__*`），**不先翻 `engine/`、`library/` 源码**；遵守第 6 节 Blood/资产规范。
+2. **参考目录（照什么做）**：给**绝对路径**——`C:\World\refs\` 对应专题 + 项目内参照文件（具体到文件/子目录）；先读该专题 `INDEX.md`/`GAPS.md`/`README.md`。
+3. **任务目标 + 模块编号 + 文件边界（改哪里）**：引用 MODULES 编号（D/E/F/G…），明确**只允许改哪些文件**；同一文件同一时刻只给一路代理。
+4. **验收（怎么算完成）**：要跑的命令 + **必须产出的证据**——命名截图（主会话亲自打开）、日志关键行、数值/计数、`blood check`/`scene check` 结果。**子代理自述“完成/看见/握住”不算通过。**
+
+### 2.2 固定名册（只从 AGENTS.md 挑，不新开）
+
+| 领域 | 代理 ID | 文件边界 |
+| --- | --- | --- |
+| 步行 Blood（战斗/动作/RPG/迷宫逻辑/交互） | `3d5b04b8-2a50-4a15-8e29-168bd2f0e7a6`（`3d5b04b8`） | 只改 `view/walk/` |
+| 城市场景/建筑/道路/地标/室内几何 | `02250879-9b97-492c-b82c-ac9555cec0db`（`02250879`） | 只改 `world_wasteland_city.scene` 与 `view/assets/city/` |
+| 资产调研/下载/清单/清理 | `157b3ac7`、`99dabf31`、`ecd28144` | `view/assets/packs/`、`city/`、引用核对 |
+| 角色/武器 adopt 与握持网格 | `dc20361d` | `souls-cast`、角色 GLB/挂点 |
+| 文档/计划/PLAY/总结 | `235abcbc`、`368750c7`、`d3031259`（提交推送需用户发话） | `docs/` |
+| Windows 原生验收/工具链 | `01c68f23` | 构建、截图、日志、环境 |
+| Rust worldsim / 观察者 / 导演 / 本地 LLM | `57f49bfa`、`557c0048`、`40919dce`、`f98833fd`、`ada737c3`、`bedc1b8e`、`36b6ba87` | **全部冻结，用户重新点名前不派** |
+
+### 2.3 派单消息模板（复制改括号）
+
+```text
+【模块】D3 迷宫敌人+箱子（只改 view/walk/theword_walk.blood，别动场景）
+【引擎技能】先读 C:\World\theword-git\.cursor\skills\bones\SKILL.md；
+  用 node C:\World\bones-games-engine\tools\bones api/guide/check，不要翻引擎源码。
+【参考目录】
+  - C:\World\refs\bones-world-map\isle-crypt-underground（先读 README.md、src/）
+  - C:\World\refs\bones-play-map\mechanics-combo-guard-pursuit
+  - 项目内：view/walk/theword_walk.blood 的 bury_maze / spawn_creatures / make_foe
+【目标】把 dungeon 配方 2 个 foe 刷成可锁定/打倒/掉魂敌人；4 个 chest 可开（魂/药瓶），
+  篝火复位一起复位；写 walk: maze foe/chest 日志。
+【验收】blood check 通过；sync-to-engine.ps1 -Build；无窗走到地下，
+  产出 地下遇敌.png、开箱.log（含 chest 与背包/魂变化行）、出洞 y 回正日志。
+  主会话亲自打开截图和日志，自述通过无效。
+```
+
+### 2.4 主会话集成闭环（每张单回收后）
+
+1. `git status` + diff 核对**没有越界文件**。
+2. 一键同步：`powershell -ExecutionPolicy Bypass -File view\walk\sync-to-engine.ps1 -Build`。
+3. 要画面/行为证据加 `-Verify -Frames N`，或按 `view/walk/README.md` 无窗/脚本跑。
+4. **亲自打开 PNG、读关键日志**；不达标按同一参考/目标退回，不另起空转。
+5. 达标后更新 MODULES 现状 / 当天报告 / 本交接书“当前事实”；**提交只在用户明确要求时**，按 5.3 明确路径暂存。
+
+---
+
+## 3. 环境与常用命令（均已验证）
+
+### 3.1 一键同步脚本（首选）
+
+`view/walk/sync-to-engine.ps1`（**UTF-8 BOM**，兼容 Windows PowerShell 5.1；用编辑器改它要保留 BOM，否则中文被按 GBK 误读导致解析错误）。
 
 ```powershell
-$src = 'C:\World\theword-git\view\assets'
-$game = 'C:\World\bones-games-engine\games\theword_walk'
-New-Item -ItemType Directory -Force -Path "$game\assets" | Out-Null
-Copy-Item C:\World\theword-git\view\walk\*.blood $game -Force
-Copy-Item "$src\world_wasteland_city.scene" "$game\assets\" -Force
-foreach ($d in 'city','souls-cast','kenney\wasteland','wasteland','fonts','creatures') {
-  if (Test-Path "$src\$d") { robocopy "$src\$d" "$game\assets\$d" /E /R:1 /W:1 /NFL /NDL /NP }
-}
+# 只同步 Blood + 场景 + 六类资产（robocopy /E，幂等，不产生 X\X 嵌套）
+powershell -ExecutionPolicy Bypass -File C:\World\theword-git\view\walk\sync-to-engine.ps1
+# 同步 + blood check + release build
+powershell -ExecutionPolicy Bypass -File ...\sync-to-engine.ps1 -Build
+# 再做 120 帧无窗冒烟，产出带时间戳 png/log 到引擎 build\
+powershell -ExecutionPolicy Bypass -File ...\sync-to-engine.ps1 -Build -Verify -Frames 120
 ```
 
-编译与无窗验收（在引擎目录；日志走 stderr，重定向到文件避免控制台编码乱码）：
+参数：`-Engine <path>`（默认 `C:\World\bones-games-engine`）、`-GameName theword_walk`、`-Build`、`-Verify`、`-Frames 120`。
+
+### 3.2 手动同步（脚本失效时的权威命令）
+
+见 [`view/walk/README.md`](../view/walk/README.md)。要点：`*.blood`、`.scene` 用 `Copy-Item`；**目录合并必须 `robocopy <src> <dst> /E` 或复制 `<dir>\*`**，不要 `Copy-Item <目录> <已存在同名目录> -Recurse`（会套出 `city\city`，本轮清过约 1.15GB）。
+
+### 3.3 构建 / 检查 / 无窗验收（在引擎目录）
 
 ```powershell
 cd C:\World\bones-games-engine
 blood check theword_walk.main
 blood build theword_walk.main --release -o build\theword_walk.exe
+node tools/bones scene check games/theword_walk/assets/world_wasteland_city.scene
+# 无窗截图（日志走 stderr，重定向到文件可避免控制台中文乱码）
 $env:BONES_HEADLESS="1"; $env:BONES_FRAMES="120"
-$env:BONES_SHOT="C:\World\bones-games-engine\build\theword_walk_<名字>.png"
-.\build\theword_walk.exe 2> build\theword_walk_<名字>.log
+$env:BONES_SHOT="C:\World\bones-games-engine\build\shot.png"
+.\build\theword_walk.exe 2> build\shot.log
 ```
 
-场景检查：`node tools/bones scene check games/theword_walk/assets/world_wasteland_city.scene`。
-完整键位与同步说明见 [`view/walk/README.md`](../view/walk/README.md)。
+基线：场景检查 **0 errors, 29 warnings, 2 notes**；`blood check/build` 退出 0。
 
-### 1.3 当前能跑、已验证和仍缺的
+### 3.4 Bones CLI / MCP 兜底
 
-**本次重新验证能跑**：灰港出生 `(0,92)`、第三人称镜头、15 栋可进建筑（几何层面）、轻/重挥砍阶段、弹反窗、狼人两招两阶段、狗/鸦/猫/鼠与狼人/森林怪/巨鼠、地下 6 室迷宫（最低 `y=-5.9848`）、背包/装备/药瓶/魂/篝火第一圈。无输入跑到 300 帧时敌人会追击并把玩家从 hp5 打到 hp3；120 帧截图为满血出生街。
+- MCP 58 工具分组：帮助 `api docs guide list new review`；质量 `check test lint build go preflight`；运行 `run play playtest screenshot sheet look compare stop status log profile record state set call time players`；世界 `terrain town pieces level world scene seq character`；资产 `assets model sculpt mat sprite style sound vfx video font words`；功能 `ui feature mod organ graft team join puppet phone pack`。
+- 无 MCP 时等价 CLI：`node C:\World\bones-games-engine\tools\bones <tool> ...`（引擎目录执行），如 `node tools/bones guide --game theword_walk "跳跃落地"`、`node tools/bones api kit.Hero.landing`。
+- Rust 回归（仅用户重启 A 线）：`cargo test --workspace --no-fail-fast`（清理前基线 **985 passed / 0 failed / 2 ignored**；`target/` 已删，首次全量重编）。
 
-**仍缺（按路线图排序）**：迷宫敌人与箱子的实际刷出/交互、通用交互系统、室内玩法、死亡结算与重生闭环、跳跃落地反馈与跳砍、握持终轮、开窗手柄实按、标题/暂停/设置、音频接线、存档、Kenney 路与街具替换、decal 材质/警告清理。
+### 3.5 关键路径
 
-**两个容易误判的点（本次核对源码）**：
-
-- `theword_walk.blood` 第 1510 行已有 `walk: jump land ...` 日志分支（03:23 最后一次编辑加入），但在 19:05 首次构建前**从未被编译/实跑验证**，且没有 `Hero.landing()` 大落地硬直；路线图阶段 1 要求先用脚本触发跳跃确认它。
-- 日志里的 `chest` 大多是“胸口高度的相机点”（`Game.cam_pull(chest,...)`），迷宫配方的 4 个箱子**没有开箱函数**；`interact` 关键字为 0。
-
-**历史警告不是当前错误**：5 条 `dirt/moss/poster/crack/water_stain.mat is missing` 与 429 条 decal `color` 警告，和整理前 03:17 的 `theword_walk_maze*.log` 完全同签名（mat=5、decal=429、glbFail=0）。冻结观察者 `theword_view` 仍引用已删 commercial 楼，`bones check theword_walk` 报的 6 个缺件来自那条冻结线，**不要顺手改观察者**。
-
-关键证据目录：`C:\World\bones-games-engine\build\`（947 个 `theword_walk_*` 截图/日志/脚本，被 `docs/reports/20270101/` 约 37 处引用，原地保留）。本次新增 `theword_walk_reorg_verify.png/.log`（300 帧）与 `theword_walk_postclean.png/.log`（120 帧，清理后回归）。
-
-### 1.4 两轮整理台账（最终结果）
-
-第一轮（归拢/归档，后经用户同意删除归档）：旧副本 `C:\World\theword`、旧 cargo 缓存 `theword-target`、11 个根 `*_snapshot`、3 个临时导出、评审原件、`theword-upload` 工作树、引擎副本六处嵌套资产（约 1.15 GB）。评审 72 文件先哈希校验并入 [`docs/review/20261231-runtime-review/`](review/20261231-runtime-review/FINAL.md)。
-
-第二轮（用户明确“垃圾无论是否被跟踪都删”，只删工作区、不提交，git HEAD 可恢复）：
-
-- 已跟踪的运行产物/补丁残留：`runs/` 254 文件（25.4 MB，Rust 模拟局输出）、`view/assets/run/` 9 文件（2.2 MB，`sync-run.mjs` 生成的观察者快照）、4 个 `vendor/{errno,mio,rustls-webpki,socket2}/Cargo.toml.orig`。
-- 未跟踪重复/缓存：`.agents/`（33 文件，与 `.cursor/skills/bones` 重复的技能副本，0.3 MB）、packs 下 `_dl`/`_probe`/`adopt` 缓存约 **906 MB**（`_tools` 脚本保留；`souls-cast/adopt` 因含 2 个跟踪文件跳过）。
-- 可再生成构建：`theword-git\target`（`cargo clean`，40049 文件 / 23.0 GiB）、`view\build`（约 20 MB）、`view\probe\build`（约 91 MB，probe 的 12 个源/资产文件保留）、20 个 `ks-txn-marker-chk-*`。
-- 仓库外：`C:\World\bones-games-engine-main.zip`（122 MB）、`bones-games-engine-ghproxy.zip`（70 MB）、`rustup-init.exe`（0.6 MB）；`setup-installers/` 内 52 个断点/探针临时文件（69.7 MB，保留真正的安装包与工具链压缩包）。
-- 两轮累计 C 盘可用从 1156.0 GB 升到 **1181.8 GB**。
-
-**明确保留（不是垃圾）**：所有 Blood/Rust 源码、`worlds/`、`configs/`、`vendor/`（除 4 个 `.orig`）、`docs/`、`view/assets` 的源模型与许可（`.fbx/.blend/.obj/.gltf/.glb/.png/.ttf` 是资产源，不是编译产物）、`packs/` 的 `_tools` 与未跟踪 hires 源包、引擎 `build/theword_walk_*` 证据、`backup/assets-ab1964a` 分支。
+- 步行真源：`C:\World\theword-git\view\walk\theword_walk.blood`（+ `package.blood`/`start.blood`）。
+- 城市场景：`C:\World\theword-git\view\assets\world_wasteland_city.scene`。
+- 引擎副本：`C:\World\bones-games-engine\games\theword_walk\`；exe/证据：`C:\World\bones-games-engine\build\`（947 个 `theword_walk_*` 证据，被报告引用，**勿删**）。
+- 参照库：`C:\World\refs\`（`veloren-map`、`openmw-map`、`bones-play-map`、`bones-world-map`，另有原仓 `veloren`/`openmw`）。
+- 临时产物放会话 scratchpad，不写进仓库或 `C:\World` 根。
 
 ---
 
-## 2. 开工顺序
+## 4. 当前进度 · 缺口 · 下一步（细节看路线图）
 
-1. 读本文、[`MODULES.md`](MODULES.md)、[`AGENTS.md`](AGENTS.md)、[`GOLDEN_RULES.md`](GOLDEN_RULES.md)、待审[路线图](reports/20270101/PROJECT-AUDIT-ROADMAP.md)、`.cursor/skills/bones/SKILL.md`。
-2. 复述用户要的完成动词和产物。要走进去，就验跨门洞和室内；要总结，就写错误和规则。
-3. 确认模块编号和文件边界。一天一个模块，一个分支。
-4. 先 `api` / `guide` / `check`，再改真源。不先翻 `engine/` 或 `library/`。
-5. 改 `view/` 真源，只同步本模块。场景和步行分开改。
-6. 改完同步、编译，再取原生截图或日志。
-7. 主会话亲自打开证据。子代理自述通过不算。
-8. 文档收到当天磁盘。提交和推送等用户明确要求。
+### 4.1 已验证能跑（2027-01-01）
 
-观察者、导演、本地 LLM 继续冻结。法术、多人不开。Rust worldsim 的 9 个评审缺陷属冻结线，需用户单独点名才修。`runs/` 已从工作区删除，若要重启 A 线或重跑观察者，先 `git checkout HEAD -- runs view/assets/run` 恢复基线，或用 `crates/app` 重新生成。
+灰港出生 `(0,92)`、第三人称镜头与贴墙让位、15 栋可进建筑（几何）、轻/重挥砍 buildup/strike/recover、连击、弹反（完美/普通/早按失败/按住格挡）、狼人 Boss 两招两阶段、狗/鸦/猫/鼠 + 狼人/森林怪/巨鼠、地下 6 室迷宫（最低 `y=-5.9848`）、耐力/架势/魂/药瓶/篝火/背包/装备第一圈。最新证据：引擎 `build\theword_walk_reorg_verify.png/.log`（300 帧）与 `theword_walk_postclean.png/.log`（120 帧，清理后回归）。
 
----
+### 4.2 仍缺（按玩法价值排序，方案见路线图第 4、7 节）
 
-## 3. 规则（精简自 GOLDEN_RULES，冲突时以 GOLDEN_RULES 为准）
+1. **通用交互系统（`interact` 关键字为 0）**：门/箱/拾取/篝火统一“靠近-提示-按键-执行”。
+2. **迷宫敌人 + 箱子落地**：`bury_maze` 已生成 2 敌/4 箱数据，但没刷成可打敌人、箱子没开箱函数（日志里的 `chest` 多是“胸口高度相机点” `Game.cam_pull(chest,...)`，别误判）。
+3. **死亡—结算—篝火重生闭环**（`respawn` 为 0）。
+4. **存档/设置持久化、标题/暂停/设置菜单、音频接线**（`view/assets/sounds/` 有 11 个 `.sfx` 配方，代码只接了 5 个 `k.sound` 描述钩子）。
+5. **城市换装 E5**：主路仍是 Kenney road kit（scale 12），`city/kenney` 25 个 GLB 待替换；29 warning 多为 floating/buried 装饰与 decal（**5 个 `.mat` 缺失 + 429 条 decal 缺 `color` 是历史基线**，与 03:17 旧日志同签名，不是新错误）。
+6. **室内玩法 E6→D4**：15 栋能进门，但只有桌椅，没有室内篝火/拾取/敌人/NPC。
+7. **动作收尾**：跳跃落地（源码 L1510 已有 `walk: jump land` 日志分支，但在 19:05 首次构建前从未编译验证；且无 `Hero.landing()` 硬直）、跳砍、握持终轮（先量包围盒/柄心，两轮无新证据就停）。
+8. 内容深度（迷宫怪、新武器/招式、Boss 招表、NPC/商人/对话）与发布工程（CI、打包）。
 
-### 3.1 完成定义
+### 4.3 建议阶段顺序（待用户批准；批准后才动功能代码）
 
-同一改动要同时看到四层：真源已改、引擎副本已同步、exe 时间戳更新、原生截图或日志能证明新行为。
+**阶段 0 文档收口 → 1 脚本化回归 + 清 decal/悬空警告 → 3 交互系统 + 迷宫敌人箱子 → 6.1/6.3 死亡重生 + 存档 → 2 城市换装 → 4 室内 → 5 落地/跳砍/握持 → 6.2 音频 → 7 内容与打包。** 旧 `settings/NEXT.md`、`CONTINUE.md`、`PLAN.md` 里的提交 `4196f04` 是 `mod/gaps-hires-assets` 分支尖、不是 main，exe 时间停在 03:17；阶段 0 统一它们，此前以本文件和路线图为准。
 
-- 计划、旧 README、旧截图都不能代替当天磁盘。
-- 截图要打开看。验收新道具时，镜头必须对准那件道具。
-- 无窗用 `BONES_HEADLESS=1`、`BONES_FRAMES`、`BONES_SHOT`；日志走 stderr。
-- 角色映射用 `build\character.exe`，进游戏用运行时 `cast.adopt`。
-- 每帧要走到 `k.speak()` 和 `k.show()`。
-- 完成定义必须能被一张图、一条日志证伪。
+### 4.4 冻结线（不要主动碰）
 
-### 3.2 动作、输入和手柄
-
-- 复杂动作先写前摇、出手、收招。伤害在出手帧结算。只播动画不算状态。
-- 弹反、反击按当前招的阶段开窗。时间窗验成功、普通、早按失败、按住共存。
-- Boss 先做最小招式表：名字、阶段、伤害、距离、阶段切换。行为树后置。
-- 挥砍可见不等于握持正确。握持先量包围盒和柄心，另用侧背视验收；两轮无新测量就停或换方法。
-- 手柄优先，键盘后备。新增动作同时绑键和 `PAD_*`，每帧 `k.pads_page()`。
-- 开窗直接读实体手柄。无窗要加 `BONES_PADS=1`。脚本不证明手感；开窗实按必须用户在机器前确认。
-
-### 3.3 资产和删除
-
-- 只收 CC0 或明确可再分发包，留许可和来源。
-- GLB 贴图内嵌，边长不超过 2048，只用 `TEXCOORD_0`，不用 Draco、meshopt、Basis。
-- 模型按世界尺寸摆。Kenney 默认放大，Poly Haven 用 `scale=1`。先量包围盒和原点。
-- 路、车、小道具可 `ghost`，地标楼保持实体。重立面只稀摆。
-- Rocketbox 已导出 GLB，不再传 `quaternius.map` 或 Bip01 `.map`。
-- 所有下载走直连，不走本机代理。大文件先测速；GitHub HTTPS 被重置时改用 SSH 443。
-- 删除前先列引用，分当前主线和冻结场景。真源和引擎副本一起处理。
-- 当前主线仍引用的，先替换再删。删完验引用缺失 0 和 `scene check` 0 errors。
-- 当前主线不缺文件，不等于冻结场景不缺。冻结缺件单独报告。
-- **删除大目录前先分四类**：① 源码/源资产（`.rs/.blood/.fbx/.blend/.obj/.gltf/.glb/.png/.ttf` 等，即使被 git 跟踪也不是垃圾）；② 可再生成缓存与构建产物（`target`、`build`、`*_snapshot`、`_dl`、`_probe`、`adopt`、marker、`*.orig`）；③ 运行输出（`runs/`、`view/assets/run/`、`*.log` 证据）；④ 文档与报告。用户授权“垃圾无论是否被跟踪”时，删②③类；被跟踪文件只删工作区、不提交，并用 `git checkout HEAD -- <path>` 可恢复。
-
-### 3.4 建筑、地图和地下
-
-- 用户要“走进去”，用 `town` 的 `building` 或真实室内几何。外壳和几个块不算。
-- 建筑完成要跨门洞和室内截图。室外全景不能代替。
-- 出生、地标、敌人位置先读场景。HUD 地名钉跟着场景改；改坐标前先查依赖这些坐标的日志/文档。
-- 改碰撞、路宽或地标后，重走并截图。先定镜头要看清什么，再定路宽和楼距。
-- 地下不能靠埋盒子。用 `dungeon.Recipe`，配合地形挖坑和重整、`worlds.lid` 留洞，再加迷宫碰撞和模型。
-- 第三人称地下用 `dungeon.Look {}`，`cut` 保持 0。`cut > 0` 会截墙、去天花板。
-- 地下完成要同时有入口、`y<0`、地下室内图。
-
-### 3.5 Blood 和派工
-
-- `Game` 已有 `level`，RPG 等级用别的名字。
-- `u32` 没有 `.min()`，比较后手写。
-- `let u = g.k.ui` 会移走界面，先取值再拿 `ui`。
-- `kit.Kit.open` 的 `assets:` 指向同步后的 `games/theword_walk/assets`。
-- 步行包入口是 `theword_walk.main`。
-- 子代理只从 `AGENTS.md` 名册挑，不新开。冻结模组的人，用户重新点名前不派。
-- 同一文件同一时刻只给一路改。步行 Blood 只派 `3d5b04b8`，城市场景只派 `02250879`。
-- 派工必须写具体参照文件、完成目标、验收图或日志。缺一项等于没派完。
-- 参照目录：`C:\World\refs\veloren-map`、`openmw-map`、`bones-play-map`、`bones-world-map`。先读 `INDEX.md`、`GAPS.md` 和对应 `README.md`。
-
-### 3.6 总结和上传
-
-- 总结写错误现象、根因、克服、规则、最少证据。完成功能清单不是总结。
-- 规则写 `GOLDEN_RULES.md`。时点现状写 `docs/reports/<日期>/MASTER.md`。进度写分路报告。三者不互相代替。
-- 每份总结写覆盖时段和核对时刻。早上、凌晨、晚上不能互相冒充。
-- 等最后一批子代理交回，再更新合并稿。
-- 交付合并后的正文和路径，不只给链接。
-- 上传前核分支基点、暂存名单、单文件大小、文件类型。缓存、私钥和用户不要的文件不提交。
+- 观察者 `theword_view`、导演、本地 LLM、法术、多人。
+- Rust worldsim 的 9 个已复核缺陷（清单见 [`review/20261231-runtime-review/FINAL.md`](review/20261231-runtime-review/FINAL.md) 与路线图 4.5）：用户单独点名才按路线图 5.6 修，一缺陷一测试一提交，不与 Blood 混。
+- 冻结观察者旧场景缺 commercial 楼，`bones check theword_walk` 报的 6 个缺件来自它，**不是步行城错误，不要顺手改观察者**。
 
 ---
 
-## 4. 任务经验：错误怎样变成规则
+## 5. 资产 · 删除 · 提交 · 推送红线
 
-| 错误 | 根因 | 以后的规则 |
-| --- | --- | --- |
-| 把播动画当动作状态 | 没有阶段数据，按下沿和按住混在一起 | 先阶段表，后动画；时间窗四条并验 |
-| 把建筑外壳当可进屋 | 按物件数量验收 | 从用户动词反推；跨门洞和室内缺一不可 |
-| 把埋盒当地下 | 以为网格能切高度场 | 先做高度场开口和 lid，再放地下实体 |
-| 跨镜头抄 `cut` | 没看参数用途 | 先 `api` 看默认值和适用镜头 |
-| 按目录删低模 | 没先按引用分类，还漏了角色包 | 真源和副本一起核；按引用删 |
-| 总结写成工作量 | 混淆进度和经验 | 只写错误、根因、克服、规则、最少证据 |
-| 没收齐就合并 | 只看启动状态 | 等最后一批交回，再改合并稿 |
-| 把 `MASTER.md` 当昨天的规则总结 | 混淆规则和时点现状 | 规则、现状、进度分文件 |
-| 握持反复抛光 | 没有新测量，也没有停手条件 | 两轮没有新证据就停或换方法 |
-| 旧图旧文档当现状 | 没重读磁盘和时间戳 | 结论前写核对时刻，打开实际图片 |
-| `git add -A` 把数 GB 资产和缓存推上去 | 没核暂存区和用户意图 | 明确路径暂存；资产留在本地和备份分支 |
-| `Copy-Item -Recurse` 反复同步产生 `X\X` 嵌套副本 | 目标已存在同名目录时复制目录本身 | 目录合并用 `robocopy /E` 或复制 `目录\*`；同步后核引用缺失 |
-| 旧计划写着不存在的 main 提交 `4196f04` | 把 `mod/*` 分支尖当成 main | 现状只认 `git rev-parse main` 与当天磁盘；计划与提交分开维护 |
-| 把 `.obj/.fbx/.blend` 当编译产物 | 扩展名撞车，没看目录语义 | 先看是否在资产源包与引用链里；源模型即使被跟踪也不是垃圾 |
-| 因“被 git 跟踪”保留可再生运行输出 | 把跟踪等同于不可删 | 跟踪只代表在 HEAD；`runs/`、同步快照、`*.orig` 可删，删后用 `git checkout` 恢复 |
+### 5.1 什么不是垃圾（删前先分类）
 
----
+- **源资产，即使被 git 跟踪也不能当垃圾删**：`.fbx/.blend/.obj/.mtl/.gltf/.glb/.bin/.png/.jpg/.ttf` 等（审计里 112 个 `.obj` 是 Kenney 角色模型，不是编译产物）。
+- **可再生成垃圾**：`target/`、`build/`、`*_snapshot/`、`_dl/`、`_probe/`、`adopt/`、`ks-txn-marker-chk-*/`、`*.orig`、`view/probe/build/`。
+- **运行输出（git 历史里有，可删工作区）**：`runs/`、`view/assets/run/`、`*.log`（但 `bones-games-engine/build/theword_walk_*` 是**被报告引用的验收证据，不删**）。
+- 拿不准先 `git ls-files <path>` 看是否跟踪、全局搜引用，再决定；删除遵循“先替换再删、删完验引用缺失 0 + scene check 0 error”。
 
-## 5. 下一步和索引
+### 5.2 本地保留、绝不提交
 
-**先审**：[`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md)（完成度、架构图、缺口、阶段计划、待决策项）。批准后按其阶段 0→1→3→6→2→4→5→7 或旧 NEXT 顺序执行。
+`view/assets/city/hires/`、`view/assets/creatures/`、`view/assets/packs/hires-*/`、`view/assets/souls-cast/*-grip.glb` 等大资产，以及 `.cursor/mcp.json`（含本机路径/环境）。`.gitignore` 已忽略 `/target`、`*_snapshot/`、`*.rs.bk`；**永远不要 `git add -A` / `git add .`**。
 
-注意：[`settings/NEXT.md`](settings/NEXT.md)、[`settings/CONTINUE.md`](settings/CONTINUE.md)、[`settings/PLAN.md`](settings/PLAN.md) 仍含旧提交 `4196f04` 与旧 exe 03:17 的表述（`4196f04` 实际是 `mod/gaps-hires-assets` 分支尖），**批准路线图后的阶段 0 统一更新**；在那之前以本文件和路线图为准。
+### 5.3 提交规范（用户明确说“提交”时）
 
-索引：
-
-- 规则原文：[`GOLDEN_RULES.md`](GOLDEN_RULES.md)
-- 模块：[`MODULES.md`](MODULES.md)
-- 子代理：[`AGENTS.md`](AGENTS.md)
-- 当前缺口：[`settings/CONTINUE.md`](settings/CONTINUE.md)
-- 细计划（待校准）：[`settings/NEXT.md`](settings/NEXT.md)
-- 启动按键：[`settings/PLAY.txt`](settings/PLAY.txt)
-- 路线图（待审）：[`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md)
-- 代码评审（已并入）：[`review/20261231-runtime-review/FINAL.md`](review/20261231-runtime-review/FINAL.md)
-- 上午 / 晚上 / 合并：[`reports/20270101/SUMMARY-AM.md`](reports/20270101/SUMMARY-AM.md)、[`SUMMARY-EVENING.md`](reports/20270101/SUMMARY-EVENING.md)、[`MERGED.md`](reports/20270101/MERGED.md)
-- 清理报告：[`reports/20270101/99dabf31-lowpoly-purge.md`](reports/20270101/99dabf31-lowpoly-purge.md)
-- 旧交接：[`HANDOFF_20261229.md`](HANDOFF_20261229.md)
-
-子代理额度在本次交接前已用尽。名册里的人以后可以继续用，不要新开。
-
----
-
-## 6. Bones 技能与 MCP（已安装的事实）
-
-### 6.1 技能
-
-- 仓库真源：`.cursor/skills/bones/`（33 个文件，**已被 git 跟踪**；`SKILL.md` + 24 个 `references/*.md` + `game.mjs`/`answers.test.mjs`/`reading.md`）。旧版完整正文曾归档在本文件第 6 节，重写后不再重复粘贴，以仓库文件为准。
-- **Command Code（当前代理）用户级已安装**：`C:\Users\12257\.commandcode\skills\bones\`（从仓库 `.cursor` 版复制，33 文件）。`cmdc skills list` 显示全局 `bones`。原 `.agents/skills/bones` 重复副本已在第二轮清理删除（需要时可用引擎 `tools/install-skill.sh --agent agents --copy` 重建）。
-- 引擎自带技能在 `C:\World\bones-games-engine\skills\bones\`（32 文件，`SKILL.md` 与仓库版哈希不同；引擎升级后可重新复制或跑安装脚本更新，更新前先 diff）。
-- 技能要点：改 Blood/场景前先 `tools/bones guide|api|check`，不要先翻引擎源码；验收用 Windows exe 的截图/日志。
-
-### 6.2 MCP
-
-- 项目配置：`.cursor/mcp.json`（**未跟踪，含本机绝对路径与 MSVC/SDK 环境变量，不要提交**）。
-- Command Code 用户级配置：`C:\Users\12257\.commandcode\mcp.json`，服务器名 `bones`，`transport=stdio`，命令 `node C:\World\bones-games-engine\tools\bones mcp`，`cwd=C:\World\bones-games-engine`，环境变量与 `.cursor/mcp.json` 完全一致（`BLOOD_TOOLCHAIN=0.0.28`、`BLOOD_STD_STORE`、`BLOOD_CC=C:\msys64\ucrt64\bin\clang.exe`、`BONES_WASM_LD`、`INCLUDE`、`LIB`、`PLAYWRIGHT_BROWSERS_PATH`、`CHROME` 等）。
-- 已验证：MCP `initialize` 返回 `bones 0.11.0` / 协议 `2024-11-05`，`tools/list` 返回 **58 个工具**；从引擎目录和 `C:\World` 启动都成功（不依赖 cwd）。
-- 58 个工具按真名分组：帮助/项目 `api docs guide list new review`；质量/构建 `check test lint build go preflight`；运行/验收 `run play playtest screenshot sheet look compare stop status log profile record state set call time players`；世界/场景 `terrain town pieces level world scene seq character`；资产/表现 `assets model sculpt mat sprite style sound vfx video font words`；功能/其他 `ui feature mod organ graft team join puppet phone pack`。
-- 命令行等价物：`node C:\World\bones-games-engine\tools\bones <tool> ...`（在引擎目录执行），例如 `node tools/bones scene check games/theword_walk/assets/world_wasteland_city.scene`。
-- **生效条件**：MCP 与新技能在**新开 Command Code 会话/重启后**才进入代理工具表；当前会话可用 CLI 与直接读文件完成同等操作。Cursor/Grok 继续读 `.cursor/mcp.json` 与 `.cursor/skills/bones`。
-
----
-
-## 7. 参照目录（两个外部项目和两个 Bones 图）
-
-这里列出完整专题目录和当前任务的入口。每个专题目录都有 `README.md`、`SOURCES.txt`、`src/`。原仓只读，GPL 源码不能拷进本仓库。
-
-### 7.1 Veloren（外部项目一）
-
-- 原仓：`C:\World\refs\veloren`
-- 拆解图：`C:\World\refs\veloren-map`
-- 版本：Veloren 0.18.0，commit `7dc1175`，GPL-3.0-or-later
-- 入口：`C:\World\refs\veloren-map\INDEX.md`、`GAPS.md`
-
-完整专题目录：
-
-`ai-agents`、`animation`、`assets-pipeline`、`audio`、`camera`、`character-states`、`chat-social`、`client-sync`、`combat-block-parry`、`combat-melee`、`combat-ranged-magic`、`common-base-frontend`、`controller-physics`、`crafting`、`creatures-bodies`、`ecs-state`、`i18n`、`input-controls`、`lod`、`menu-session`、`mounting-pets`、`network`、`persistence-save`、`plugins`、`query-server`、`render-scene`、`rpg-buffs`、`rpg-combo`、`rpg-energy-stamina`、`rpg-health`、`rpg-inventory-loadout`、`rpg-poise`、`rpg-skills-stats`、`rtsim`、`server-cli`、`server-tick`、`trade-economy`、`ui-hud`、`weather`、`workspace-crates`、`world-caves`、`world-sites-structures`、`world-terrain`。
-
-当前任务怎么查：
-
-| 任务 | 先读 |
-| --- | --- |
-| 挥砍、连击、动作阶段 | `combat-melee`、`character-states`、`rpg-combo` |
-| 弹反、格挡、反击 | `combat-block-parry` |
-| 持武、武器挂点、装备槽 | `animation`、`assets-pipeline`、`rpg-inventory-loadout` |
-| 架势、耐力、生命 | `rpg-poise`、`rpg-energy-stamina`、`rpg-health` |
-| 相机、输入 | `camera`、`input-controls`、`controller-physics` |
-| 城镇、洞穴、地形 | `world-sites-structures`、`world-caves`、`world-terrain` |
-| AI、服务器模拟 | `ai-agents`、`rtsim`、`server-tick` |
-
-### 7.2 OpenMW（外部项目二）
-
-- 原仓：`C:\World\refs\openmw`
-- 拆解图：`C:\World\refs\openmw-map`
-- 版本：OpenMW 0.53.0，commit `ad93aae`，GPL-3.0
-- 入口：`C:\World\refs\openmw-map\INDEX.md`、`GAPS.md`、`SOURCES.txt`
-
-完整专题目录：
-
-`audio`、`camera`、`compiler-interpreter`、`controls`、`crash-debug`、`creatures-npc`、`engine-loop`、`esm-loader`、`esm3-records`、`esm4-records`、`files-runtime`、`lua-scripts`、`misc-runtime`、`mwanimation`、`mwbase-interfaces`、`mwclass-actors`、`mwclass-items`、`mwdialogue-journal`、`mwgui-hud`、`mwgui-windows`、`mwinput`、`mwmechanics-ai-actors`、`mwmechanics-combat`、`mwmechanics-disease-effects`、`mwmechanics-skills`、`mwmechanics-spell-magic`、`mwmechanics-stats`、`mwphysics`、`mwrender`、`mwscript-mwscript`、`mwstate-save`、`mwworld-cells`、`mwworld-inventory`、`nif-assets`、`opencs-editor`、`pathfinding-navmesh`、`sceneutil-resource`、`settings-fallback`、`terrain-esmterrain`、`tools-apps`、`vfs-bsa`、`weather-time`。
-
-当前任务怎么查：
-
-| 任务 | 先读 |
-| --- | --- |
-| 持武、盾、武器骨骼、DrawState | `mwanimation`、`mwclass-items`、`mwworld-inventory` |
-| 近战、格挡、命中帧 | `mwmechanics-combat`、`mwphysics` |
-| 敌人 AI | `mwmechanics-ai-actors`、`creatures-npc` |
-| 单元格、室内外、库存 | `mwworld-cells`、`mwworld-inventory` |
-| 地形、导航、碰撞 | `terrain-esmterrain`、`pathfinding-navmesh`、`mwphysics` |
-| 相机、渲染、天气 | `camera`、`mwrender`、`weather-time` |
-| 引擎循环、输入 | `engine-loop`、`mwbase-interfaces`、`controls`、`mwinput` |
-
-### 7.3 Bones 玩法图
-
-- 根：`C:\World\refs\bones-play-map`
-- 入口：`INDEX.md`、`GAPS.md`
-- 完整专题目录：
-
-`character-adopt`、`creatures-bodies-ai`、`dogfight-combat-camera`、`engine-play-docs`、`kit-hero-grip`、`lakeside-scene`、`mechanics-combo-guard-pursuit`、`mechanics-health-stamina`、`mechanics-inventory-loadout`、`mechanics-samples`、`planted-walk`、`start-first-look`、`start-third-camera-walk`、`start-top-grip-sword`。
-
-当前任务怎么查：
-
-- 持武：`kit-hero-grip`、`start-top-grip-sword`
-- 连击、格挡窗、追击：`mechanics-combo-guard-pursuit`
-- 生命、耐力：`mechanics-health-stamina`
-- 装备栏：`mechanics-inventory-loadout`
-- 第三人称相机：`start-third-camera-walk`
-- 角色 adopt：`character-adopt`
-
-### 7.4 Bones 城镇和地下图
-
-- 根：`C:\World\refs\bones-world-map`
-- 入口：`INDEX.md`、`GAPS.md`
-- 完整专题目录：
-
-`camera-collision`、`engine-docs`、`isle-crypt-underground`、`lakeside-scene`、`shared-world-realm`、`show-isle-floating`、`show-worlds-street`、`start-world-hill`、`terrain-height`、`town-streets-interiors`、`zones-walk`。
-
-当前任务怎么查：
-
-- 可进屋、门、街道：`town-streets-interiors`
-- 地下、dungeon、挖坑盖盖：`isle-crypt-underground`
-- 相机碰撞：`camera-collision`
-- 地形高度：`terrain-height`
-- 跨区和洞穴入口：`zones-walk`
-
-### 7.5 派工时怎么写
-
-不要只写“去参考别人”。正文至少带：参照目录完整路径、具体专题和文件、具体完成目标、验收图或日志。
+- 只暂存明确路径；提交前看 `git diff --cached --name-status`，确认无 `.glb/.fbx/.png/.ttf/.exe/.dll`、无 `mcp.json`、无 `hires/creatures/packs` 大目录。
+- 本仓身份已局部配好（`OuroborosAL` + GitHub noreply）。提交信息末尾必须加：
 
 ```text
-参照 C:\World\refs\bones-world-map\isle-crypt-underground 的 README.md 和 src/。
-目标：把诊所东侧入口做成能下到 y<0 的地下迷宫。
-验收：入口图、y<0 日志、地下室内图。
+Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
 ```
+
+- 已完成：瘦身前工作提交 `82775c5`（345 文件：脚本/评审/文档/删除），历史瘦身把它压进单一根 `8c6d342`；旧提交在 bundle 与 GitHub 均保留。
+
+### 5.4 推送 / force-push（高风险，必须用户再次明确批准）
+
+- 瘦身後本地 main 与 GitHub 旧历史无共同祖先，普通 `git push` 会被拒。
+- 若用户要让 GitHub 也瘦身，明确批准后才执行：`git push --force-with-lease origin main`（重写远端 main，影响其他克隆/分支；先确认无人基于旧 main 工作）。
+- **`backup/assets-ab1964a` 资产备份分支不要推**；它已保存在本地 bundle。
+- 仅本地使用则**不需要任何推送**。推送前再核：分支基点、暂存名单、单文件大小、文件类型。
+
+### 5.5 本轮已删内容与恢复
+
+- 已删（工作区；删除已包含在 `82775c5` 与瘦身根提交的树里）：`runs/` 254 文件、`view/assets/run/` 9 文件、4 个 `vendor/**/Cargo.toml.orig`、`.agents/` 重复技能、packs 的 `_dl/_probe/adopt`（约 906MB）、`target/`（23GB）、`view/build`、`view/probe/build`、20 个 marker、11 个根 snapshot、外部归档夹、C:\World 两个引擎 zip 与 setup 探针文件。
+- 恢复运行输出（瘦身根树已不含 `runs/`，从 bundle 取最稳）：
+  ```powershell
+  git fetch C:\World\theword-full-history-20270101.bundle 'refs/heads/main:old/main'
+  git checkout old/main -- runs view/assets/run
+  ```
+- 恢复任意旧分支/整段历史：从 bundle `git fetch <bundle> 'refs/heads/*:refs/heads/old/*'`，或直接 `git clone <bundle> <dir>`。
+
+---
+
+## 6. 关键规则速查（完整版读 GOLDEN_RULES.md）
+
+- **完成定义四层**：真源已改 → 引擎副本已同步 → exe 时间戳更新 → 当天截图/日志证明新行为。计划、旧 README、旧截图不算数；截图**主会话亲自打开**，验收道具时镜头对准道具。
+- **动作**：复杂动作先写 buildup/strike/recover，伤害在出手帧结算；弹反/反击按当前招阶段开窗，验成功/普通/早按失败/按住四态；Boss 先最小招式表（名字/阶段/伤害/距离/切换），行为树后置。
+- **输入**：手柄优先、键盘后备；新动作同时绑键与 `PAD_*`，每帧 `k.pads_page()`；无窗加 `BONES_PADS=1`；手感以开窗实按为准（脚本不证明手感，需用户在机器前确认）。
+- **资产**：只收 CC0/可再分发并留许可来源；GLB 贴图内嵌、≤2048、仅 `TEXCOORD_0`、无 Draco/meshopt/Basis；Kenney 默认放大、Poly Haven `scale=1`，先量包围盒/原点；路车小道具可 `ghost`，地标楼保持实体。
+- **建筑/地下**：“走进去”必须跨门洞 + 室内截图，外壳/方块不算；地下用 `dungeon.Recipe` + 地形挖坑 + `worlds.lid` 留洞，不能埋盒子；第三人称地下 `dungeon.Look {}`、`cut=0`（`cut>0` 会截墙/去天花板）；地下验收要入口、`y<0`、室内图三件套。
+- **Blood 坑**：`Game` 已有 `level`，RPG 等级换名；`u32` 无 `.min()` 要手写比较；`let u = g.k.ui` 会移走界面，先取值；`kit.Kit.open` 的 `assets:` 指向同步后的 `games/theword_walk/assets`；步行入口 `theword_walk.main`。
+- **总结/文档**：总结写错误现象→根因→克服→规则→最少证据，不写工作量；规则进 GOLDEN_RULES，时点现状进 `docs/reports/<日期>/MASTER.md`，进度进分路报告；每份写覆盖时段与核对时刻，凌晨/上午/晚上不得互相冒充。
+- **派工**：同一文件同一时刻只给一路；派单必须给参照绝对路径 + 具体目标 + 验收图/日志，缺一项等于没派。
+
+---
+
+## 7. 参考目录地图（派单第②要素的弹药库，均在 `C:\World\refs\`）
+
+> 原仓只读，GPL 源码不能拷进本仓库；先读每个专题的 `INDEX.md`/`GAPS.md`/`README.md`。完整专题清单的旧版在瘦身前历史（bundle / GitHub）的 `docs/HANDOVER.md` 第 7 节。
+
+| 库 | 用途 | 高频专题 |
+| --- | --- | --- |
+| `veloren-map`（原仓 `veloren`，0.18.0，GPL-3.0） | 战斗/动作/角色/世界系统 | `combat-melee`、`combat-block-parry`、`combat-ranged-magic`、`rpg-combo`、`character-states`、`animation`、`rpg-inventory-loadout`、`rpg-poise`、`rpg-energy-stamina`、`rpg-health`、`camera`、`input-controls`、`world-sites-structures`、`world-caves`、`world-terrain`、`pathfinding-navmesh`、`ai-agents`、`server-tick` |
+| `openmw-map`（原仓 `openmw`，0.53.0，GPL-3.0） | 持武骨骼/近战帧/AI/单元格室内外/存档 | `mwanimation`、`mwmechanics-combat`、`mwmechanics-ai-actors`、`mwclass-items`、`mwworld-inventory`、`mwworld-cells`、`mwworld-inventory`、`mwstate-save`、`pathfinding-navmesh`、`camera`、`controls`、`engine-loop` |
+| `bones-play-map` | **本引擎玩法配方（最优先抄）** | `mechanics-combo-guard-pursuit`（连击/弹反/追击，含 `13_airmoves.blood`）、`mechanics-health-stamina`、`mechanics-inventory-loadout`、`kit-hero-grip`、`start-third-camera-walk`、`character-adopt`、`dogfight-combat-camera` |
+| `bones-world-map` | **本引擎城镇/室内/地下配方** | `town-streets-interiors`、`isle-crypt-underground`、`terrain-height`、`camera-collision`、`zones-walk`、`show-worlds-street`、`start-world-hill` |
+
+项目内参照：键位与同步权威 [`view/walk/README.md`](../view/walk/README.md)；模块表 [`MODULES.md`](MODULES.md)；名册 [`AGENTS.md`](AGENTS.md)；路线图 [`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md)；评审 [`review/20261231-runtime-review/FINAL.md`](review/20261231-runtime-review/FINAL.md)；旧交接 [`HANDOFF_20261229.md`](HANDOFF_20261229.md)；Windows 工具链 [`BONES_WINDOWS_TOOLCHAIN.md`](BONES_WINDOWS_TOOLCHAIN.md)。
+
+---
+
+## 8. 文档与证据索引
+
+- 当天报告：`docs/reports/20270101/`（`SUMMARY-AM/PM/EVENING.md`、`MERGED.md`、`99dabf31-lowpoly-purge.md`、`PROJECT-AUDIT-ROADMAP.md`）；前一天 `docs/reports/20261231/`（`MASTER.md` + 50+ 分路报告）。
+- 代码评审：`docs/review/20261231-runtime-review/`（`FINAL.md` + `initial/` 29 + `cross/` 21 + `cross2/` 21）。
+- 规则/计划：`GOLDEN_RULES.md`、`MODULES.md`、`AGENTS.md`、`settings/{NEXT,CONTINUE,PLAN,PLAY}.{md,txt}`（NEXT/CONTINUE/PLAN 待阶段 0 校准）。
+- 运行证据：`C:\World\bones-games-engine\build\theword_walk_*.png/.log/.script`（947 项，含 `theword_walk_maze*`、`*parry*`、`*boss_moves*`、`theword_walk_reorg_verify.*`、`theword_walk_postclean.*`）。
+- 架构蓝图：`docs/worldsim_architecture_map.html`（浏览器打开；主要描述 Rust worldsim）。
+
+---
+
+## 9. 新会话转交检查清单
+
+**用户**：① 新开会话（让 bones 技能/MCP 进入工具表）；② 粘贴第 0 节转交话术；③ 要继续做功能时明确“按路线图阶段 X 做”，并说明是否授权提交/推送。
+
+**新会话主代理**：
+
+1. 第一行动作：加载 bones 技能（本文件第 0 行），确认 MCP/CLI 可用。
+2. 读本文件 → `MODULES.md` → `AGENTS.md` → 路线图对应阶段；用 `git log --oneline`、`git status`、`Test-Path` 核对当天磁盘（不要只信本文字）。
+3. 向用户复述：目标动词、模块编号、文件边界、验收证据；有歧义先问一个聚焦问题，否则按路线图推进。
+4. 实现按第 2 节派固定子代理；主会话做同步、编译、亲自验收、更新文档。
+5. 每轮结束写清：改了哪些路径、跑了什么命令、证据在哪、还剩什么、核对时刻；提交/推送严格按第 5 节。
+
+> 本交接书由 2027-01-01 晚的整理、历史瘦身、一键脚本与提交工作产生。旧版完整“参照专题目录全列表”在瘦身前历史（bundle / GitHub）的 `docs/HANDOVER.md` 第 7 节可查。
