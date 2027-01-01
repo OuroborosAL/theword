@@ -65,6 +65,15 @@ Copy-Item (Join-Path $srcWalk '*.blood') $gameDir -Force
 Write-Host "==> [2/3] 城市场景" -ForegroundColor Cyan
 Copy-Item (Join-Path $srcAssets 'world_wasteland_city.scene') (Join-Path $dstAssets 'world_wasteland_city.scene') -Force
 
+Write-Host "==> [2b/3] 资产根 decal 配方（*.mat）" -ForegroundColor Cyan
+$mats = @(Get-ChildItem $srcAssets -Filter *.mat -File)
+if ($mats.Count -gt 0) {
+  foreach ($m in $mats) {
+    Write-Host "    - $($m.Name)"
+    Copy-Item $m.FullName $dstAssets -Force
+  }
+} else { Write-Host "    skip（不存在）: *.mat" }
+
 Write-Host "==> [3/3] 资产目录（robocopy /E）" -ForegroundColor Cyan
 $dirs = @('city', 'souls-cast', 'kenney\wasteland', 'wasteland', 'fonts', 'creatures')
 foreach ($d in $dirs) {
