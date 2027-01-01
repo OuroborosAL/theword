@@ -98,14 +98,65 @@ $env:BONES_SHOT = "C:\World\bones-games-engine\build\theword_walk_adult_spawn.pn
 | 卸下 | 十字键左；键盘 `4` |
 | 装备 | 十字键右；键盘 `5` |
 | 交互（开箱 / 篝火） | 十字键下；键盘 `G` |
-| 暂停 / 手柄设置 | `PAD_START`，Bones 自带页；每帧 `k.pads_page()` |
+| 暂停菜单 | `PAD_START` 或键盘 `Esc`；每帧 `k.pads_page()` |
+| 死亡结算确认 | `PAD_A`；键盘 `Enter`（`Space` 同样算确认） |
 
-键盘后备：WASD 行走，鼠标镜头，Shift 奔跑，Space 翻滚，C 后撤，J 或鼠标左键轻击，K 重击，Ctrl 格挡，Q 锁定，F 药瓶，E 休息，V 跳跃，4 卸下，5 装备，G 交互，1 加生命，2 加耐力，3 加力量。
+键盘后备：WASD 行走，鼠标镜头，Shift 奔跑，Space 翻滚，C 后撤，J 或鼠标左键轻击，K 重击，Ctrl 格挡，Q 锁定，F 药瓶，E 休息，V 跳跃，4 卸下，5 装备，G 交互，1 加生命，2 加耐力，3 加力量，Enter 死亡结算确认。
+
+`confirm` 动作绑键盘 `app.KEY_ENTER` 与 `kit.PAD_A`。死亡时翻滚键不做事，所以 `Space` / `PAD_A` 同时充当确认。
 
 无窗运行默认不读实体手柄。要在无窗日志里看到手柄，加 `BONES_PADS=1`。开窗游玩会直接读手柄。
 
 Bones 会先按手柄 Feel 做圆死区（默认 inner 0.15）。步行日志再忽略小于 0.08 的摇杆漂移。左杆、右杆推动时各写一行；A/B/X/Y/LB/RB/Back/L3/RT/Start/十字上 按下时各写一行，例如 `walk: pad left stick`、`walk: pad A dodge`、`walk: pad Up jump`。起跳离地时写 `walk: jump y=...`。HUD 先写手柄名和左右杆读数。手感以开窗实按为准。
 
 轻击可打倒当前锁定或最近的敌人。敌人能打玩家。敌人倒下后保持倒下，直到重开。
+
+## 外壳：标题、暂停、设置（阶段 6.1）
+
+外壳全部走引擎 `kit` 自带的页面，不自造框架：
+
+- `KitDesc` 多了 `more: ["退出"]` 与 `more_paused: ["退出游戏"]`。`k.picked == .Some(0)` 与 `k.picked_paused == .Some(0)` 就是这两项被选，代码写 `walk: title item more=0 action=quit` / `walk: pause item more=0 action=quit`，先存设置再 `k.app.quit = true`。标题上按 `Esc` 也能退出（`KitDesc.back_leaves` 默认开）。
+- **标题屏**：`开始`（Play，新游戏）；磁盘上有 `walk` 存档时 `k.saved = true`，标题改出 `继续`（保持当前状态）与 `重开`（新游戏）；另有 `退出` 与 `设置`。引擎自带的键位表会列出全部 `k.bind`。
+- **暂停菜单**：`PAD_START` / `Esc`（`Pause.Stops`，暂停时 tick 停）。菜单项是引擎给的「继续 / 重开 / 设置 / 退出（回标题）」加本游戏的「退出游戏」。每帧仍调 `k.pads_page()`。
+- **设置页**：引擎的 `u.settings_screen`（音量 / 键位重绑 / 画质）。键位存档由引擎自己写 store 的 `settings` 键。
+- 每次 `menu` 变化写一行日志：开机 `walk: menu boot=title|play|settings|pause|over title=play|continue+restart more=退出 paused_more=退出游戏`，之后 `walk: menu title -> play`、`walk: menu settings -> title` 这类行。
+- 无窗 / 工具运行照旧直接进游戏（引擎 `plain` 模式 `k.menu = .Play`）。要截标题、暂停或设置页，用引擎环境变量 `KIT_MENU=title|pause|settings`。
+
+## 死亡结算、掉魂规则与篝火重生（阶段 6.1）
+
+`hp` 到 0 不再 1.6 秒自动重开：
+
+1. `Game.foe_strike_player` 掉魂：`walk: player down drop=N x=.. z=.. hp=0 at 灰港`，`g.drop_on / drop_souls / drop_x / drop_z` 记在原地，包里魂扣到 0。
+2. `walk: death settle title=你已倒下 drop=N souls=.. rank=.. place=.. drop_x=.. drop_z=.. hint=按确认在最后篝火重生`。画面上是 `u.dialog("death")`：大标题「你已倒下」、倒下的地点与掉落的魂数、等级 / 药瓶 / 背包魂、掉落坐标与「重生后走回去捡回，再倒下就没了」、以及「按 Enter 在最后点燃的篝火重生」。
+3. 结算页前 0.45 s（`DEATH_READ`）不收输入，免得致死那一击顺手确认。之后 `pressed("confirm")` 或 `pressed("dodge")`（即 `Enter`、`Space`、`PAD_A`）才重生：`walk: death confirm wait=.. by=confirm`。
+4. `Game.respawn`：`g.rested = true` → `g.restart()`（`spawn_hero` 用 `fire_x, fire_z + 3`，初始灰港篝火 `(0, 88)` 的后面 3 m，即 `(0, 91)`；敌人、生物、迷宫敌人与箱子复位；生命、耐力、架势回满，药瓶补满）→
+   `walk: respawn at bonfire x=.. y=.. z=.. fire=.. .. place=.. rank=.. vigor=.. endurance=.. strength=.. hp=../.. stam=.. souls=.. flasks=.. drop_on=.. drop_souls=.. drop_x=.. drop_z=..`，`walk: bag respawn ...`，再写一次存档 `walk: save ok ... why=respawn`。
+5. 捡魂：复活后走回掉魂处（`DROP_REACH = 2.6 m`）→ `walk: recovered souls N now=M`。**再死一次没捡回来**：`walk: lost unrecovered souls N at x=.. z=.. by=foeI`，旧的那堆作废，新掉落按当时的魂重算。
+
+## 存档与读档（阶段 6.3）
+
+存档只走引擎 `logic.save` / `logic.load`（写引擎自己的存档目录：`BONES_SAVE` 环境变量，否则 `SDL_GetPrefPath("bones", "废土行者")`），代码里没有 `C:\World` 之类的绝对路径。
+
+| slot | 结构 | 版本 | 什么时候写 |
+| --- | --- | --- | --- |
+| `walk` | `@derive(logic.State) struct WalkSave` | `SAVE_VERSION = 1` | 篝火休息（`rest_now`，`why=rest` / `why=interact`）、死亡重生（`why=respawn`）、新开局（`why=new game`） |
+| `walk_settings` | `@derive(logic.State) struct ShellSettings` | `SETTINGS_VERSION = 1` | 离开设置页（`why=leave settings`）与退出游戏（`why=quit`） |
+
+`WalkSave` 字段：`rank / vigor / endurance / strength / hp / stamina / poise / souls / bag_flask / bag_sword / bag_shield / right_hand / left_hand / fire_x / fire_z / rested / at_x / at_z / place / chest_opened / chest_bits / maze_foes / maze_foe_bits / maze_chests / maze_locks / drop_on / drop_souls / drop_x / drop_z`。迷宫那组是按位记的：`chest_bits` 每位是一个箱子的 `slot`，`maze_foe_bits` 每位是 `maze_foes` 里一个已倒的敌人；`maze_locks` 记打开的门（当前下水道配方 `locks: 0`，所以总是 0，字段先留着）。
+
+`ShellSettings` 字段：`master / music / effects / voices / quality`。键位不在这里，由引擎自己存。
+
+日志：
+
+- 写：`walk: save ok slot=walk version=1 why=rest rank=.. vigor=.. endurance=.. strength=.. hp=.. stam=.. souls=.. flasks=.. bag_sword=.. bag_shield=.. right=.. left=.. rested=.. fire=.. at x=.. z=.. place=.. chest_opened=N/M chest_bits=.. maze_foes=.. maze_foe_bits=.. drop_on=.. drop_souls=..`；失败写 `walk: save failed ... error=...`。
+- 设置写：`walk: settings saved why=leave settings slot=walk_settings version=1 master=.. music=.. effects=.. voices=.. quality=..`。
+- 开机读：`walk: load ok slot=walk version=1 away=.. rank=.. souls=.. flasks=.. bag_sword=.. bag_shield=.. right=.. left=.. rested=.. fire=.. at x=.. z=.. place=.. chest_opened=N/M chest_bits=.. maze_foes=.. maze_foes_down=.. drop_on=.. drop_souls=..`；没有存档写 `walk: load none slot=walk reason=there is no save 'walk'`。设置同样：`walk: settings loaded version=.. ...` / `walk: settings none ...`。
+- 存档版本低于 `SAVE_VERSION` 时写 `walk: load migrate from=X to=1 old fields kept as they are`（迁移挂点；现在只有版本 1，所以只记录不改数据）。新增字段在旧存档里取默认值（`@derive(logic.State)` 按字段名读）。
+- 真正套用到游戏：等关卡与地下迷宫立起来之后、第一帧 tick 之前，`walk: load applied version=.. rank=.. souls=.. flasks=.. ... chest_opened=N/M chest_bits=.. maze_foes_down=N/M drop_on=.. drop_souls=.. at x=.. y=.. z=.. place=..`，随后 `walk: bag load ...`、`walk: loadout load right=.. left=..`。读到的状态整份盖在干净世界之上（先 `restart()`，再按存档还原属性、背包、装备、魂、篝火、掉落魂、迷宫箱子与敌人、位置）。
+- 有存档时标题出「继续」，`k.saved = true` 让 `Continue` 保持已装好的状态（`ticks` 不走 1）；`重开` 走新游戏（`walk: new game ...`）。
+
+无窗存档注意：`walk` 槽在篝火休息、重生和新开局时都会写，所以在同一个存档目录里重复跑同一条脚本会变成「继续上次的存档」。做回归请每次换一个新的 `BONES_SAVE` 目录，或者先清掉它（`walk-a.sav` / `walk-b.sav`）。
+
+未加任何调试用环境变量开关；无窗取证只用引擎自己的 `BONES_HEADLESS` / `BONES_FRAMES` / `BONES_SCRIPT` / `BONES_SHOT` / `BONES_SAVE` / `KIT_MENU`。
 
 路砖、车辆、霓虹和小型配景带 `tags=ghost`。地标楼和街区填充楼保持实体。
