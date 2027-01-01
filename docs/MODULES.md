@@ -95,7 +95,7 @@ Bones 引擎本身不进本仓库。改引擎要另开任务，不和游戏模�
 | E2 | 车站广场 | 车站地标与碰撞 | 旧卡点已打开 | 能走到车站 HUD，镜头不丢 |
 | E3 | 其余地标可达 | 商场、诊所、数据塔、净水站、黑市、农场、桥 | 八个地标都已走到 HUD | 八个地标都能走到 HUD |
 | E4 | 街区辨识 | 六街区剪影 | 灰港、车站、工业、封锁桥、商场广告牌、农场水塔不看 HUD 也能认 | 不看 HUD 也能认出至少四个街区 |
-| E5 | 废墟替换 | `view/assets/city`、FBX 废墟 | 场景 745 entity。低模楼壳已撤。主路仍是 Kenney 路砖，剩余 `city/kenney` 25 个 GLB。低模下载和淘汰 staging 包已删，合计 690,894,684 字节 | 主路和街具先换成高精度或引擎件，再删仍被引用的 Kenney 文件 |
+| E5 | 废墟替换 | `view/assets/city`、FBX 废墟 | **阶段 2 完成**：主路/横路/交叉口/桥全部换成程序化路面模型 `city/road_{pave,cross,bridge,cone}.txt`，街具与车辆换成 `city/hires` / `city/cyber` / `city/postapo` / `city/clutter` / `city/vehicles`；场景内 `kenney/` 与 `city/kenney/` 引用为 0；38 个未引用 Kenney 文件已删（2,742,309 字节）。scene check 0 errors / 12 warnings（全 overlap） | 主路和街具先换成高精度或引擎件，再删仍被引用的 Kenney 文件 |
 | E6 | 室内 | 场景 `building` 与步行进门验收 | 15 栋 Bones `building`。灰港 `haven_inn_e1` 已走到室内，桌椅、木桶、楼梯、窗可读。室内交互尚未接 | 至少一处可跨进门洞，并有室内截图 |
 
 E 模块改场景后，必须重编 D 的 exe 再截图。场景和步行是两个模块，但验收要一起看。
@@ -107,7 +107,7 @@ E 模块改场景后，必须重编 D 的 exe 再截图。场景和步行是两�
 | 编号 | 模块 | 文件边界 | 现状 | 完成定义 |
 | --- | --- | --- | --- | --- |
 | F1 | 环境包入库 | `hires-env`、`hires-urban` | 淘汰的 Kenney 低模 staging 包、低模角色 `packs/characters` 和下载 zip 已删。`hires-urban` 与 `hires-env` 保留 | 现行 MANIFEST 与磁盘一致 |
-| F2 | 场景子集与内嵌贴图 | `view/assets/city`、`kenney` | `city/hires` 有 66 个 GLB，场景引用 177 处。剩余 `city/kenney` 25 个 GLB 仍被场景引用。`pbr_textured_building` 只入库未摆 | 当前主线引用缺失 0；引用的 GLB 无外部贴图 uri，且只用 `TEXCOORD_0` |
+| F2 | 场景子集与内嵌贴图 | `view/assets/city`、`kenney` | `city/hires` 有 66 个 GLB，场景大量引用；阶段 2 后主城场景对 `city/kenney` 与 `kenney/` 引用为 0（`city/kenney` 25 个 GLB 已删）。`pbr_textured_building` 只入库未摆。冻结的 `world_wasteland.scene` / `world_darkfantasy.scene` 仍引用 `kenney/`（冻结线未动） | 当前主线引用缺失 0；引用的 GLB 无外部贴图 uri，且只用 `TEXCOORD_0` |
 | F3 | 角色武器库 | `view/assets/packs/souls-cast`、`view/assets/souls-cast`、`hires-cast` | 游戏目录已有 Rocketbox male 01/02、female 02 和 `HeavySword.glb`。步行玩家已换 male 02 与 Heavy Sword。军事 FBX 路径未修；Axe 仍只有 blend | 游戏目录有对应文件 |
 | F4 | 许可与署名 | 各包 `License.txt`、`SOURCE.txt`、`MODELS.csv`、清理报告 | 保留包的许可仍在；已删低模的许可和来源记在清理报告 | 进游戏的包都能指出许可；淘汰包的清理有记录 |
 | F5 | 下载缓存 | `_dl`、`_zips`、`_tex_fetch` | `env-kits/_tex_fetch` 与 `urban-extra/_zips` 已删。hires 包自己的下载缓存保留未跟踪 | 不入库，且不和淘汰低模混在一起 |

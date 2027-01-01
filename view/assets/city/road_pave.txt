@@ -1,0 +1,17 @@
+# Road surface tile: 12 m along x (travel), 12 m across z. Real metres; scene scale=1.
+# E5: replaces the Kenney city-kit-roads straight tile (1 m GLB, was scale=12).
+# Worn tarmac slab, low kerbs with gutters, two faded lane dashes, two repair patches.
+model road_pave ground=yes
+style mat=concrete soft=0.35 color=#26262a old
+material tarmac = concrete color=#26262a cracks=0.35 scale_tex=3.2
+material kerb = concrete color=#8a8379 cracks=0.2 scale_tex=0.8
+material paint = concrete color=#8f8a7c wear=1
+slab: box (12,0.2,12) at=(0,0.1,0) mat=tarmac
+kerb_l: box (11.96,0.16,0.34) at=(0,0.19,5.79) mat=kerb
+kerb_r: box (11.96,0.16,0.34) at=(0,0.19,-5.79) mat=kerb
+gutter_l: box (11.96,0.03,0.5) at=(0,0.212,5.26) mat=kerb
+gutter_r: box (11.96,0.03,0.5) at=(0,0.212,-5.26) mat=kerb
+dash_a: box (2.4,0.03,0.16) at=(-3,0.212,0) mat=paint
+dash_b: box (2.4,0.03,0.16) at=(3,0.212,0) mat=paint
+patch_a: box (2.6,0.014,1.4) at=(1.7,0.204,2.3) rot=(0,16,0) mat=tarmac new
+patch_b: box (1.2,0.014,0.9) at=(-4.3,0.204,-1.9) rot=(0,-10,0) mat=tarmac new

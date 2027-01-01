@@ -1,0 +1,14 @@
+# Ground solar array: four tilted panels on a steel rack. 7.1 m wide, 2.8 m deep, 1.7 m tall.
+# E5: replaces the Kenney city-kit-industrial solar-panel-landscape-group (1.5 m GLB, was scale 4.5-7).
+model solar_panel ground=yes
+style mat=iron soft=0.3 color=#5c6268 old
+material pv = darkglass color=#111a2b rough=0.22 scale_tex=2
+material frame = aluminium color=#7d838a wear=1
+repeat i 4
+  panel: box (1.62,0.07,3.0) at=(-2.7+i*1.8,1.02,0) rot=(26,0,0) mat=pv
+  rim: box (1.70,0.05,3.08) at=(-2.7+i*1.8,1.02,0) rot=(26,0,0) mat=frame
+repeat i 4
+  post_back: cylinder 0.05 1.42 at=(-2.7+i*1.8,0.71,-0.82) mat=frame
+  post_front: cylinder 0.05 0.62 at=(-2.7+i*1.8,0.31,0.92) mat=frame
+rail_back: box (7.3,0.08,0.12) at=(0,1.36,-0.82) mat=frame
+rail_front: box (7.3,0.08,0.12) at=(0,0.58,0.92) mat=frame
