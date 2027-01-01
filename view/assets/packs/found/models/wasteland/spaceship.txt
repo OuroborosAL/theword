@@ -1,0 +1,36 @@
+model starfighter ground=yes
+material hullp = paint color=#e4e7ea wear=0.6
+material accent = paint color=#e0561f wear=0.6
+material grey = paint color=#4a5260 wear=0.6
+style mat=hullp
+body: loft [(-4.6,0.12,0.1,-0.05),(-4.0,0.5,0.34,-0.02),(-2.6,1.05,0.72,0.02),(-0.8,1.5,1.05,0.08),(1.0,1.7,1.15,0.1),(2.6,1.5,1.0,0.1),(3.2,1.2,0.8,0.1)] square=3 sides=40 smooth=5
+nose: loft [(-4.95,0.03,0.03,-0.05),(-4.7,0.12,0.11,-0.05),(-4.2,0.42,0.3,-0.03),(-3.95,0.535,0.375,-0.015)] square=3 sides=32 smooth=4 mat=accent
+canopy: loft [(-2.4,0.12,0.06,0.32),(-1.9,0.6,0.46,0.4),(-1.2,0.8,0.7,0.5),(-0.4,0.74,0.66,0.56),(0.5,0.4,0.36,0.62),(1.0,0.1,0.1,0.62)] smooth=6 sides=28 mat=darkglass
+frame1: torus 0.4 0.03 scale=(1.02,1,0.89) rot=(90,0,0) at=(0,0.5,-1.15) mat=grey
+frame2: torus 0.38 0.03 scale=(1,1,0.89) rot=(90,0,0) at=(0,0.55,-0.42) mat=grey
+spine: loft [(0.4,0.3,0.2,0.75),(1.4,0.42,0.42,0.72),(2.9,0.3,0.3,0.6)] square=4 smooth=4 mat=grey
+mirror x
+  intake: loft [(-1.5,0.5,0.55,0,5),(-0.5,0.72,0.72,0,4),(1.2,0.8,0.8,0,3),(2.8,0.74,0.74,0,2.2)] smooth=5 sides=32 at=(0.95,0.02,0)
+  mouth: box (0.4,0.42,0.1) at=(0.95,0.0,-1.52) mat=black bevel=0.05
+  lip: loft [(-1.62,0.56,0.6,0,5),(-1.4,0.58,0.62,0,5)] smooth=0 sides=32 at=(0.95,0.02,0) mat=accent
+  cut lip: box (0.42,0.44,1) at=(0.95,0.02,-1.6)
+  wing: loft [(0,2.7,0.24,0),(1.6,1.9,0.16,0),(3.0,1.1,0.09,0)] axis=x smooth=0 at=(1.2,0,1.0)
+  flap: box (1.7,0.05,0.35) at=(2.4,-0.03,2.05) rot=(0,-14,0) mat=grey
+  stripe: loft [(1.75,1.9,0.18,0),(2.15,1.7,0.155,0)] axis=x smooth=0 at=(1.2,0,1.0) mat=accent
+  winglet: hull [(4.15,-0.45,0.8),(4.25,-0.45,1.65),(4.12,0.05,0.35),(4.28,0.05,1.75),(4.35,0.75,1.35),(4.42,0.75,1.85),(4.2,0,0.4),(4.3,0,1.75)] mat=accent
+  cannon: cylinder 0.09 1.5 at=(2.9,-0.14,-0.1) rot=(90,0,0) mat=grey round=0.02
+  barrel: cylinder 0.045 1.3 at=(2.9,-0.14,-1.3) rot=(90,0,0) mat=gunmetal
+  muzzle: cylinder 0.065 0.2 at=(2.9,-0.14,-1.95) rot=(90,0,0) mat=gunmetal
+  bell: lathe [(0.3,0),(0.4,0.12),(0.44,0.5),(0.4,0.52),(0.33,0.2),(0,0.18)] rot=(90,0,0) at=(0.95,0.02,2.7) mat=gunmetal smooth=2 sides=28
+  burn: lathe [(0.33,0),(0.24,0.35),(0,0.95)] smooth=5 rot=(90,0,0) at=(0.95,0.02,2.98) mat=glow color=#49b8ff
+  fin: hull [(0.32,0.5,1.4),(0.42,0.5,1.4),(0.32,0.5,2.9),(0.42,0.5,2.9),(0.85,1.75,2.75),(0.89,1.75,2.75),(0.85,1.75,3.3),(0.89,1.75,3.3)]
+  fintip: hull [(0.74,1.45,2.4),(0.84,1.45,2.4),(0.74,1.45,3.23),(0.84,1.45,3.23),(0.845,1.78,2.74),(0.9,1.78,2.74),(0.845,1.78,3.33),(0.9,1.78,3.33)] mat=accent
+  repeat i 4
+    vent: box (0.36,0.03,0.09) at=(0.95,0.4,0.5+i*0.2) rot=(24,0,0) mat=grey
+  panel1: box (0.5,0.02,0.9) at=(2.1,0.1,0.7) mat=grey bevel=0.008
+  light1: ball 0.05 at=(4.34,0.78,1.6) mat=glow color=#ff4030
+  strut: cylinder 0.06 from=(1.1,-0.3,1.4) to=(1.25,-1.0,1.5) mat=steel
+  skid: box (0.22,0.08,0.7) at=(1.25,-1.03,1.45) mat=grey bevel=0.03
+strutf: cylinder 0.06 from=(0,-0.3,-2.2) to=(0,-1.0,-2.35) mat=steel
+skidf: box (0.2,0.08,0.6) at=(0,-1.03,-2.4) mat=grey bevel=0.03
+antenna: cylinder 0.02 0.7 at=(0,1.05,2.1) mat=steel rot=(20,0,0)

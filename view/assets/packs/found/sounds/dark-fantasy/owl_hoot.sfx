@@ -1,0 +1,4 @@
+sound owl_hoot seed 1 gain 0.52 reverb 2 reverb_mix 0.25 room 30
+sine gain 0.8 freq 370 freq_end 350 attack 0.05 hold 0.12 decay 0.14
+sine at 0.42 gain 0.9 freq 385 freq_end 340 attack 0.08 hold 0.45 decay 0.3 vibrato 0.012 vibrato_hz 7
+noise at 0.42 gain 0.08 attack 0.08 hold 0.4 decay 0.2 band 700 q 2

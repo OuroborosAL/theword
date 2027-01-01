@@ -1,0 +1,13 @@
+Pack: oga-apocalyptic-buildings
+Source: https://opengameart.org/content/3d-apocalyptic-building-city-cc0
+File: https://opengameart.org/sites/default/files/lowpoly-apocalyptic-buildings-by-majadroid.zip
+License: CC0 1.0
+Author: Majadroid / Maik Hoffmann
+Downloaded: 2026-12-30
+Files: 25
+GLB: 0
+FBX: 10
+DAE: 0
+BLEND: 0
+Textures: 11
+Bones: FBX is a supported import format.

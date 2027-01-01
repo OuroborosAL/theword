@@ -1,0 +1,8 @@
+Quaternius Ultimate Modular Men Pack and Ultimate Modular Women Pack, CC0 1.0 (pack pages checked 2026-12-30):
+- https://quaternius.com/packs/ultimatemodularcharacters.html
+- https://quaternius.com/packs/ultimatemodularwomen.html
+
+GLB conversions came from a third-party mirror, https://github.com/LuanDucate/Ducz.CharacterCreator
+(public/models). The mirror's license note, LICENSE-Quaternius.txt, names only the Men pack; the
+Women pack page states CC0 as well. 21 characters, each one rigged mesh set with 24 clips.
+Colours are plain materials, no textures. No face shape keys. Official downloads sit on Google Drive.

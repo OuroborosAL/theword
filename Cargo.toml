@@ -1,0 +1,55 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/kernel",
+    "crates/world",
+    "crates/mind",
+    "crates/llm",
+    "crates/app",
+    "crates/support",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+yaml_serde = "0.10"
+sha2 = "0.11"
+smallvec = { version = "2", features = ["serde"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "fs", "io-util", "net", "signal"] }
+toml = "1"
+tracing = "0.1"
+rustls = { version = "0.23", default-features = false, features = ["aws-lc-rs", "std", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "tls12"] }
+webpki-roots = "1"
+
+# 四大核心模组 + 测试支撑
+kernel = { path = "crates/kernel" }
+world = { path = "crates/world" }
+mind = { path = "crates/mind" }
+llm = { path = "crates/llm" }
+support = { path = "crates/support" }
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+allow_attributes = "deny"
+
+[workspace.lints.rust]
+missing_docs = "warn"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+
+[patch.crates-io]
+mio = { path = "vendor/mio" }
+socket2 = { path = "vendor/socket2" }
+errno = { path = "vendor/errno" }
+rustls-webpki = { path = "vendor/rustls-webpki" }

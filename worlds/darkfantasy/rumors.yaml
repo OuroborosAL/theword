@@ -1,0 +1,56 @@
+# 黑暗奇幻开局谣言。地点取自 places.yaml，人名取自 cards.yaml。
+# 引擎当前不自动装载本文件；开局耳语需另行注入角色 whispers。
+- id: rumor-01
+  place: 城堡门
+  speaker: 韩铁衣
+  about:
+    - 裴渡
+  text: 有人看见裴渡夜里想从城堡门外绕进内城，韩铁衣没收了他的渡资袋。
+- id: rumor-02
+  place: 绞刑场
+  speaker: 沈无咎
+  about:
+    - 沈无咎
+    - 白疏桐
+  text: 绞刑场下回行刑只等教会印，沈无咎说领主印昨夜已经不在门房。
+- id: rumor-03
+  place: 礼拜堂
+  speaker: 白疏桐
+  about:
+    - 乌檀
+  text: 白疏桐警告会众，法师塔的乌檀曾在圣阶外打听新坟的名字。
+- id: rumor-04
+  place: 墓园
+  speaker: 陆青灯
+  about:
+    - 陆青灯
+    - 聂骨
+  text: 陆青灯说北坡有一座新坟的土是松的，铁匠铺的聂骨天亮前在附近买过灯油。
+- id: rumor-05
+  place: 沼泽渡口
+  speaker: 裴渡
+  about:
+    - 裴渡
+    - 陆青灯
+  text: 裴渡私下说，没有教会通行符也能过沼泽，只要肯把墓园的消息带给对岸。
+- id: rumor-06
+  place: 酒馆
+  speaker: 阿萝
+  about:
+    - 阿萝
+    - 韩铁衣
+  text: 阿萝对熟客讲，城堡门的韩铁衣夜里其实放过一个没有印信的人。
+- id: rumor-07
+  place: 法师塔
+  speaker: 乌檀
+  about:
+    - 乌檀
+    - 白疏桐
+  text: 有人从法师塔窗下听见乌檀说，礼拜堂的残页祷文缺了一页，缺页在墓园。
+- id: rumor-08
+  place: 铁匠铺
+  speaker: 聂骨
+  about:
+    - 聂骨
+    - 沈无咎
+  text: 聂骨的售刃簿上有一行被刮掉，刮掉的买主据说要去绞刑场领人。

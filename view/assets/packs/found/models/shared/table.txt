@@ -1,0 +1,17 @@
+model table ground=yes
+param l=1.7 w=0.85 h=0.75 planks=5
+style mat=oak
+repeat i planks
+  board: box (l,0.036,w/planks*0.985) at=(0,h-0.018,(i-(planks-1)/2)*w/planks) grain=x bevel=0.004 tint=rand(0.86,1.12)
+mirror x
+  batten: box (0.09,0.03,w*0.9) at=(l*0.36,h-0.05,0) grain=z mat=walnut
+  mirror z
+    leg: loft [(0,0.075,0.075),(h*0.12,0.06,0.06),(h*0.5,0.05,0.05),(h*0.8,0.085,0.085),(h-0.03,0.095,0.095)] axis=y square=5 at=(l*0.4,0,w*0.36) mat=walnut
+    cuff: box (0.075,0.02,0.075) at=(l*0.4,h*0.2,w*0.36) mat=brass bevel=0.004
+  rail: box (0.035,0.09,w*0.66) at=(l*0.4,h-0.1,0) grain=z mat=walnut
+  stretcher: box (0.04,0.05,w*0.68) at=(l*0.4,h*0.3,0) grain=z mat=walnut
+mirror z
+  apron: box (l*0.76,0.1,0.028) at=(0,h-0.095,w*0.36) grain=x mat=walnut
+beam: box (l*0.92,0.055,0.045) at=(0,h*0.3,0) grain=x mat=walnut
+mirror x
+  wedge1: box (0.03,0.1,0.02) at=(l*0.44,h*0.3,0) mat=oak

@@ -1,0 +1,5 @@
+sound spaceship_hum_loop seed 1 stereo loops seconds 8 gain 0.38
+saw gain 0.5 sustain 1 freq 55 low 260 unison 5 detune 10
+sine gain 0.4 sustain 1 freq 110 trem_hz 0.25 trem 0.3
+noise gain 0.35 sustain 1 low 700 color 1.3 drift_hz 0.4 drift 0.2
+sine gain 0.05 sustain 1 freq 880 trem_hz 0.5 trem 0.8

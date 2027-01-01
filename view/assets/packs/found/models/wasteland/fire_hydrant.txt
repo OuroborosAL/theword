@@ -1,0 +1,21 @@
+model fire_hydrant ground=yes
+material red1 = enamel color=#c8321f wear=0.7
+material cap1 = enamel color=#e3b53a wear=0.7
+style mat=red1
+flange: cylinder 0.19 0.045 at=(0,0.0225,0) sides=36 bevel=0.008
+ring i 8 r=0.158
+  bolt: prism 6 0.016 0.03 at=(0,0.055,0) mat=iron
+body: lathe [(0.125,0.04),(0.118,0.1),(0.112,0.42),(0.13,0.47)] sides=36
+collar: cylinder 0.158 0.035 at=(0,0.485,0) sides=36 bevel=0.008
+bonnet: lathe [(0.145,0.5),(0.138,0.56),(0.105,0.64),(0.05,0.685),(0,0.69)] smooth=4 sides=36
+ring i 8
+  rib: pipe [(0.142,0.51,0),(0.134,0.57,0),(0.1,0.65,0),(0.045,0.69,0)] r=0.009 smooth=3
+nut: prism 5 0.032 0.055 at=(0,0.71,0) mat=cap1 bevel=0.005
+mirror x
+  arm: cylinder 0.05 0.1 at=(0.145,0.37,0) rot=(0,0,90) sides=28
+  capx: cylinder 0.062 0.045 at=(0.2,0.37,0) rot=(0,0,90) sides=28 bevel=0.007 mat=cap1
+  capnut: prism 5 0.021 0.035 at=(0.235,0.37,0) rot=(0,0,90) mat=cap1 bevel=0.004
+nozzle: cylinder 0.07 0.1 at=(0,0.31,-0.14) rot=(90,0,0) sides=32
+capz: cylinder 0.083 0.05 at=(0,0.31,-0.2) rot=(90,0,0) sides=32 bevel=0.008 mat=cap1
+capzn: prism 5 0.026 0.04 at=(0,0.31,-0.24) rot=(90,0,0) mat=cap1 bevel=0.004
+chain: pipe [(0.075,0.34,-0.19),(0.11,0.25,-0.16),(0.12,0.24,-0.1),(0.11,0.33,-0.05)] r=0.006 smooth=5 mat=steel

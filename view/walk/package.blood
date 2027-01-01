@@ -1,0 +1,14 @@
+/// `theword_walk`: pad-first third-person walk and a first Soulslike combat beat in the cyberpunk wasteland.
+Package {
+    name: "theword_walk"
+    entry: "theword_walk.main"
+    caps: [.Scheduler]
+    deps: [
+        Dep { name: "input" }
+        Dep { name: "figure", caps: [.Scheduler] }
+        Dep { name: "kit", caps: [.Scheduler] }, Dep { name: "logic", caps: [.Scheduler] }, Dep { name: "rule", caps: [.Scheduler] }, Dep { name: "phys", caps: [.Scheduler] }, Dep { name: "anim", caps: [.Scheduler] }, Dep { name: "cast", caps: [.Scheduler] }, Dep { name: "par", caps: [.Scheduler] }
+        Dep { name: "dungeon" }, Dep { name: "worlds", caps: [.Scheduler], allow_ffi: true }, Dep { name: "town" }
+        Dep { name: "agent" }, Dep { name: "app" }, Dep { name: "geo" }, Dep { name: "gfx" }, Dep { name: "gltf" }, Dep { name: "mixer" }, Dep { name: "model", caps: [.Scheduler] }, Dep { name: "scene" }, Dep { name: "seq" }, Dep { name: "sky" }, Dep { name: "ui" }, Dep { name: "plat", allow_ffi: true }, Dep { name: "rhi", allow_ffi: true }, Dep { name: "math", source: .Blood }
+    ]
+    ffi: Ffi { symbols: ["bones_start", "bones_frame"] }
+}

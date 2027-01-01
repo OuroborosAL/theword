@@ -1,0 +1,221 @@
+// 高科技都市的废土末日: dry, dusty ground under a dust sky. The eight places of places.yaml stand on a ring of 36 m,
+// in places.yaml order, starting north and going clockwise. Kenney CC0 GLBs are under assets/kenney/wasteland/.
+// Recipes in assets/wasteland/ stay as extra dressing. Bones loads `model file=...glb` with pictures beside the file.
+// Roads, cars and small dressing are tags=ghost so a walking capsule can cross the 36 m ring. Place buildings stay solid.
+scene world_wasteland min=-90,-40,-90 max=90,40,90
+
+entity air
+  sky look=dust
+entity ground
+  terrain size=130 relief=3 scale=30 flat=40 seed=11 color=#8a7a5c second=#5e564a
+  cover dry tones=0.7
+  plants kinds="dead_tree 3, cactus 2, bush 1" spacing=9 bare=0.8 clear=46
+  vary
+entity start at=0,8,16
+  spawn who=player
+
+// 0 中央车站 Central Station, north — weak: skyscraper + street block + taxi
+entity station at=0,0,-36 scale=8
+  model file=kenney/wasteland/city-kit-commercial/glb/building-skyscraper-a.glb
+entity station_block at=8,0,-34 yaw=20 scale=8
+  model file=kenney/wasteland/city-kit-commercial/glb/building-a.glb
+entity station_taxi at=-7,0,-30 yaw=90 scale=1.6 tags=ghost
+  model file=kenney/wasteland/car-kit/glb/taxi.glb
+entity station_neon at=-7,0,-28.5 tags=ghost
+  model file=wasteland/neon_sign.txt with="lit=1 tint=#3dffd0"
+entity station_rubble at=4,0,-28 tags=ghost
+  model file=wasteland/rubble.txt with="seed=4"
+
+// 1 废弃商场 Abandoned Mall, north-east
+entity mall at=25.46,0,-25.46 yaw=45 scale=12
+  model file=kenney/wasteland/city-kit-commercial/glb/low-detail-building-wide-a.glb
+entity mall_awning at=25.46,0,-22.4 yaw=45 scale=12 tags=ghost
+  model file=kenney/wasteland/city-kit-commercial/glb/detail-awning-wide.glb
+entity mall_wing at=31,0,-20 yaw=45 scale=8
+  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+entity mall_neon at=25.46,4.4,-25.46 yaw=45 tags=ghost
+  model file=wasteland/neon_sign.txt with="high=2.4 wide=3.2 lit=1 tint=#ff3fa4"
+entity mall_drum at=31,0,-19 tags=ghost
+  model file=wasteland/drum.txt with="down=1"
+
+// 2 地下诊所 Underground Clinic, east — weak: ambulance, cot, bottle
+entity clinic_van at=36,0,0 yaw=270 scale=1.8 tags=ghost
+  model file=kenney/wasteland/car-kit/glb/ambulance.glb
+entity clinic_cot at=39,0,-3 yaw=90 scale=4 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/bedroll.glb
+entity clinic_bottle at=34.5,0,2.4 scale=10 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/bottle-large.glb
+entity clinic_lamp at=36,2.6,0 tags=ghost
+  light point power=18 range=10 color=#b8d0c8
+
+// 3 数据塔 Data Tower, south-east
+entity tower at=25.46,0,25.46 scale=8
+  model file=kenney/wasteland/city-kit-commercial/glb/building-skyscraper-c.glb
+entity tower_screen at=21.5,0,22 yaw=45 scale=6 tags=ghost
+  model file=kenney/wasteland/factory-kit/glb/screen-panel-wide.glb
+entity tower_scanner at=30,0,21 yaw=20 scale=5 tags=ghost
+  model file=kenney/wasteland/factory-kit/glb/scanner-high.glb
+entity tower_neon at=21,3,21 yaw=45 tags=ghost
+  model file=wasteland/neon_sign.txt with="high=2.6 lit=1 tint=#40c8ff"
+
+// 4 净水站 Water Plant, south
+entity water_tower at=0,0,36 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-industrial/glb/water-tower.glb
+entity water_tank at=7,0,34 yaw=20 scale=6 tags=ghost
+  model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
+entity water_valve at=-6,0,34 scale=5 tags=ghost
+  model file=kenney/wasteland/factory-kit/glb/pipe-large-valve.glb
+entity water_fence at=0,0,30 tags=ghost
+  model file=wasteland/fence.txt with="long=8 lean=1"
+
+// 5 黑市巷 Black Market Alley, south-west — weak: container, shop block, van
+entity alley_box at=-25.46,0,25.46 yaw=45 scale=10
+  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity alley_shop at=-21,0,22 yaw=45 scale=7
+  model file=kenney/wasteland/city-kit-commercial/glb/building-e.glb
+entity alley_van at=-29,0,28 yaw=225 scale=1.6 tags=ghost
+  model file=kenney/wasteland/car-kit/glb/van.glb
+entity alley_neon at=-25.46,5.2,25.46 yaw=45 tags=ghost
+  model file=wasteland/neon_sign.txt with="high=2.8 wide=2 tint=#ff3fa4 lit=1"
+entity alley_lamp at=-25.46,3.2,25.46 tags=ghost
+  light point power=16 range=9 color=#ffc070
+
+// 6 屋顶农场 Rooftop Farm, west — weak: solar, grass, hoe
+entity farm_solar at=-36,0,0 yaw=90 scale=7 tags=ghost
+  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity farm_grass at=-34,0,4 yaw=90 scale=6 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity farm_hoe at=-33,0,-3 yaw=40 scale=10 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/tool-hoe.glb
+entity farm_neon at=-31,5.3,5 yaw=90 tags=ghost
+  model file=wasteland/neon_sign.txt with="high=2 lit=1 tint=#80ff90"
+
+// 7 封锁桥 Sealed Bridge, north-west — weak: fortified fence, police car, cone
+entity bridge_fence at=-25.46,0,-25.46 yaw=135 scale=12 tags=ghost
+  model file=kenney/wasteland/survival-kit/glb/fence-fortified.glb
+entity bridge_police at=-22,0,-22 yaw=135 scale=1.6 tags=ghost
+  model file=kenney/wasteland/car-kit/glb/police.glb
+entity bridge_cone at=-28,0,-28 scale=3 tags=ghost
+  model file=kenney/wasteland/car-kit/glb/cone.glb
+entity bridge_rubble at=-24,0,-27 tags=ghost
+  model file=wasteland/rubble.txt with="seed=6"
+
+// Roads follow worlds/wasteland/roads.yaml. Tiles stay off the 8 place silhouettes.
+entity road_0 at=10.06,0.02,-31.83 yaw=67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_1 at=15.40,0.02,-29.62 yaw=67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_2 at=8.74,0.02,-27.26 yaw=45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_3 at=14.91,0.02,-21.09 yaw=45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_4 at=21.09,0.02,-14.91 yaw=45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_5 at=27.26,0.02,-8.74 yaw=45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_7 at=4.67,0.02,-24.72 yaw=22.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_8 at=7.89,0.02,-16.94 yaw=22.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_9 at=11.12,0.02,-9.16 yaw=22.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_10 at=14.34,0.02,-1.38 yaw=22.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_11 at=17.56,0.02,6.40 yaw=22.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_12 at=20.78,0.02,14.18 yaw=22.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_14 at=-10.06,0.02,-31.83 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_15 at=-15.40,0.02,-29.62 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_16 at=16.97,0.02,-16.97 yaw=-45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_17 at=11.31,0.02,-11.31 yaw=-45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_18 at=5.66,0.02,-5.66 yaw=-45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_20 at=-5.66,0.02,5.66 yaw=-45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_21 at=-11.31,0.02,11.31 yaw=-45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_22 at=-16.97,0.02,16.97 yaw=-45.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_24 at=14.18,0.02,-20.78 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_25 at=6.40,0.02,-17.56 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_26 at=-1.38,0.02,-14.34 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_27 at=-9.16,0.02,-11.12 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_28 at=-16.94,0.02,-7.89 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_29 at=-24.72,0.02,-4.67 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_31 at=24.72,0.02,4.67 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_32 at=16.94,0.02,7.89 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_33 at=9.16,0.02,11.12 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_34 at=1.38,0.02,14.34 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_35 at=-6.40,0.02,17.56 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_36 at=-14.18,0.02,20.78 yaw=-67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_38 at=-15.40,0.02,29.62 yaw=67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_39 at=-10.06,0.02,31.83 yaw=67.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_40 at=14.18,0.02,20.78 yaw=-112.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_41 at=6.40,0.02,17.56 yaw=-112.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_42 at=-1.38,0.02,14.34 yaw=-112.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_43 at=-9.16,0.02,11.12 yaw=-112.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_44 at=-16.94,0.02,7.89 yaw=-112.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_45 at=-24.72,0.02,4.67 yaw=-112.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_47 at=-4.67,0.02,24.72 yaw=-157.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_48 at=-7.89,0.02,16.94 yaw=-157.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_49 at=-11.12,0.02,9.16 yaw=-157.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_50 at=-14.34,0.02,1.38 yaw=-157.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_51 at=-17.56,0.02,-6.40 yaw=-157.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_52 at=-20.78,0.02,-14.18 yaw=-157.5 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_54 at=-8.74,0.02,27.26 yaw=-135.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_55 at=-14.91,0.02,21.09 yaw=-135.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_56 at=-21.09,0.02,14.91 yaw=-135.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_57 at=-27.26,0.02,8.74 yaw=-135.0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
+entity road_hub at=0,0.03,0 yaw=0 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
+entity road_bridge_span at=-25.46,0.02,-25.46 yaw=135 scale=8 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/road-bridge.glb
+entity road_block_a at=-23.2,0,-27.4 yaw=135 scale=14 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb
+entity road_block_b at=-27.4,0,-23.2 yaw=135 scale=14 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb
+entity road_block_fence at=-25.46,0,-22.4 yaw=135 scale=12 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/construction-fence.glb
+entity road_block_cone_a at=-22.6,0,-24.8 scale=16 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/construction-cone.glb
+entity road_block_cone_b at=-28.2,0,-26.4 scale=16 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/construction-cone.glb
+entity station_cone at=-4.2,0,-29.5 scale=16 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/construction-cone.glb
+entity station_barrier at=4.6,0,-29.8 yaw=20 scale=14 tags=ghost
+  model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb

@@ -1,0 +1,4 @@
+sound step_metal seed 1 gain 0.48
+modal plate gain 0.8 freq 310 decay 0.28 hard 0.6
+modal bar at 0.01 gain 0.3 freq 1240 decay 0.14 hard 0.8
+noise gain 0.35 decay 0.025 band 2600

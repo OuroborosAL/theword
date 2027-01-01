@@ -1,0 +1,6 @@
+Cethiel's Weapons 3D, CC0.
+Page: https://opengameart.org/content/cethiels-weapons-3d
+Download: https://opengameart.org/sites/default/files/handpainted%20weapons.zip
+Static OBJ: sword_a through sword_j, shield_a through shield_d, with MTL and PNG.
+Not rigged. Blend sources are included.
+The OpenGameArt page license field was CC0 on 2026-12-30. No separate license file was inside the zip.

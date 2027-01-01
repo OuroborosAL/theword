@@ -1,0 +1,12 @@
+# 水箱: a rusted water tank on legs, with a broken pipe.
+model water_tank ground=yes
+param r=1.6 high=3.2
+style mat=rust old
+leg_a: cylinder 0.09 high*0.45 at=(-r*0.55,high*0.225,-r*0.55) iron
+leg_b: cylinder 0.09 high*0.45 at=(r*0.55,high*0.225,-r*0.55) iron
+leg_c: cylinder 0.09 high*0.45 at=(-r*0.55,high*0.225,r*0.55) iron
+leg_d: cylinder 0.09 high*0.45 at=(r*0.55,high*0.225,r*0.55) iron
+tank: cylinder r high*0.55 at=(0,high*0.45+high*0.275,0) sides=16
+lid: cone r 0.4 at=(0,high+0.2,0) sides=16
+pipe: cylinder 0.08 from=(r-0.05,0.7,0) to=(r+1.0,0.7,0) iron
+drip: cylinder 0.08 from=(r+1.0,0.7,0) to=(r+1.0,0.02,0) rust

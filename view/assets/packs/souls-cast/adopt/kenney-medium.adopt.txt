@@ -1,0 +1,37 @@
+weight	91612	0	0
+map	hips = Hips
+map	spine = Spine
+map	chest = UpperChest
+map	neck = Neck
+map	head = Head
+map	clavicle_l = LeftShoulder
+map	clavicle_r = RightShoulder
+map	arm_l = LeftArm
+map	arm_r = RightArm
+map	fore_l = LeftForeArm
+map	fore_r = RightForeArm
+map	hand_l = LeftHand
+map	hand_r = RightHand
+map	thumb_base_l = LeftHandThumb1
+map	thumb_base_r = RightHandThumb1
+map	thumb_l = LeftHandThumb2
+map	thumb_r = RightHandThumb2
+map	index_l = LeftHandIndex1
+map	index_r = RightHandIndex1
+map	index_mid_l = LeftHandIndex2
+map	index_mid_r = RightHandIndex2
+map	index_tip_l = LeftHandIndex3
+map	index_tip_r = RightHandIndex3
+map	thigh_l = LeftUpLeg
+map	thigh_r = RightUpLeg
+map	shin_l = LeftLeg
+map	shin_r = RightLeg
+map	foot_l = LeftFoot
+map	foot_r = RightFoot
+map	toe_l = LeftToes
+map	toe_r = RightToes
+note	not in the file, so placed by the proportions of the body: fingers_l, fingers_r
+note	skin: skin, hair or eyes by name; a line `skin = auto` in the table makes them look alive
+note	no jaw, lids or known shapes: the face stays still. A table can name shapes, `shape blink_l = NAME`
+note	no joints for the eyes: only the head follows what it looks at
+size	3.7915447	57	1604

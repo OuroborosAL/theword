@@ -1,0 +1,5 @@
+sound player_hurt seed 1 gain 0.55
+saw gain 0.7 freq 230 freq_end 150 attack 0.01 hold 0.05 decay 0.14 band 720 band_end 480 q 2 drive 0.3
+saw gain 0.35 freq 230 freq_end 150 attack 0.01 hold 0.04 decay 0.12 band 1500 band_end 1100 q 3
+sine gain 0.6 freq 130 freq_end 60 decay 0.1
+noise gain 0.35 decay 0.05 band 1300

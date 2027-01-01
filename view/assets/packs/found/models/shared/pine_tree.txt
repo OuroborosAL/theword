@@ -1,0 +1,16 @@
+model pine_tree ground=yes
+param h=6 tiers=9 seed1=3
+material needle = leaf color=#2f6238
+style mat=needle seed=seed1
+trunk: pipe [(0,-0.1,0),(0.02,h*0.4,0.01),(0,h*0.98,0)] r=0.16 size=[1.15,0.75,0.12] mat=bark smooth=4 sides=14
+ring i 5
+  root: pipe [(0.1,0.16,0),(0.24,0.05,0),(0.42,-0.05,0)] r=0.07 size=[1,0.7,0.3] mat=bark smooth=3
+repeat t tiers
+  let k = t/(tiers-1)
+  let y = h*(0.17+k*0.68)
+  let r = (1-k*0.86)*h*0.24
+  let n = floor(12-k*6)
+  skirt: lathe [(0.03,h*0.13*(1-k*0.35)),(r*0.3,h*0.075),(r*0.62,h*0.02),(r*0.5,-h*0.002),(0.03,h*0.03)] smooth=2 sides=16 at=(0,y,0) noise=(0.06,0.3,t+2) tint=0.72+k*0.2
+  ring i n start=t*23
+    bough: loft [(0.05,0.12+r*0.12,0.1+r*0.06,h*0.055),(r*0.45,0.12+r*0.3,0.1+r*0.05,h*0.018),(r*0.8,0.08+r*0.2,0.06+r*0.03,-h*0.012),(r*rand(1.0,1.14),0.02,0.02,-h*0.03)] axis=x at=(0,y,0) rot=(rand(-9,9),rand(-8,8),rand(-4,4)) smooth=2 sides=7 tint=rand(0.75,1.2)+k*0.2
+crown: cone 0.13 0.75 at=(0,h*0.98,0) sides=9 noise=(0.02,0.1,4) tint=1.25

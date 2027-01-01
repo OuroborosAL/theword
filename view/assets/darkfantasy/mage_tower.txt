@@ -1,0 +1,18 @@
+model mage_tower ground=yes
+# 法师塔: tall stone shaft, pointed roof, slit glow, torch.
+material wall = stone color=#4e4c48
+style art=low-poly mat=wall
+material dark = darkstone color=#2a2826
+material tile = rooftile color=#241e1c
+foot: cylinder 2.3 0.7 at=(0,0.35,0) mat=dark
+shaft: cylinder 1.85 9.2 at=(0,5.1,0)
+band: cylinder 2.0 0.28 at=(0,4.6,0) mat=dark
+crown: cylinder 2.15 0.4 at=(0,9.85,0)
+roof: lathe [(1.7,0),(1.45,0.2),(0.7,1.6),(0,3.1)] at=(0,10.05,0) mat=tile sides=8
+door: box (0.9,2.0,0.2) at=(0,1.2,-1.85) mat=dark
+slit: box (0.18,1.1,0.12) at=(0,5.4,-1.88) mat=glow color=#7ec8c0
+slit_b: box (0.18,0.9,0.12) at=(1.7,7.2,0) rot=(0,90,0) mat=glow color=#7ec8c0
+annex: box (2.4,2.4,2.6) at=(2.6,1.2,0.4)
+annex_roof: extrude points=[(-1.4,2.4),(0,3.3),(1.4,2.4)] 2.8 axis=z at=(2.6,0,0.4) mat=tile
+torch: box (0.1,0.5,0.1) at=(0.85,2.4,-1.9) mat=iron
+flame: box (0.16,0.24,0.16) at=(0.85,2.75,-1.9) mat=glow color=#ff9a30

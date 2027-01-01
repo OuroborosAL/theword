@@ -1,0 +1,22 @@
+# 把废土日常货映射到经济三账户 money / food / material。
+# 当前引擎只认这三账户；具名物品仍走 items.yaml。
+- name: 净水
+  account: money
+  unit: 份
+  place: 净水站
+  note: 残存市政按配给券发放，净水在城内充当硬通货
+- name: 电池
+  account: money
+  unit: 块
+  place: 数据塔
+  note: 数据塔与手电都靠电池，稀缺储能可折成交易筹码
+- name: 口粮
+  account: food
+  unit: 份
+  place: 屋顶农场
+  note: 对应角色卡与经济层的 food，屋顶农场产量有限
+- name: 零件
+  account: material
+  unit: 件
+  place: 废弃商场
+  note: 对应角色卡与经济层的 material，拾荒帮以此换粮换水

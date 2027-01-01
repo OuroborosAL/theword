@@ -1,0 +1,698 @@
+/// Read-only loader for a theword run: material_pack.json, else events.jsonl + state.json.
+/// The picture layer never writes these files.
+namespace theword_view
+
+pub struct Actor {
+    pub name: str = ""
+    pub alive: bool = true
+    pub location: str = ""
+    /// From `state.json` `agent/<name>/faction`; empty when the run has none.
+    pub faction: str = ""
+}
+
+pub struct Labels {
+    pub keys: Vec<str> = []
+    pub vals: Vec<str> = []
+}
+
+pub struct Beat {
+    pub eid: i64 = 0
+    pub turn: i64 = 0
+    pub kind: str = ""
+    pub who: Vec<str> = []
+    pub place: str = ""
+    pub text: str = ""
+    pub major: bool = false
+}
+
+pub struct Frame {
+    pub hour: f64 = 8.0
+    pub daylight: f64 = 0.0
+    pub phase: str = ""
+    pub night: bool = false
+    pub text: str = ""
+}
+
+pub struct Move {
+    pub turn: i64 = 0
+    pub who: str = ""
+    pub from: str = ""
+    pub to: str = ""
+}
+
+pub struct Run {
+    pub dir: str = ""
+    pub turn: i64 = 0
+    pub hour: f64 = 8.0
+    pub actors: Vec<Actor> = []
+    pub opening: Vec<Actor> = []
+    pub events: Vec<Beat> = []
+    pub moves: Vec<Move> = []
+    pub places: Vec<str> = []
+    /// `world_class.era` and `world_class.setting` of `af_world.yaml`; empty when the run has none.
+    pub era: str = ""
+    pub setting: str = ""
+    pub error: str = ""
+    /// True when `THEWORD_RUN` was set for this load.
+    pub had_run_env: bool = false
+    /// `agent/<name>/faction` rows from `state.json`.
+    pub factions: Vec<(str, str)> = []
+    /// Director / inject lines from `inject.txt` in the run directory.
+    pub inject: Vec<str> = []
+}
+
+const PHASES: [(str, str, f64); 12] = [
+    ("子时", "夜半", 23.0), ("丑时", "鸡鸣", 1.0), ("寅时", "平旦", 3.0), ("卯时", "日出", 5.0),
+    ("辰时", "食时", 7.0), ("巳时", "隅中", 9.0), ("午时", "日中", 11.0), ("未时", "日昳", 13.0),
+    ("申时", "晡时", 15.0), ("酉时", "日入", 17.0), ("戌时", "黄昏", 19.0), ("亥时", "人定", 21.0)
+]
+
+pub fn wrap_hour(hour: f64) -> f64 {
+    let h = hour % 24.0
+    if h < 0.0 { h + 24.0 } else if h >= 24.0 { 0.0 } else { h }
+}
+
+fn pow70(x: f64) -> f64 {
+    // x^0.7 ≈ x^(1/2) * x^(1/5) for the daylight curve; close enough for the picture text.
+    if x <= 0.0 { 0.0 } else { x.sqrt() * x.sqrt().sqrt().sqrt() * x.sqrt().sqrt().sqrt().sqrt() }
+}
+
+pub fn daylight_at(hour: f64) -> f64 {
+    let h = wrap_hour(hour)
+    let e = ((h - 6.0) / 12.0 * std.f64.PI).sin()
+    if e > 1e-6 { 0.045 + (0.78 - 0.045) * pow70(e) } else {
+        let t = 1.0 + e * 3.0
+        0.045 + (0.22 - 0.045) * (if t > 0.0 { t } else { 0.0 })
+    }
+}
+
+pub fn phase_of(hour: f64) -> (str, str) {
+    let h = wrap_hour(hour)
+    for p in PHASES {
+        let d = (h - p.2) % 24.0
+        let gone = if d < 0.0 { d + 24.0 } else { d }
+        if gone < 2.0 { return (p.0.clone(), p.1.clone()) }
+    }
+    ("子时", "夜半")
+}
+
+/// A daylight value with two decimals, as the kernel prints it (`{daylight:.2}`).
+pub fn light_text(light: f64) -> str {
+    let hundredths = (light * 100.0 + 0.5).floor().to_i64()
+    let whole = hundredths / 100
+    let rest = hundredths % 100
+    if rest < 10 { "$whole.0$rest" } else { "$whole.$rest" }
+}
+
+pub fn frame_of(hour: f64) -> Frame {
+    let h = wrap_hour(hour)
+    let light = daylight_at(h)
+    let (phase, common) = phase_of(h)
+    let sight = if light < 0.08 { "屋外几乎全黑, 隔着几步就看不见人脸, 除非手中提灯" } else if light < 0.30 { "天光昏昧, 远处只能看见轮廓" } else { "天光尚可, 目力所及能看清人形" }
+    Frame { hour: h, daylight: light, phase: phase.clone(), night: light <= 0.12, text: "$phase($common), 天光 ${light_text(light)} —— $sight" }
+}
+
+pub fn run_dir() -> str needs { plat.Plat } {
+    if app.env("THEWORD_RUN") is .Some(p) && !p.is_empty() { p } else { "games/theword_view/assets/run" }
+}
+
+pub fn run_env_set() -> bool needs { plat.Plat } {
+    app.env("THEWORD_RUN") is .Some(p) && !p.is_empty()
+}
+
+pub fn parse_labels(text: str) -> Labels {
+    let keys: Vec<str> = []
+    let vals: Vec<str> = []
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.is_empty() || line.starts_with("#") { continue }
+        let cut = line.find("=") ?? 0
+        if cut == 0 { continue }
+        keys.push(line[0..cut].trim().clone())
+        vals.push(line[cut + 1..line.len()].trim().clone())
+    }
+    Labels { keys, vals }
+}
+
+pub fn label_of(labels: Labels, key: str, fallback: str) -> str {
+    for i in 0..labels.keys.len() {
+        if labels.keys[i] == key && !labels.vals[i].is_empty() { return labels.vals[i].clone() }
+    }
+    fallback.clone()
+}
+
+pub fn load_labels() -> Labels needs { plat.Plat } {
+    if read_text("games/theword_view/assets/ui/strings.zh.txt") is .Some(text) { return parse_labels(text) }
+    if read_text("ui/strings.zh.txt") is .Some(text) { return parse_labels(text) }
+    Labels {}
+}
+
+fn setting_label(labels: Labels, kind: str, tail: str, fallback: str) -> str {
+    if !kind.is_empty() {
+        let got = label_of(labels, "$kind.$tail", "")
+        if !got.is_empty() { return got }
+    }
+    label_of(labels, tail, fallback)
+}
+
+pub fn hud_title(labels: Labels, kind: str) -> str {
+    setting_label(labels, kind, "title", label_of(labels, "hud.title", "观者"))
+}
+
+pub fn hud_actors_word(labels: Labels, kind: str) -> str {
+    setting_label(labels, kind, "hud.actors", label_of(labels, "hud.actors", "角色"))
+}
+
+pub fn hud_empty_events(labels: Labels, kind: str) -> str {
+    setting_label(labels, kind, "empty.events", label_of(labels, "empty.events", "这一局还没有事件"))
+}
+
+pub fn hud_hint(labels: Labels, kind: str) -> str {
+    setting_label(labels, kind, "ctrl.hint", label_of(labels, "ctrl.hint", "左右键切换事件，Tab 切换角色，WASD 移动镜头"))
+}
+
+pub fn hud_dead(labels: Labels) -> str { label_of(labels, "hud.dead", "已故") }
+
+pub fn hud_unknown_place(labels: Labels) -> str { label_of(labels, "hud.unknown_place", "未知地点") }
+
+pub fn place_shown(labels: Labels, place: str) -> str {
+    if place.trim().is_empty() { hud_unknown_place(labels) } else { place.clone() }
+}
+
+pub fn err_no_run(labels: Labels) -> str { label_of(labels, "error.no_run", "未设置 THEWORD_RUN") }
+pub fn err_missing_pack(labels: Labels) -> str { label_of(labels, "error.missing_pack", "没有素材包") }
+pub fn err_pack_unreadable(labels: Labels) -> str { label_of(labels, "error.pack_unreadable", "素材包无法读取") }
+
+fn read_text(path: str) -> Option<str> needs { plat.Plat } {
+    if app.load_now(path) is .Some(bytes) { .Some(std.text.from_utf8_lossy(bytes)) } else { .None }
+}
+
+fn as_i64(c: std.json.Cursor, key: str, fallback: i64) -> i64 fails { std.json.Bad } {
+    if c.opt_field(key)? is .Some(v) { v.as_i64() ?? fallback } else { fallback }
+}
+
+fn as_f64(c: std.json.Cursor, key: str, fallback: f64) -> f64 fails { std.json.Bad } {
+    if c.opt_field(key)? is .Some(v) { v.as_f64() ?? fallback } else { fallback }
+}
+
+fn as_str(c: std.json.Cursor, key: str, fallback: str) -> str fails { std.json.Bad } {
+    if c.opt_field(key)? is .Some(v) { (v.as_str() ?? fallback).clone() } else { fallback.clone() }
+}
+
+fn as_bool(c: std.json.Cursor, key: str, fallback: bool) -> bool fails { std.json.Bad } {
+    if c.opt_field(key)? is .Some(v) { v.as_bool() ?? fallback } else { fallback }
+}
+
+fn parse_beat(c: std.json.Cursor) -> Beat fails { std.json.Bad } {
+    let who: Vec<str> = []
+    if c.opt_field("who")? is .Some(raw) {
+        let list = raw
+        while list.next_elem()? is .Some(item) {
+            let x = item
+            who.push((x.as_str() ?? "").clone())
+        }
+    }
+    let turn = 0i64
+    if c.opt_field("when")? is .Some(raw) {
+        let w = raw
+        turn = as_i64(w, "turn", 0)?
+    }
+    Beat {
+        eid: as_i64(c, "eid", 0)?,
+        turn,
+        kind: as_str(c, "kind", "")?,
+        who,
+        place: as_str(c, "where", "")?,
+        text: as_str(c, "text", "")?,
+        major: as_bool(c, "is_major", false)?
+    }
+}
+
+fn parse_actor(c: std.json.Cursor) -> Actor fails { std.json.Bad } {
+    Actor { name: as_str(c, "name", "")?, alive: as_bool(c, "alive", true)?, location: as_str(c, "location", "")?, faction: as_str(c, "faction", "")? }
+}
+
+fn remember_place(mut places: Vec<str>, name: str) {
+    if name.is_empty() { return }
+    if !places.contains(name) { places.push(name.clone()) }
+}
+
+pub fn parse_pack(text: str) -> Run fails { std.json.Bad } {
+    let c = std.json.Cursor.new(std.bytes.of_str(text))
+    let hour = 8.0
+    let turn = 0i64
+    if c.opt_field("clock")? is .Some(raw) {
+        let clock = raw
+        turn = as_i64(clock, "turn", 0)?
+        hour = as_f64(clock, "hour", 8.0)?
+    }
+    let actors: Vec<Actor> = []
+    if c.opt_field("agents")? is .Some(raw) {
+        let list = raw
+        while list.next_elem()? is .Some(item) {
+            let row = item
+            actors.push(parse_actor(row)?)
+        }
+    }
+    let events: Vec<Beat> = []
+    if c.opt_field("events")? is .Some(raw) {
+        let list = raw
+        while list.next_elem()? is .Some(item) {
+            let row = item
+            events.push(parse_beat(row)?)
+        }
+    }
+    let places: Vec<str> = []
+    for a in actors { remember_place(mut places, a.location.clone()) }
+    for e in events { remember_place(mut places, e.place.clone()) }
+    Run { turn, hour, actors, events, places }
+}
+
+fn parse_opening(text: str) -> Vec<Actor> {
+    let actors: Vec<Actor> = []
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if c.opt_field("agents")? is .Some(raw) {
+            let list = raw
+            while list.next_elem()? is .Some(item) {
+                let row = item
+                actors.push(parse_actor(row)?)
+            }
+        }
+    } catch { _ => {} }
+    actors
+}
+
+fn parse_moves(text: str) -> Vec<Move> {
+    let moves: Vec<Move> = []
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if c.opt_field("moves")? is .Some(raw) {
+            let list = raw
+            while list.next_elem()? is .Some(item) {
+                let row = item
+                moves.push(Move {
+                    turn: as_i64(row, "turn", 0)?,
+                    who: as_str(row, "who", "")?,
+                    from: as_str(row, "from", "")?,
+                    to: as_str(row, "to", "")?
+                })
+            }
+        }
+    } catch { _ => {} }
+    moves
+}
+
+/// Place names of `places.yaml`, a `- name` line each; `#` lines and blank lines are skipped.
+pub fn parse_places_yaml(text: str) -> Vec<str> {
+    let places: Vec<str> = []
+    for raw in text.lines() {
+        let line = raw.trim()
+        if line.starts_with("- ") { remember_place(mut places, unquote(line[2..line.len()].trim())) }
+    }
+    places
+}
+
+fn unquote(s: str) -> str {
+    if s.len() >= 2 && ((s.starts_with("\"") && s.ends_with("\"")) || (s.starts_with("'") && s.ends_with("'"))) { return s[1..s.len() - 1].clone() }
+    s.clone()
+}
+
+/// The value after `key:` on a YAML line, quotes removed.
+fn yaml_value(line: str, key: str) -> Option<str> {
+    let t = line.trim()
+    if !t.starts_with("$key:") { return .None }
+    let v = unquote(t[key.len() + 1..t.len()].trim())
+    if v.is_empty() { .None } else { .Some(v) }
+}
+
+/// `era` and `setting` of `af_world.yaml`. The scaffold writes JSON under that name, and JSON is YAML, so both shapes are read:
+/// the JSON object first, then plain `era:` / `setting:` lines.
+pub fn parse_world_yaml(text: str) -> (str, str) {
+    let era = ""
+    let setting = ""
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if c.opt_field("world_class")? is .Some(raw) {
+            let w = raw
+            era = as_str(w, "era", "")?
+            setting = as_str(w, "setting", "")?
+        }
+    } catch { _ => {} }
+    if era.is_empty() || setting.is_empty() {
+        for line in text.lines() {
+            if era.is_empty() && yaml_value(line, "era") is .Some(v) { era = v }
+            if setting.is_empty() && yaml_value(line, "setting") is .Some(v) { setting = v }
+        }
+    }
+    (era, setting)
+}
+
+/// Which of the two settings a run belongs to: `wasteland`, `darkfantasy`, or empty when nothing says.
+/// `THEWORD_SETTING` wins; otherwise the setting or era text decides.
+pub fn setting_kind(forced: str, setting: str, era: str) -> str {
+    let texts: [str; 3] = [forced.clone(), setting.clone(), era.clone()]
+    for text in texts {
+        let t = text.trim()
+        if t.is_empty() { continue }
+        if t == "wasteland" || t.contains("废土") || t.contains("末日") { return "wasteland" }
+        if t == "darkfantasy" || t == "dark_fantasy" || t.contains("奇幻") || t.contains("中世纪") { return "darkfantasy" }
+    }
+    ""
+}
+
+/// The scene file of a setting kind; `world` when the run names no setting.
+pub fn scene_of(kind: str) -> str {
+    if kind == "wasteland" { "world_wasteland" } else if kind == "darkfantasy" { "world_darkfantasy" } else { "world" }
+}
+
+/// Places in the order of `places.yaml`, then any other place the run names.
+fn order_places(listed: Vec<str>, seen: Vec<str>) -> Vec<str> {
+    let places: Vec<str> = []
+    for p in listed { remember_place(mut places, p.clone()) }
+    for p in seen { remember_place(mut places, p.clone()) }
+    places
+}
+
+fn attach_world(mut run: Run, dir: str) needs { plat.Plat } {
+    if read_text("$dir/af_world.yaml") is .Some(text) {
+        let (era, setting) = parse_world_yaml(text)
+        run.era = era
+        run.setting = setting
+    }
+    if read_text("$dir/places.yaml") is .Some(text) {
+        let listed = parse_places_yaml(text)
+        if !listed.is_empty() { run.places = order_places(listed, run.places.clone()) }
+    }
+    if read_text("$dir/inject.txt") is .Some(text) {
+        for line in text.lines() {
+            let t = line.trim()
+            if !t.is_empty() { run.inject.push(t.clone()) }
+        }
+    }
+}
+
+pub fn sfx_text(rel: str) -> str needs { plat.Plat } {
+    if read_text("games/theword_view/assets/$rel") is .Some(text) { return text }
+    if read_text(rel) is .Some(text) { return text }
+    if read_text("games/theword_view/assets/packs/found/$rel") is .Some(text) { return text }
+    ""
+}
+
+pub fn director_beat(run: Run, beat: Beat) -> bool {
+    if beat.kind == "ledger" { return false }
+    if beat.kind == "death" || beat.major { return true }
+    for line in run.inject { if beat.text.contains(line) || line.contains(beat.text) { return true } }
+    beat.text.contains("导演") || beat.text.contains("注入")
+}
+
+fn attach_view(mut run: Run, dir: str) needs { plat.Plat } {
+    if read_text("$dir/opening.json") is .Some(text) {
+        run.opening = parse_opening(text)
+        for a in run.opening { remember_place(mut run.places, a.location.clone()) }
+    }
+    if read_text("$dir/view_pack.json") is .Some(text) {
+        if run.opening.is_empty() { run.opening = parse_opening(text) }
+        run.moves = parse_moves(text)
+        for a in run.opening { remember_place(mut run.places, a.location.clone()) }
+        for m in run.moves {
+            remember_place(mut run.places, m.from.clone())
+            remember_place(mut run.places, m.to.clone())
+        }
+    }
+}
+
+fn parse_events_jsonl(text: str) -> Vec<Beat> {
+    let events: Vec<Beat> = []
+    for line in text.lines() {
+        if line.trim().is_empty() { continue }
+        try { events.push(parse_beat(std.json.Cursor.new(std.bytes.of_str(line)))?) } catch { _ => {} }
+    }
+    events
+}
+
+fn parse_state(text: str) -> (i64, f64) {
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        (as_i64(c, "turn", 0)?, as_f64(c, "hour", 8.0)?)
+    } catch { _ => (0, 8.0) }
+}
+
+fn entry_text(c: std.json.Cursor) -> str fails { std.json.Bad } {
+    if c.opt_field("value")? is .Some(v) { (v.as_str() ?? "").clone() } else { "" }
+}
+
+fn agent_faction_name(key: str) -> str {
+    if !key.starts_with("agent/") || !key.ends_with("/faction") { return "" }
+    if key.len() <= 14 { return "" }
+    key[6..key.len() - 8].clone()
+}
+
+/// Read `agent/<name>/faction` from `state.json`. Missing keys stay absent.
+pub fn parse_state_factions(text: str) -> Vec<(str, str)> {
+    let rows: Vec<(str, str)> = []
+    try {
+        let c = std.json.Cursor.new(std.bytes.of_str(text))
+        if c.opt_field("entries")? is .Some(entries) {
+            let table = entries
+            while table.next_field()? is .Some(f) {
+                let key = std.text.from_utf8_slice(f.key_raw) ?? ""
+                let name = agent_faction_name(key)
+                if name.is_empty() { continue }
+                let faction = entry_text(f.value)?
+                if !faction.trim().is_empty() { rows.push((name, faction)) }
+            }
+        }
+    } catch { _ => {} }
+    rows
+}
+
+fn faction_of(rows: [(str, str)], name: str) -> str {
+    for row in rows { if row.0 == name { return row.1.clone() } }
+    ""
+}
+
+pub fn apply_factions(mut actors: Vec<Actor>, rows: [(str, str)]) {
+    if rows.is_empty() { return }
+    for i in 0..actors.len() {
+        let got = faction_of(rows, actors[i].name)
+        if !got.is_empty() { actors[i].faction = got }
+    }
+}
+
+fn attach_state(mut run: Run, dir: str) needs { plat.Plat } {
+    if read_text("$dir/state.json") is .Some(text) {
+        run.factions = parse_state_factions(text)
+        apply_factions(mut run.actors, run.factions)
+        apply_factions(mut run.opening, run.factions)
+    }
+}
+
+fn missing_error(had_env: bool, labels: Labels) -> str {
+    if !had_env { err_no_run(labels) } else { err_missing_pack(labels) }
+}
+
+pub fn load_run(dir: str) -> Run needs { plat.Plat } {
+    let labels = load_labels()
+    let had_env = run_env_set()
+    let pack = "$dir/material_pack.json"
+    if read_text(pack) is .Some(text) {
+        try {
+            let run = parse_pack(text)?
+            attach_view(mut run, dir)
+            attach_world(mut run, dir)
+            attach_state(mut run, dir)
+            run.dir = dir.clone()
+            run.had_run_env = had_env
+            return run
+        } catch { e => return Run { dir: dir.clone(), had_run_env: had_env, error: err_pack_unreadable(labels) } }
+    }
+    let events = if read_text("$dir/events.jsonl") is .Some(text) { parse_events_jsonl(text) } else { [] }
+    let (turn, hour): (i64, f64) = if read_text("$dir/state.json") is .Some(text) { parse_state(text) } else { (0, 8.0) }
+    let places: Vec<str> = []
+    for e in events { remember_place(mut places, e.place.clone()) }
+    let error = if events.is_empty() { missing_error(had_env, labels) } else { "" }
+    let run = Run { dir: dir.clone(), turn, hour, events, places, error, had_run_env: had_env }
+    attach_view(mut run, dir)
+    attach_world(mut run, dir)
+    attach_state(mut run, dir)
+    run
+}
+
+/// Filter 0: visible scene events (skip ledger). Filter 1: current actor. Filter 2: full ledger.
+pub fn filter_count() -> u64 { 3 }
+
+pub fn next_filter(filter: u64) -> u64 { (filter + 1) % filter_count() }
+
+pub fn event_in_filter(e: Beat, filter: u64, actor: str) -> bool {
+    if filter == 2 { return true }
+    if e.kind == "ledger" { return false }
+    if filter == 1 {
+        if e.who.is_empty() || actor.is_empty() { return false }
+        return e.who.contains(actor)
+    }
+    true
+}
+
+pub fn filter_key(filter: u64) -> str {
+    if filter == 1 { "filter.actor" } else if filter == 2 { "filter.ledger" } else { "filter.all" }
+}
+
+pub fn filter_fallback(filter: u64) -> str {
+    if filter == 1 { "只看当前角色" } else if filter == 2 { "账目全表" } else { "全部可见事件" }
+}
+
+/// Next event after `cursor` that the active filter accepts.
+pub fn next_filtered(run: Run, cursor: i64, filter: u64, actor: str) -> i64 {
+    for e in run.events {
+        if e.eid <= cursor { continue }
+        if event_in_filter(e, filter, actor) { return e.eid }
+    }
+    cursor
+}
+
+/// Previous event before `cursor` that the active filter accepts.
+pub fn prev_filtered(run: Run, cursor: i64, filter: u64, actor: str) -> i64 {
+    let found = cursor
+    let hit = false
+    for e in run.events {
+        if e.eid >= cursor { break }
+        if event_in_filter(e, filter, actor) { found = e.eid; hit = true }
+    }
+    if hit { found } else { cursor }
+}
+
+pub fn last_filtered(run: Run, filter: u64, actor: str) -> i64 {
+    let found = 0i64
+    for e in run.events {
+        if event_in_filter(e, filter, actor) { found = e.eid }
+    }
+    found
+}
+
+/// Snap `cursor` onto a row the filter accepts, preferring the latest match at or before it.
+pub fn snap_filtered(run: Run, cursor: i64, filter: u64, actor: str) -> i64 {
+    let found = 0i64
+    let hit = false
+    for e in run.events {
+        if e.eid > cursor { break }
+        if event_in_filter(e, filter, actor) { found = e.eid; hit = true }
+    }
+    if hit { found } else { last_filtered(run, filter, actor) }
+}
+
+/// Next event after `cursor`. Playback skips ledger rows; inspect walks every ledger eid.
+pub fn next_cursor(run: Run, cursor: i64, inspect: bool) -> i64 {
+    next_filtered(run, cursor, if inspect { 2 } else { 0 }, "")
+}
+
+/// Previous event before `cursor`. Playback skips ledger rows; inspect walks every ledger eid.
+pub fn prev_cursor(run: Run, cursor: i64, inspect: bool) -> i64 {
+    prev_filtered(run, cursor, if inspect { 2 } else { 0 }, "")
+}
+
+pub fn last_cursor(run: Run, inspect: bool) -> i64 {
+    last_filtered(run, if inspect { 2 } else { 0 }, "")
+}
+
+pub fn beat_at(run: Run, cursor: i64) -> Option<Beat> {
+    for e in run.events { if e.eid == cursor { return .Some(e.clone()) } }
+    .None
+}
+
+fn set_actor(mut actors: Vec<Actor>, name: str, location: str, alive: Option<bool>) {
+    for i in 0..actors.len() {
+        if actors[i].name == name {
+            if !location.is_empty() { actors[i].location = location.clone() }
+            if alive is .Some(flag) { actors[i].alive = flag }
+            return
+        }
+    }
+    actors.push(Actor { name: name.clone(), location: location.clone(), alive: alive ?? true })
+}
+
+fn previous_place(run: Run, name: str, before: i64) -> str {
+    let place = ""
+    for ev in run.events {
+        let e = ev.clone()
+        if e.eid >= before { break }
+        if e.place.is_empty() { continue }
+        if e.who.contains(name) { place = e.place.clone() }
+    }
+    for m in run.moves {
+        if m.who == name && m.turn < before && !m.to.is_empty() { place = m.to.clone() }
+    }
+    place
+}
+
+/// Pack agents are the current state. With an opening record, replay forward.
+/// Without one, start from the current state and undo later events.
+pub fn locate(run: Run, upto: i64) -> Vec<Actor> {
+    if !run.opening.is_empty() {
+        let actors = [a.clone() for a in run.opening]
+        for m in run.moves {
+            if m.turn <= upto { set_actor(mut actors, m.who.clone(), m.to.clone(), .None) }
+        }
+        for ev in run.events {
+            let e = ev.clone()
+            if e.eid > upto { break }
+            for who in e.who {
+                let name = who.clone()
+                let dead = e.kind == "death" || e.kind == "remove"
+                let place = if e.place.is_empty() { "" } else { e.place.clone() }
+                set_actor(mut actors, name, place, .Some(!dead))
+            }
+        }
+        return actors
+    }
+    let actors = [a.clone() for a in run.actors]
+    if actors.is_empty() {
+        for ev in run.events {
+            let e = ev.clone()
+            if e.eid > upto { break }
+            for who in e.who {
+                set_actor(mut actors, who.clone(), e.place.clone(), .Some(e.kind != "death" && e.kind != "remove"))
+            }
+        }
+        return actors
+    }
+    let i = run.events.len()
+    while i > 0 {
+        i = i - 1
+        let e = run.events[i].clone()
+        if e.eid <= upto { break }
+        for who in e.who {
+            let name = who.clone()
+            let place = previous_place(run, name.clone(), e.eid)
+            let alive: Option<bool> = if e.kind == "death" || e.kind == "remove" { .Some(true) } else { .None }
+            set_actor(mut actors, name, place, alive)
+        }
+    }
+    actors
+}
+
+pub fn place_slot(places: [str], name: str) -> u64 {
+    for i in 0..places.len() { if places[i] == name { return i } }
+    0
+}
+
+/// Places stand on a ring: the first place north of the middle, the others clockwise, as the setting scenes lay out their buildings.
+/// With buildings on the ring (radius 36), people stand 9 m inside it; without them, on the old ring of 9 m.
+pub fn place_pos(places: [str], name: str, offset: u64) -> math.Vec3 {
+    place_at(places, name, offset, false)
+}
+
+pub fn place_at(places: [str], name: str, offset: u64, built: bool) -> math.Vec3 {
+    let n = std.num.max(places.len(), 1)
+    let i = place_slot(places, name)
+    let a = i.to_f32() / n.to_f32() * 6.2831855
+    let ring = (if built { 27.0 } else { 9.0 }) + (offset % 3).to_f32() * 1.4
+    math.Vec3.new(a.sin() * ring, 0.0, -(a.cos() * ring))
+}
+
+/// Where the building of a place stands: on the ring of 36 m of the setting scenes.
+pub fn place_building(places: [str], name: str) -> math.Vec3 {
+    let n = std.num.max(places.len(), 1)
+    let a = place_slot(places, name).to_f32() / n.to_f32() * 6.2831855
+    math.Vec3.new(a.sin() * 36.0, 0.0, -(a.cos() * 36.0))
+}

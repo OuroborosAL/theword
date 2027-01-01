@@ -1,0 +1,24 @@
+/// How the game starts, in a window and in a browser. Nothing here needs a change.
+namespace theword_walk
+
+pub fn main() -> u8 {
+    provide { rhi.Host, plat.Plat, std.tasks.PoolTasks } {
+        let g = init()
+        let saves: Vec<Game> = []
+        while !g.k.app.quit {
+            frame(mut g)
+            if agent.rewind(g.k.agent.wish(), mut g, mut saves) is .Some(now) {
+                g.k.keep(now.k)
+            }
+        }
+        0
+    }
+}
+@export("bones_start") pub fn web_start() -> u64 { provide { rhi.Host, plat.Plat, par.Web } { std.hot.box_new(init()) } }
+@export("bones_frame") pub fn web_frame(h: u64) {
+    provide { rhi.Host, plat.Plat, par.Web } {
+        let g: Game = std.hot.box_take(h)
+        frame(mut g)
+        std.hot.box_put(h, move g)
+    }
+}

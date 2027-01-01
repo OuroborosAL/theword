@@ -1,0 +1,38 @@
+model chest
+param w=0.95 planks=5
+let d = w*0.62
+let h = w*0.42
+material wood = oak color=#8a5226 wear=0.7
+material band = iron color=#565b66 wear=1
+material trim = gold color=#e0a838
+style mat=wood
+core: box (w*0.95,h*0.94,d*0.92) at=(0,h*0.5+0.03,0) mat=walnut
+repeat i planks
+  mirror z
+    plank: box (w*0.99, h/planks*0.95, 0.03) at=(0, 0.03+h*(i+0.5)/planks, d*0.46) tint=rand(0.82,1.12) bevel=0.006
+  mirror x
+    end: box (0.03, h/planks*0.95, d*0.94) at=(w*0.475, 0.03+h*(i+0.5)/planks, 0) tint=rand(0.82,1.12) bevel=0.006
+mirror x
+  mirror z
+    corner: box (0.075,h+0.02,0.075) at=(w*0.475,h*0.5+0.03,d*0.445) mat=band bevel=0.01
+    foot: box (0.1,0.05,0.1) at=(w*0.475,0.025,d*0.445) mat=band bevel=0.012
+    repeat j 2
+      stud: ball (0.013,0.013,0.009) at=(w*0.475+0.004,0.09+j*(h-0.1),d*0.445+0.038) trim
+rim: box (w+0.03,0.035,d+0.018) at=(0,h+0.03,0) mat=band bevel=0.008
+group lid at=(0,h+0.045,d*0.47)
+  let r = d*0.47
+  end: extrude points=[(-0.98,0),(-0.98,0.2),(-0.85,0.52),(-0.52,0.85),(-0.2,0.98),(0.2,0.98),(0.52,0.85),(0.85,0.52),(0.98,0.2),(0.98,0)] depth=w*0.96 axis=x scale=(1,r,r) at=(0,0,-r) mat=walnut
+  repeat i 8
+    let a = -78.75+i*22.5
+    slat: box (w*0.99,0.03,r*0.405) at=(0,cos(a)*r,sin(a)*r-r) rot=(a,0,0) tint=rand(0.82,1.12) bevel=0.006
+  repeat k 3
+    strap: tube r+0.028 r-0.02 0.075 aim=(1,0,0) at=((k-1)*w*0.47,0,-r) mat=band sides=32 bevel=0.006
+    cut strap: box (0.2,1,2) at=((k-1)*w*0.47,-0.5,-r)
+  hasp: box (0.13,0.17,0.03) at=(0,0.02,-r*2-0.022) trim bevel=(0.012,2)
+lock: extrude path="M-0.07 0.05 L0.07 0.05 L0.07 -0.03 C0.07 -0.09 0.03 -0.1 0 -0.115 C-0.03 -0.1 -0.07 -0.09 -0.07 -0.03 Z" depth=0.03 at=(0,h-0.01,-d*0.5-0.03) trim bevel=(0.008,2)
+hole: cylinder 0.013 0.02 at=(0,h-0.03,-d*0.5-0.04) rot=(90,0,0) black
+slot: box (0.01,0.035,0.02) at=(0,h-0.05,-d*0.5-0.04) black
+mirror x
+  grip: pipe [(0,0.03,-0.08),(0.05,0.02,-0.08),(0.055,-0.05,-0.05),(0.055,-0.05,0.05),(0.05,0.02,0.08),(0,0.03,0.08)] r=0.01 smooth=4 at=(w*0.485,h*0.62,0) mat=band
+  plate: box (0.012,0.06,0.22) at=(w*0.492,h*0.69,0) mat=band
+anim open lid rx=105 time=1.2 ease=1

@@ -1,0 +1,5 @@
+Kenney Animated Characters Retro, CC0. License.txt is inside the pack.
+Page: https://kenney.nl/assets/animated-characters-retro
+OpenGameArt mirror: https://opengameart.org/sites/default/files/kenney_animated-characters-retro.zip
+Same layout as Protagonists: skinned model GLB/FBX, separate clips idle, walk, run, attack, death, crouch, jump, kick, punch, shoot.
+Useful as ruined-city survivors and zombies. Not adopted in this pass.

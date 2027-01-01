@@ -1,0 +1,4 @@
+sound arrow_hit seed 1 gain 0.58
+modal wood gain 0.9 freq 230 decay 0.14 hard 0.8
+noise gain 0.6 decay 0.03 band 1900
+sine at 0.02 gain 0.4 freq 150 vibrato 0.05 vibrato_hz 32 decay 0.35 trem_hz 32 trem 0.6

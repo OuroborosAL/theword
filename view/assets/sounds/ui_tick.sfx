@@ -1,0 +1,3 @@
+sound ui_tick seed 1 gain 0.4
+sine gain 0.8 freq 2400 decay 0.045 attack 0.001
+noise gain 0.25 decay 0.012 attack 0.001 band 5200 q 1.5

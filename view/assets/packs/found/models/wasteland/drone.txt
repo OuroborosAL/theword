@@ -1,0 +1,21 @@
+model quad_drone ground=yes
+material shell1 = plastic color=#eceff2 wear=0.3
+material dark1 = plastic color=#23272e
+style mat=shell1
+body: loft [(-0.13,0.07,0.035,0.0),(-0.09,0.12,0.062,0.004),(0.04,0.125,0.066,0.006),(0.12,0.08,0.042,0.0)] axis=z square=4 at=(0,0.12,0) smooth=4
+canopy: loft [(-0.09,0.07,0.03,0),(-0.02,0.085,0.045,0.005),(0.08,0.05,0.022,0)] axis=z square=3 at=(0,0.148,0) smooth=4 mat=dark1
+stripe: box (0.022,0.01,0.12) at=(0,0.174,-0.02) mat=paint color=#f07a1e round=0.004
+mirror x
+  mirror z
+    arm: loft [(0.04,0.05,0.024),(0.12,0.03,0.018),(0.2,0.034,0.02)] axis=x at=(0,0.125,0.01) rot=(0,-40,0) square=4 smooth=3
+    motor: cylinder 0.024 0.042 at=(0.155,0.137,0.14) sides=24 bevel=0.004 mat=dark1
+    band: cylinder 0.0246 0.008 at=(0.155,0.14,0.14) sides=24 mat=paint color=#f07a1e
+    blade1: loft [(-0.105,0.006,0.002),(-0.06,0.021,0.003),(-0.01,0.012,0.006),(0.01,0.012,0.006),(0.06,0.021,0.003),(0.105,0.006,0.002)] axis=x at=(0.155,0.163,0.14) rot=(0,28,0) smooth=3 mat=dark1
+    nut: cone 0.008 0.014 at=(0.155,0.169,0.14) mat=chrome
+    leg: pipe [(0.07,0.1,0.05),(0.095,0.05,0.06),(0.1,0.006,0.065)] r=0.0055 smooth=3 mat=dark1
+  skid: capsule 0.0065 0.19 at=(0.1,0.0065,0) rot=(90,0,0) mat=dark1
+  eye: ball (0.007,0.007,0.004) at=(0.04,0.125,-0.122) mat=glow color=#36e06a glow=3
+gimbal: cylinder 0.02 0.02 at=(0,0.083,-0.07) mat=dark1
+cam: box (0.04,0.036,0.04) at=(0,0.062,-0.075) round=0.008 mat=dark1
+lens: cylinder 0.013 0.014 at=(0,0.062,-0.098) rot=(90,0,0) mat=chrome
+glass1: ball (0.01,0.01,0.004) at=(0,0.062,-0.105) mat=darkglass

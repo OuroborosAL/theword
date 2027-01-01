@@ -1,0 +1,5 @@
+sound monster_bite seed 1 gain 0.62
+noise gain 0.6 attack 0.02 decay 0.06 band 1500 color 0.6
+modal wood at 0.07 gain 1 freq 420 decay 0.05 hard 0.9
+bursts at 0.07 gain 0.8 freq 700 freq_end 3500 decay 0.18 density 130 grain 0.01
+sine at 0.07 gain 0.6 freq 140 freq_end 60 decay 0.12

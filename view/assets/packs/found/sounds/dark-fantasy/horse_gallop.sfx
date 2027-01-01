@@ -1,0 +1,5 @@
+sound horse_gallop seed 1 gain 0.58
+modal wood gain 0.9 freq 210 decay 0.07 hard 0.5 repeat 4 every 0.46 jitter 0.04
+modal wood at 0.12 gain 0.7 freq 260 decay 0.06 hard 0.5 repeat 4 every 0.46 jitter 0.04
+modal wood at 0.22 gain 1 freq 185 decay 0.08 hard 0.5 repeat 4 every 0.46 jitter 0.04
+noise at 0.22 gain 0.4 decay 0.07 low 700 repeat 4 every 0.46 jitter 0.04

@@ -1,0 +1,4 @@
+KayKit Character Pack: Adventurers 1.0 by Kay Lousberg, CC0 (LICENSE.txt).
+Official mirror: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0
+Files from addons/kaykit_character_pack_adventures: Characters (GLB and FBX), Assets (GLB/glTF and FBX), Textures.
+Knight, Mage, Rogue, Rogue_Hooded, Barbarian; 76 clips each; one 1024 atlas per character.

@@ -1,0 +1,11 @@
+# 高架路段: one span of elevated road, deck top at y=high. gap=1 drops a slab, tilt tips it.
+model road_deck
+param long=12 wide=7 high=6 gap=0 tilt=0
+style mat=concrete old
+slab: box (long,0.6,wide) at=(0,high-0.3,0) rot=(0,0,tilt)
+kerb_l: box (long,0.35,0.3) at=(0,high+0.17,wide/2-0.15)
+kerb_r: box (long,0.35,0.3) at=(0,high+0.17,-wide/2+0.15)
+if gap>0
+  fallen: box (long*0.45,0.6,wide*0.8) at=(long*0.2,0.3,0.4) rot=(0,8,0) noise=(0.05,0.6)
+if gap<1
+  rebar: cylinder 0.02 from=(long/2-0.1,high-0.3,1.5) to=(long/2+1.2,high-0.9,1.6) rust

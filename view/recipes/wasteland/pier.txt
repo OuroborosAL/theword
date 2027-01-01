@@ -1,0 +1,7 @@
+# 高架桥墩: a concrete pier for an elevated road. Place the deck at y=high.
+model pier ground=yes
+param high=6
+style mat=concrete old
+foot: box (2.2,0.5,2.2) at=(0,0.25,0)
+shaft: box (1.2,high-0.9,1.2) at=(0,0.5+(high-0.9)/2,0)
+cap: box (2.6,0.4,1.8) at=(0,high-0.2,0)

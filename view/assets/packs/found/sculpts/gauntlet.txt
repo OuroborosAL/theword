@@ -1,0 +1,11 @@
+sculpt gauntlet
+mat steel #878b90 rough=0.42 metal=0.75 edge=0.0006 wear=(0.6,#d3d6d9) dirt=(0.9,#17140f) mottle=(0.5,#62666c) size=0.05
+mat leather #4b3020 rough=0.62 wear=(0.5,#94704c) dirt=(0.8,#120b06) mottle=(0.5,#33200f) size=0.04
+part glove leather
+  glove thick=0.0016 cuff=0.090,0.020 plates=steel seams
+pose stand
+  grip hand rest
+pose fist
+  grip hand fist
+pose point
+  grip hand point

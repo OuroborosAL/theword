@@ -1,0 +1,21 @@
+// Two settings as external place models.
+// dark-fantasy: knight.fbx (Bones MIT; knight.png sits beside it)
+// wasteland: alien.glb (Kenney CC0)
+scene world min=-20,-4,-20 max=20,12,20
+
+entity view at=0,4,10
+  camera target=0,1,0 fov=46
+entity air
+  sky look=fair
+entity ground
+  terrain size=36 relief=1 scale=18 flat=16 seed=3 color=#4f7049 second=#76734d
+  cover meadow
+entity start at=0,3,8
+  spawn who=player
+
+entity dark_fantasy at=-2.2,0,0 yaw=20
+  model file=knight.fbx
+  place on ground
+entity wasteland at=2.4,0,0 yaw=-20
+  model file=alien.glb size=3,3,3
+  place on ground

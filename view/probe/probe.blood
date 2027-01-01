@@ -1,0 +1,61 @@
+/// Native probe: two settings as external place models.
+/// dark-fantasy uses knight.fbx, wasteland uses alien.glb.
+/// kit.Level loads them from assets. No engine internals are changed.
+namespace probe
+
+pub struct Game {
+    pub k: kit.Kit
+    level: kit.Level
+    fantasy_ok: bool = false
+    waste_ok: bool = false
+}
+
+pub fn init() -> Game needs { rhi.Host, plat.Plat } {
+    let k = kit.Kit.open(kit.KitDesc {
+        title: "Place model probe", tagline: "Two settings from external models", assets: "games/probe/assets"
+        camera: "fly speed 6", mouse_look: false
+    })
+    k.ready()
+    k.start()
+    let level = kit.Level.open(k, "world")
+    Game { k, level }
+}
+
+fn Game.stand_back(mut g: Game) {
+    let eye = math.Vec3.new(0.0, 3.2, 8.0)
+    let to = math.Vec3.new(0.0, 1.0, 0.0).sub(eye)
+    g.k.rig = seq.Rig.new(seq.RigDesc { kind: .Fly, speed: 6.0, pos: eye, yaw: seq.yaw_of(to), pitch: (to.y / to.length().max(0.001)).asin() })
+}
+
+fn Game.note_models(mut g: Game) {
+    g.fantasy_ok = g.level.model("knight.fbx").is_some()
+    g.waste_ok = g.level.model("alien.glb").is_some()
+    if g.fantasy_ok && g.waste_ok {
+        g.k.app.log("probe: both place models loaded")
+    } else {
+        g.k.app.log("probe: dark-fantasy=${g.fantasy_ok} wasteland=${g.waste_ok}")
+    }
+    if g.fantasy_ok { g.k.app.log("probe: knight.fbx loaded") } else { g.k.app.log("probe: knight.fbx missing") }
+}
+
+pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
+    if !g.k.begin() { return }
+    if g.level.follow(mut g.k) {
+        g.note_models()
+        g.stand_back()
+    }
+    if g.level.ready { while g.k.tick() { g.level.step(mut g.k, math.Vec3.new(0.0, -1000.0, 0.0)) } }
+    let i = g.k.app.input
+    let look = if i.button[1] { (i.mouse_dx * 0.004, -(i.mouse_dy * 0.004)) } else { (0.0f32, 0.0f32) }
+    let _ = g.k.rig.tick([], seq.RigInput { look_x: look.0, look_y: look.1, fly: math.Vec3.new(i.axis(app.KEY_A, app.KEY_D), i.axis(app.KEY_Q, app.KEY_E), i.axis(app.KEY_W, app.KEY_S)) }, g.k.app.dt, { _, _, _ => .None })
+    g.k.view = g.k.rig.out()
+    if !g.k.drawing() { return }
+    g.level.draw(mut g.k)
+    if g.k.playing() {
+        g.k.ui.open("probe", ui.Area { anchor: .TopLeft, dx: 22.0, dy: g.k.corner() + 12.0, gap: 4.0 })
+        g.k.ui.scene_text(if g.fantasy_ok { "dark-fantasy  knight.fbx" } else { "dark-fantasy  missing" }, 20.0)
+        g.k.ui.scene_text(if g.waste_ok { "wasteland  alien.glb" } else { "wasteland  missing" }, 20.0)
+        g.k.ui.close()
+    }
+    g.k.show()
+}

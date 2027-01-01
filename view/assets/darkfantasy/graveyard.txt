@@ -1,0 +1,20 @@
+model graveyard ground=yes
+# 墓园: low stone wall, leaning stones, dead timber, torch.
+material wall = stone color=#5e5c56
+style art=low-poly mat=wall
+material dark = darkstone color=#2e2c28
+material wood = planks color=#3a2a1c
+yard: box (9.0,0.18,7.2) at=(0,0.09,0) mat=dark
+north: box (9.0,0.85,0.28) at=(0,0.5,3.45)
+south_l: box (3.4,0.85,0.28) at=(-2.8,0.5,-3.45)
+south_r: box (3.4,0.85,0.28) at=(2.8,0.5,-3.45)
+gate_l: box (0.28,1.6,0.28) at=(-1.1,0.8,-3.45) mat=dark
+gate_r: box (0.28,1.6,0.28) at=(1.1,0.8,-3.45) mat=dark
+stone_a: box (0.55,1.05,0.16) at=(-2.2,0.62,0.4) rot=(-4,8,2)
+stone_b: box (0.48,0.9,0.16) at=(-0.6,0.54,1.3) rot=(3,-6,-2)
+stone_c: box (0.62,1.2,0.18) at=(1.8,0.7,0.2) rot=(-2,12,3)
+stone_d: box (0.5,0.8,0.16) at=(2.6,0.5,1.6) rot=(5,0,-4)
+trunk: cylinder 0.18 3.4 at=(-3.2,1.7,-1.6) mat=wood
+limb: box (1.6,0.12,0.12) at=(-2.5,2.8,-1.6) rot=(0,0,18) mat=wood
+torch: box (0.1,0.5,0.1) at=(1.1,1.85,-3.45) mat=iron
+flame: box (0.16,0.24,0.16) at=(1.1,2.2,-3.45) mat=glow color=#ff9a30

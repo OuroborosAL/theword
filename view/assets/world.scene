@@ -1,0 +1,14 @@
+// A quiet ground for the read-only theword viewer. Places and people are drawn from the run.
+scene world min=-90,-40,-90 max=90,40,90
+
+entity view at=0,8,18
+  camera target=0,1,0 fov=46
+entity air
+  sky look=fair
+entity ground
+  terrain size=130 relief=4 scale=30 flat=36 seed=7 color=#4f7049 second=#76734d
+  cover meadow
+  plants kinds="oak 2, birch 2, bush 4" spacing=7 bare=0.55 clear=28
+  vary
+entity start at=0,8,16
+  spawn who=player

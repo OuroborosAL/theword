@@ -1,0 +1,5 @@
+sound pistol_shot seed 1 gain 0.7 reverb 0.9 reverb_mix 0.16 room 14
+noise gain 1.2 attack 0.0005 decay 0.09 low 8000 low_end 900
+sine gain 0.9 freq 210 freq_end 60 sweep 0.06 decay 0.13
+noise at 0.02 gain 0.4 decay 0.35 low 1500 color 1
+modal bar at 0.07 gain 0.15 freq 2400 decay 0.05 hard 0.9

@@ -1,0 +1,10 @@
+# 机柜: a server rack. live=1 leaves a few status lights on.
+model server_rack ground=yes
+param high=2 live=0
+style mat=gunmetal old
+case: box (0.7,high,0.9) at=(0,high/2,0) bevel=0.01
+door: box (0.62,high-0.1,0.03) at=(0,high/2,-0.46) darkglass
+repeat i 6
+  slot: box (0.6,0.04,0.02) at=(0,0.3+i*0.28,-0.47) iron
+if live>0
+  lamp: box (0.04,0.04,0.02) at=(0.25,high-0.2,-0.48) mat=glow color=#3dff8a glow=4

@@ -1,0 +1,4 @@
+sound howling_wind_loop seed 1 stereo loops seconds 12 gain 0.48
+noise gain 0.9 sustain 1 band 620 q 9 drift_hz 0.45 drift 0.85
+noise gain 0.6 sustain 1 band 930 q 11 drift_hz 0.6 drift 0.85
+noise gain 0.6 sustain 1 low 300 color 1.4 drift_hz 0.3 drift 0.6

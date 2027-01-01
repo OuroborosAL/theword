@@ -1,0 +1,4 @@
+sound forcefield_on seed 1 gain 0.55 stereo
+saw gain 0.4 freq 55 freq_end 110 sweep 0.6 attack 0.15 decay 0.9 low 500 low_end 2600 unison 5 detune 18
+sine gain 0.5 freq 220 freq_end 440 sweep 0.6 attack 0.1 decay 0.9 trem_hz 18 trem 0.4
+noise gain 0.2 attack 0.3 decay 0.6 band 1200 band_end 4800 q 2

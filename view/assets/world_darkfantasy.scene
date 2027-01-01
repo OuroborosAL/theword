@@ -1,0 +1,99 @@
+// 黑暗奇幻中世纪: dark earth and a thin wood, under a misty night sky.
+// The eight places of places.yaml stand on a ring of 36 m, in places.yaml order, starting north and going clockwise,
+// each turned to face the middle. Kenney CC0 GLBs are under assets/kenney/darkfantasy/.
+// Recipes in assets/darkfantasy/ stay as extra dressing. Bones loads `model file=...glb` with pictures beside the file.
+scene world_darkfantasy min=-90,-40,-90 max=90,40,90
+
+entity air
+  sky look=misty_night
+entity ground
+  terrain size=130 relief=2 scale=28 flat=52 seed=23 color=#2a2c28 second=#3a342c
+  cover dry tones=0.45
+  plants kinds="dead_tree 3, pine 1, bush 1" spacing=12 bare=0.7 clear=52
+  vary
+entity start at=0,8,16
+  spawn who=player
+
+// 0 城堡门, north
+entity castle_gate at=0,0,-36 yaw=180 scale=10
+  model file=kenney/darkfantasy/castle-kit/glb/gate.glb
+entity castle_iron at=0,0,-34.2 yaw=180 scale=10
+  model file=kenney/darkfantasy/castle-kit/glb/metal-gate.glb
+entity castle_draw at=0,0,-31 yaw=180 scale=10
+  model file=kenney/darkfantasy/castle-kit/glb/bridge-draw.glb
+
+// 1 礼拜堂, north-east — weak: crypt, altar, cross
+entity chapel at=25.46,0,-25.46 yaw=225 scale=6
+  model file=kenney/darkfantasy/graveyard-kit/glb/crypt-large.glb
+entity chapel_altar at=23.2,0,-23.2 yaw=225 scale=5
+  model file=kenney/darkfantasy/graveyard-kit/glb/altar-stone.glb
+entity chapel_cross at=28,0,-23 yaw=225 scale=5
+  model file=kenney/darkfantasy/graveyard-kit/glb/cross.glb
+
+// 2 铁匠铺, east — weak: anvil, chimney, stall
+entity smithy_anvil at=36,0,0 yaw=270 scale=7
+  model file=kenney/darkfantasy/survival-kit/glb/workbench-anvil.glb
+entity smithy_chimney at=38.2,0,1.6 yaw=270 scale=8
+  model file=kenney/darkfantasy/fantasy-town-kit/glb/chimney.glb
+entity smithy_stall at=33.5,0,-2.4 yaw=270 scale=6
+  model file=kenney/darkfantasy/fantasy-town-kit/glb/stall.glb
+entity smithy_lamp at=36,2.4,0
+  light point power=16 range=9 color=#ffb060
+
+// 3 沼泽渡口, south-east — weak: bridge, watermill, planks
+entity swamp_bridge at=25.46,0,25.46 yaw=315 scale=10
+  model file=kenney/darkfantasy/castle-kit/glb/bridge-straight.glb
+entity swamp_mill at=28.4,7.2,22.6 yaw=315 scale=8
+  model file=kenney/darkfantasy/fantasy-town-kit/glb/watermill.glb
+entity swamp_planks at=22.6,0,28.2 yaw=315 scale=8
+  model file=kenney/darkfantasy/fantasy-town-kit/glb/planks.glb
+
+// 4 墓园, south
+entity graveyard_stone at=0,0,36 yaw=0 scale=5
+  model file=kenney/darkfantasy/graveyard-kit/glb/gravestone-cross.glb
+entity graveyard_plot at=2.4,0,37.2 yaw=0 scale=4
+  model file=kenney/darkfantasy/graveyard-kit/glb/grave.glb
+entity graveyard_gate at=-2.6,0,34.2 yaw=0 scale=7
+  model file=kenney/darkfantasy/graveyard-kit/glb/iron-fence-border-gate.glb
+
+// 5 酒馆, south-west — weak: wood door, gable, stall
+entity tavern_door at=-25.46,0,25.46 yaw=45 scale=8
+  model file=kenney/darkfantasy/fantasy-town-kit/glb/wall-wood-door.glb
+entity tavern_roof at=-25.46,8,25.46 yaw=45 scale=8
+  model file=kenney/darkfantasy/fantasy-town-kit/glb/roof-gable.glb
+entity tavern_stall at=-22.4,0,28 yaw=45 scale=6
+  model file=kenney/darkfantasy/fantasy-town-kit/glb/stall-red.glb
+entity tavern_lamp at=-25.46,3.2,25.46
+  light point power=18 range=10 color=#ffc070
+
+// 6 法师塔, west
+entity mage_base at=-36,0,0 yaw=90 scale=10
+  model file=kenney/darkfantasy/castle-kit/glb/tower-hexagon-base.glb
+entity mage_mid at=-36,13.1,0 yaw=90 scale=10
+  model file=kenney/darkfantasy/castle-kit/glb/tower-hexagon-mid.glb
+entity mage_roof at=-36,17.7,0 yaw=90 scale=10
+  model file=kenney/darkfantasy/castle-kit/glb/tower-hexagon-roof.glb
+
+// 7 绞刑场, north-west — weak: wood cross, obelisk, fire basket
+entity gallows_cross at=-25.46,0,-25.46 yaw=135 scale=7
+  model file=kenney/darkfantasy/graveyard-kit/glb/cross-wood.glb
+entity gallows_obelisk at=-22.8,0,-23.2 yaw=135 scale=6
+  model file=kenney/darkfantasy/graveyard-kit/glb/pillar-obelisk.glb
+entity gallows_fire at=-28,0,-27.6 yaw=135 scale=6
+  model file=kenney/darkfantasy/graveyard-kit/glb/fire-basket.glb
+entity gallows_lamp at=-25.46,2.2,-25.46
+  light point power=14 range=8 color=#ff9a40
+
+// A few dungeon pieces beside named places. Cave and retro-fantasy kits had no colormap on disk, so they stay unused.
+entity mage_dungeon_gate at=-31.6,0,3.4 yaw=90 scale=1.35
+  model file=kenney/darkfantasy/modular-dungeon-kit/glb/gate.glb
+entity mage_dungeon_hall at=-29.4,0,6.6 yaw=90 scale=1.15
+  model file=kenney/darkfantasy/modular-dungeon-kit/glb/corridor-end.glb
+entity mage_dungeon_stairs at=-33.8,0,-3.6 yaw=90 scale=1.05
+  model file=kenney/darkfantasy/modular-dungeon-kit/glb/stairs.glb
+entity grave_dungeon_gate at=3.8,0,32.2 yaw=10 scale=1.25
+  model file=kenney/darkfantasy/modular-dungeon-kit/glb/gate.glb
+entity grave_dungeon_bars at=-3.6,0,32.4 yaw=-8 scale=1.25
+  model file=kenney/darkfantasy/modular-dungeon-kit/glb/gate-metal-bars.glb
+entity ferry_dungeon_hall at=29.6,0,28.8 yaw=315 scale=1.1
+  model file=kenney/darkfantasy/modular-dungeon-kit/glb/corridor-end.glb

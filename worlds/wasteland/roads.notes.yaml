@@ -1,0 +1,73 @@
+# 路网补充说明（仅供人、画面层与后续开发阅读）。
+# 引擎只读 roads.yaml，不读本文件；不要把本文件拷成运行目录里的 roads.yaml。
+# 边与 roads.yaml 一一对应。hours 是步行单程耗时（小时），当前引擎按道路跳数计步，不用此值。
+version: 1
+
+nodes:
+  - name: 中央车站
+    indoor: true
+    controller: 残存市政
+    note: 换乘枢纽、广播站与配给点
+  - name: 废弃商场
+    indoor: true
+    controller: 拾荒帮
+    note: 坍塌一半的多层商场
+  - name: 地下诊所
+    indoor: true
+    controller: 诊所联盟
+    note: 地铁站改建
+  - name: 数据塔
+    indoor: true
+    controller: 数据教团
+    note: 仍在供电的通信与服务器塔
+  - name: 净水站
+    indoor: false
+    controller: null
+    note: 河畔净水设施，各方争夺
+  - name: 黑市巷
+    indoor: false
+    controller: null
+    note: 窄巷集市，以物易物
+  - name: 屋顶农场
+    indoor: false
+    controller: null
+    note: 高楼屋顶水培农场
+  - name: 封锁桥
+    indoor: false
+    controller: 残存市政
+    note: 跨河大桥，设卡放行
+
+edges:
+  - from: 中央车站
+    to: 废弃商场
+    hours: 0.5
+  - from: 中央车站
+    to: 地下诊所
+    hours: 0.25
+  - from: 中央车站
+    to: 数据塔
+    hours: 0.75
+  - from: 中央车站
+    to: 封锁桥
+    hours: 1.0
+  - from: 废弃商场
+    to: 黑市巷
+    hours: 0.25
+  - from: 废弃商场
+    to: 屋顶农场
+    hours: 0.5
+  - from: 地下诊所
+    to: 黑市巷
+    hours: 0.5
+  - from: 黑市巷
+    to: 净水站
+    hours: 0.5
+  - from: 数据塔
+    to: 屋顶农场
+    hours: 0.25
+  - from: 净水站
+    to: 封锁桥
+    hours: 0.75
+  - from: 净水站
+    to: 屋顶农场
+    hours: 1.0

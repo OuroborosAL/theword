@@ -1,0 +1,5 @@
+sound pickaxe_hit seed 1 gain 0.6 reverb 0.8 reverb_mix 0.12 room 10
+modal bar gain 0.7 freq 2050 decay 0.32 hard 1
+modal stone gain 0.9 freq 520 decay 0.08 hard 0.9
+noise gain 0.6 decay 0.03 band 3000
+bursts at 0.05 gain 0.45 freq 900 freq_end 4500 decay 0.4 density 45 grain 0.008

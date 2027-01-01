@@ -1,0 +1,29 @@
+model gun_turret ground=yes
+material shell1 = enamel color=#c7ccd0 wear=0.6
+material dark1 = gunmetal color=#39414d
+material accent = paint color=#d8641e
+style mat=dark1
+ring i 3 start=30
+  leg: loft [(0.2,0.16,0.2,0.0),(0.42,0.13,0.13,-0.05),(0.66,0.16,0.08,-0.17)] axis=x at=(0,0.26,0) square=6 smooth=2 mat=shell1
+  pad: cylinder 0.12 0.05 at=(0.68,0.035,0) round=0.01 sides=20
+  shin: cylinder 0.035 from=(0.3,0.2,0) to=(0.66,0.07,0)
+base: cylinder 0.27 0.16 at=(0,0.28,0) sides=24 bevel=0.02
+collar: cylinder 0.22 0.1 at=(0,0.4,0) sides=32 bevel=0.012 mat=shell1
+glowring: torus 0.222 0.012 at=(0,0.4,0) mat=glow color=#ff6a2a glow=2.5
+group head at=(0,0.45,0)
+  yoke: box (0.5,0.08,0.24) at=(0,0.05,0) bevel=0.02
+  mirror x
+    fork: extrude points=[(-0.14,0),(0.14,0),(0.1,0.32),(0.02,0.38),(-0.06,0.38),(-0.12,0.3)] depth=0.055 axis=x at=(0.235,0.05,0) mat=shell1 bevel=0.012
+    pin: cylinder 0.07 0.05 at=(0.27,0.3,0.0) rot=(0,0,90) bevel=0.01
+  group gun at=(0,0.3,0) rot=(6,0,0)
+    body: loft [(-0.3,0.24,0.2,0),(-0.18,0.34,0.3,0.01),(0.14,0.36,0.32,0.02),(0.34,0.26,0.22,0.02)] axis=z square=6 mat=shell1 smooth=2
+    plate: box (0.2,0.03,0.34) at=(0,0.18,0) mat=accent bevel=0.01
+    mirror x
+      barrel: cylinder 0.032 0.62 at=(0.085,-0.01,-0.56) rot=(90,0,0)
+      sleeve: cylinder 0.05 0.2 at=(0.085,-0.01,-0.38) rot=(90,0,0) bevel=0.008 sides=20
+      brake: cylinder 0.045 0.1 at=(0.085,-0.01,-0.86) rot=(90,0,0) bevel=0.008 sides=8
+      bore: cylinder 0.02 0.012 at=(0.085,-0.01,-0.909) rot=(90,0,0) mat=black
+      box1: box (0.09,0.16,0.24) at=(0.2,-0.05,0.1) bevel=0.014
+    eye: cylinder 0.045 0.04 at=(0,0.07,-0.27) rot=(90,0,0) bevel=0.008
+    lens: ball (0.034,0.034,0.016) at=(0,0.07,-0.29) mat=glow color=#ff4a20 glow=3
+    aerial: cylinder 0.005 0.3 at=(0.1,0.32,0.22) mat=steel

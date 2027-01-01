@@ -1,0 +1,145 @@
+魂类步行玩法（Windows 本地）
+
+当前只推进玩家操作的魂类步行。观察者和本地 LLM 推演一起搁置，不再推进。
+本阶段不安装、不拉起、不编写推理服务。
+
+入口 A  观察者 / 导演
+  搁置。程序和旧局留在盘上，本阶段不再打开、不再改、不再验收。
+
+入口 B  玩家操作的废土魂类切片
+  程序  C:\World\bones-games-engine\build\theword_walk.exe
+  当前 exe 时间戳 2027-01-01 03:17:24。源码在 view\walk。
+  默认手柄。键盘鼠标是后备。步行加载 world_wasteland_city，出生在灰港。
+  玩家是 Rocketbox male adult 02，身高 1.82 m，右手 Heavy Sword。敌人是灰港 Punk、车站 Witch、黑市 Soldier。灰港西南狼人是最小 Boss。
+
+入口 C  本地 LLM 模拟
+  搁置。和观察者一起不再推进。
+
+步行程序同目录需要 SDL3.dll。
+theword_walk.exe 不写运行目录。
+
+------------------------------------------------
+入口 A：观察者 / 导演（搁置）
+------------------------------------------------
+
+观察者和本地 LLM 推演一起搁置，不再推进。
+theword_view.exe、inject / rewind、两套 50 回合对照局留在盘上，当作已有实验结果。
+本阶段不再打开观察者窗口，不再改观察者源码，不再验收观察者截图。
+旧操作说明留在 view\README.md 和 docs\settings\DIRECTOR_SLICE.md，只作档案。
+
+------------------------------------------------
+入口 B：打开废土步行
+------------------------------------------------
+
+当前切片：手柄优先的第三人称走路、镜头、锁定、轻重挥砍阶段、弹反、反击、狼人招式表，以及魂类 RPG 第一圈。
+步行加载 world_wasteland_city。出生点以场景 spawn 为准，当前灰港 (0, 92)。开局 HUD 写「你在：灰港」。观察者和本地 LLM 一起搁置。
+轻击/重击分 buildup / strike / recover。非篝火按 LT / Ctrl 开弹反窗，完美弹反后可反击，按住仍能普通格挡。狼人有 slash / heavy 两招，半血进第二阶段。
+15 栋 Bones 建筑能走进去。诊所东侧 (28, 56) 有地下迷宫入口，能下到 y=-5.9848。迷宫敌人和箱子还没接。
+
+在 PowerShell 里：
+
+  cd C:\World\bones-games-engine
+  .\build\theword_walk.exe
+
+同目录需要 SDL3.dll。步行程序读 games/theword_walk/assets，不需要 THEWORD_RUN。
+
+手柄（默认）：
+
+  左摇杆      行走；推满则奔跑
+  右摇杆      镜头
+  L3          奔跑
+  A           翻滚
+  B           后撤
+  X 或 RT     轻击
+  Y           重击
+  LB          锁定
+  RB          药瓶
+  Back        篝火休息
+  R3          篝火加生命
+  LT          非篝火格挡；篝火加耐力
+  十字键上    跳跃
+  十字键右    装备
+  十字键左    卸下
+  Start       暂停 / Bones 手柄设置页
+
+键盘后备：WASD 行走，鼠标镜头，Shift 奔跑，Space 翻滚，C 后撤，J 轻击，K 重击，Ctrl 格挡，Q 锁定，F 药瓶，E 休息，V 跳跃，5 装备，4 卸下，1 加生命，2 加耐力，3 加力量。
+
+2026-12-31 01:18 复查：手柄接上后，Windows 列出 Xbox 360 Controller（045e:028e）。
+开窗游玩会读这只手柄。无窗运行默认不读实体手柄，日志会写 walk: no pad；无窗要读手柄需设 BONES_PADS=1。
+开窗与 BONES_PADS=1 的无窗日志：walk: pad detected name=Xbox 360 Controller。当时左右杆读数为 0，没有按键日志。
+左杆、右杆、A/B/X/Y/LB/RB/Back 的分键日志已写进程序。开窗实按后才会出现对应行。
+
+出生点在灰港街上。HUD 显示地名、生命条、耐力条、背包格子和装备栏。开局右手 Heavy Sword，左手无盾，背包是药瓶 3、魂 0、Kite Shield x1。靠近城市地标后，地名会换成该地点。跳跃最高约 1.06 m，上不了公寓屋顶。
+走到地点只改 HUD，不改 50 回合局里八个人的位置。
+打倒敌人得魂。倒下后魂掉在原地。灰港篝火旁可休息。篝火旁 R3 或 1 加生命，LT 或 2 加耐力。第一次升级要 60 魂。
+
+当前截图：
+  build\theword_walk_city_nolow.png      灰港出生，右侧是可进屋的砖楼
+  build\theword_walk_city_inside.png     灰港 haven_inn_e1 室内，桌椅、木桶、楼梯、窗
+  build\theword_walk_maze_gate.png       诊所东侧地下入口
+  build\theword_walk_maze_in.png         地下迷宫室内，砖墙、天花板和角色
+  build\theword_walk_boss_windup.png     狼人重击前摇
+  build\theword_walk_boss_strike.png     狼人重击出手
+  build\theword_walk_parry_ok.png        完美弹反
+  build\theword_walk_parry_fail.png      早按弹反失败
+
+历史截图：
+  build\theword_walk_d5_back.png         灰港出生背视，Rocketbox 身体与 Heavy Sword、Punk 与 Axe 能认出
+  build\theword_walk_d5_side.png         侧视，Heavy Sword 能看出剑面和护手
+  build\theword_walk_d5_lock.png         灰港锁定 Punk，玩家仍是新身体和新剑
+  build\theword_walk_d5_quarter.png      旧四分之三侧视。玩家仍是换装前的旧身体和旧剑，不能代表现在
+  build\theword_walk_d5_witch.png        中午车站 Witch 侧视，右手斧能认出。玩家仍是旧身体
+  build\theword_walk_d5_soldier.png      中午黑市巷 Soldier 侧视，右手斧能认出。玩家仍是旧身体
+  build\theword_walk_d2_spawn.png        中午灰港出生，角色在画内。玩家仍是旧身体
+  build\theword_walk_d2_mid.png          中午灰港往车站主路，角色在画内。玩家仍是旧身体
+  build\theword_walk_d2_approach.png     中午接近车站广场，角色在画内。玩家仍是旧身体
+  build\theword_walk_d2_station.png      中午 HUD「你在：中央车站」，角色在画内。玩家仍是旧身体
+  build\theword_walk_d2_plaza.png        中午车站广场贴楼，角色仍在画内。玩家仍是旧身体
+  build\theword_walk_d2_tower.png        中午车站塔楼南面 z≈-164，镜头侧向让开，角色可读，墙未占满画面。玩家仍是旧身体
+  build\theword_walk_d2_clinic.png       中午诊所墙 haven_0 附近，镜头侧向让开，角色可读，墙未占满画面。玩家仍是旧身体
+  build\theword_walk_d3_punk_lock.png    中午灰港 Punk 锁定，HUD 写锁定。玩家仍是旧身体
+  build\theword_walk_d3_punk.png         中午灰港 Punk 打倒后魂 40，敌人余 2。玩家仍是旧身体
+  build\theword_walk_d3_witch.png        中午车站 Witch 打倒后魂 40，HUD「你在：中央车站」。玩家仍是旧身体
+  build\theword_walk_d3_soldier.png      中午黑市巷 Soldier 打倒后魂 80，HUD「你在：黑市巷」。玩家仍是旧身体
+  build\theword_walk_d4_spawn.png        凌晨灰港出生街，生命耐力魂药瓶等级，篝火升级提示，手柄 Xbox 360 Controller。玩家仍是旧身体
+  build\theword_walk_d4_flask.png        喝药后药瓶 2/3，生命 3/5。玩家仍是旧身体
+  build\theword_walk_d4_loop.png         篝火升级后等级 2，生命 6/6，魂 20。玩家仍是旧身体
+  build\theword_walk_d4_drop.png         掉魂捡回后魂 40，篝火休息提示仍在。玩家仍是旧身体
+  build\theword_walk_rpg_spawn.png       旧灰港出生街，RPG HUD，手柄 Xbox 360 Controller，Punk 敌人。玩家仍是旧身体
+  build\theword_walk_adult_combat.png    旧灰港街上锁定近战。玩家仍是换装前的旧身体和旧剑
+  build\theword_walk_adult_station.png   旧车站广场，HUD「你在：中央车站」，Witch 在附近。玩家仍是旧身体
+  build\theword_walk_hires3_spawn.png    17:47 重编后的灰港出生背视，Rocketbox 身体与 Heavy Sword 能认出
+  build\theword_walk_e3_station.png      HUD「你在：中央车站」
+  build\theword_walk_e3_clinic.png       HUD「你在：地下诊所」
+  build\theword_walk_e3_mall.png         HUD「你在：废弃商场」
+  build\theword_walk_e3_tower.png        HUD「你在：数据塔」
+  build\theword_walk_e3_water.png        HUD「你在：净水站」
+  build\theword_walk_e3_alley.png        HUD「你在：黑市巷」
+  build\theword_walk_e3_farm.png         HUD「你在：屋顶农场」
+  build\theword_walk_e3_bridge.png       HUD「你在：封锁桥」
+  build\theword_walk_gap_mall.png        废弃商场街面，空广告牌架和店面残壳
+  build\theword_walk_gap_farm.png        屋顶农场台地，水塔、料斗和太阳能板
+  build\theword_walk_gap_ew48_look.png   z=48 沿街，右侧民居烟囱与废墟错开
+  build\theword_walk_gap_inner72.png     商贸内街，不再是同一栋 Kenney 街楼
+  build\theword_walk_gap_z108.png        z=108 路口，废墟与混合体量
+
+路砖、车辆、霓虹和小型配景带 tags=ghost。地标楼和街区填充楼保持实体。
+
+步行切片使用废土 8 个地点。走到地点只改 HUD。
+
+------------------------------------------------
+入口 C：本地 LLM
+------------------------------------------------
+
+本地 LLM 真模型连跑搁置，和观察者一起不再推进。
+本阶段不要跑不带 --offline 的 chain 或 resume。
+
+------------------------------------------------
+不要做的事
+------------------------------------------------
+
+  不要推进观察者入口。
+  不要让画面程序写运行目录。
+  不要对 runs\wasteland_50 或 runs\darkfantasy_50 再 chain。
+  不要在对照局里 inject 或 rewind。
+  不要在本阶段安装、拉起或编写推理服务。

@@ -1,0 +1,2009 @@
+/// Pad-first third-person play in the cyberpunk urban wasteland. The pawn is a new person, not one of the eight residents.
+/// Walking to a place only updates the HUD. This game never writes a run directory and never calls move_agent.
+///
+/// Pad (default):
+///   left stick     walk; push to the rim to run
+///   right stick    camera / orbit
+///   PAD_L3         run
+///   PAD_A          dodge / roll
+///   PAD_B          backstep
+///   PAD_X / PAD_R2 light attack
+///   PAD_Y          heavy attack
+///   PAD_LB         lock-on
+///   PAD_RB         flask
+///   PAD_BACK       rest at the 灰港 bonfire
+///   PAD_R3         level vigor at the bonfire
+///   PAD_L2         block away from the bonfire; level endurance at the bonfire
+///   PAD_START      Bones pause / pad settings
+///   Guide          level strength at the bonfire
+///   D-pad Up       jump
+///   D-pad Left     unequip
+///   D-pad Right    equip
+/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest, Ctrl block, V jump, 4 unequip, 5 equip, 1 vigor, 2 endurance, 3 strength
+namespace theword_walk
+
+const PLACE_REACH: f32 = 24.0
+const WILD: str = "灰港"
+const ROLL: f32 = 0.55
+const ROLL_RECOVER: f32 = 0.28
+const BACK: f32 = 0.36
+const BACK_RECOVER: f32 = 0.18
+const LIGHT_RECOVER: f32 = 0.26
+const HEAVY_RECOVER: f32 = 0.40
+const HIT_STUN: f32 = 0.32
+const POISE_STUN: f32 = 0.62
+const POISE_MAX: f32 = 100.0
+const POISE_HIT: f32 = 50.0
+const POISE_REGEN: f32 = 22.0
+const POISE_DELAY: f32 = 0.90
+const COMBO_WINDOW: f32 = 0.48
+const BLOCK_HOLD: f32 = 7.0
+const BLOCK_HIT: f32 = 16.0
+const PARRY_STUN: f32 = 1.5
+const RIPOSTE_WINDOW: f32 = 0.90
+const FOE_AGGRO: f32 = 18.0
+const FOE_REACH: f32 = 1.85
+const FOE_RECOVER: f32 = 0.42
+const ME: u32 = 1
+const PLAYER_HP: u32 = 5
+const ENEMY_HP: u32 = 4
+const LIGHT_LANDS: f32 = 0.22
+const HEAVY_LANDS: f32 = 0.34
+/// Built-in moves have punch/jab, no second sword stroke. Heavy uses this slower, wider recipe.
+const HEAVY_SWING: str = """
+    0 hips turn_r 38 spine turn_r 50 lean 12 arm_r up 96 back 50 elbow_r bend 54 hand_r grip 1 arm_l forward 16 elbow_l bend 36
+    0.18 hips turn_r 46 spine turn_r 58 lean 16 arm_r up 108 back 60 elbow_r bend 64 hand_r grip 1 arm_l back 10
+    0.34 snap hips turn_l 20 spine turn_l 40 lean 20 arm_r up 46 forward 100 elbow_r bend 6 arm_l back 32 out 34
+    0.54 hips turn_l 42 spine turn_l 62 lean 22 arm_r up 18 forward 108 in 40 elbow_r bend 30
+    0.74 idle hand_r grip 1
+"""
+/// Werewolf slash: short raise, then a cut. Strike lands at 0.28 s.
+const BOSS_SLASH: str = """
+    0 hips turn_r 28 spine turn_r 36 lean 8 arm_r up 82 back 40 elbow_r bend 44 hand_r grip 1 arm_l forward 22 elbow_l bend 50
+    0.16 hips turn_r 34 spine turn_r 42 lean 10 arm_r up 90 back 48 elbow_r bend 50 hand_r grip 1
+    0.28 snap hips turn_l 16 spine turn_l 28 lean 16 arm_r up 50 forward 86 elbow_r bend 8 arm_l back 24 out 28
+    0.46 idle hand_r grip 1
+"""
+/// Werewolf heavy: long overhead hold, then a smash. Strike lands at 0.64 s.
+const BOSS_HEAVY: str = """
+    0 hips down 0.08 lean 10 spine lean 8 arm_r up 120 back 20 elbow_r bend 30 hand_r grip 1 arm_l up 110 back 16 elbow_l bend 28
+    0.32 hips down 0.12 lean 14 spine lean 12 arm_r up 132 back 8 elbow_r bend 22 hand_r grip 1 arm_l up 124 back 6
+    0.64 snap hips down 0.02 lean 22 forward 0.08 spine lean 18 arm_r up 28 forward 110 elbow_r bend 8 arm_l forward 40
+    0.92 hips down 0.06 lean 10 arm_r up 20 forward 70 elbow_r bend 24
+    1.28 idle hand_r grip 1
+"""
+const BOSS_SLASH_WINDUP: f32 = 0.28
+const BOSS_SLASH_STRIKE: f32 = 0.12
+const BOSS_SLASH_RECOVER: f32 = 0.38
+const BOSS_SLASH_DMG: u32 = 1
+const BOSS_SLASH_REACH: f32 = 2.05
+const BOSS_HEAVY_WINDUP: f32 = 0.64
+const BOSS_HEAVY_STRIKE: f32 = 0.16
+const BOSS_HEAVY_RECOVER: f32 = 0.78
+const BOSS_HEAVY_DMG: u32 = 2
+const BOSS_HEAVY_REACH: f32 = 2.25
+const BOSS_REST: f32 = 1.15
+const BOSS_REST_P2: f32 = 0.55
+const STRIKE_REACH: f32 = 2.1
+const LOCK_REACH: f32 = 16.0
+const FOE_N: u64 = 3
+const PLAYER_TALL: f32 = 1.82
+/// Measured HeavySword.glb bounds: Y is the long axis, span 24.09 m, origin not at the grip.
+const HEAVY_TALL: f32 = 24.09
+/// Axe.glb long axis is Y, span 5.26 m. Old 3.54 was max Y, not the span.
+const AXE_TALL: f32 = 5.26
+const BONE_BLADE_TALL: f32 = 1.17
+const HEAVY_WANT: f32 = 2.10
+const AXE_WANT: f32 = 1.15
+/// Mesh thin axis is Z. Fallback old meshes only; grip GLBs use Hero.grip with no extra scale.
+const HEAVY_THICK: f32 = 1.6
+const AXE_THICK: f32 = 2.2
+/// Fallback handle centre of HeavySword.glb. dc20361d remeasured the hilt, not the guard.
+const HEAVY_GRIP_X: f32 = -0.082
+const HEAVY_GRIP_Y: f32 = -1.990
+const HEAVY_GRIP_Z: f32 = 0.008
+/// Fallback haft centre of Axe.glb.
+const AXE_GRIP_X: f32 = 0.000
+const AXE_GRIP_Y: f32 = -0.297
+const AXE_GRIP_Z: f32 = 0.000
+/// Grip GLB thin axis is Z, same as sword.txt. Turn the face around +Y so a back view still reads the blade.
+const BLADE_FACE: f32 = std.f32.HALF_PI
+/// KiteShield.glb rear grip in file space, then after gltf.turn which flips X and Z.
+const SHIELD_GRIP_X: f32 = 0.000
+const SHIELD_GRIP_Y: f32 = 0.020
+const SHIELD_GRIP_Z: f32 = 0.015
+const STAM_ROLL: f32 = 22.0
+const STAM_BACK: f32 = 12.0
+const STAM_LIGHT: f32 = 14.0
+const STAM_HEAVY: f32 = 24.0
+const STAM_RUN: f32 = 13.0
+const STAM_REGEN: f32 = 28.0
+const STAM_ACCEL: f32 = 42.0
+const STAM_LOW: f32 = 0.35
+const STAM_HEAVY_LOW: f32 = 10.0
+const WALK_SPEED: f32 = 3.3
+const RUN_SPEED: f32 = 6.3
+const FLASK_MAX: u32 = 3
+const FLASK_HEAL: u32 = 2
+const BAG_PLACES: u32 = 6
+const ITEM_SWORD: str = "Heavy Sword"
+const ITEM_FLASK: str = "flask"
+const ITEM_SOULS: str = "souls"
+const ITEM_SHIELD: str = "Kite Shield"
+const STACK_SOULS: u32 = 9999
+const FIRE_REACH: f32 = 4.2
+const DROP_REACH: f32 = 2.6
+const SOUL_FOE: u32 = 40
+/// After Bones Feel.inner (0.15), a felt stick below this is rest. Logs ignore smaller drift.
+const STICK_DEAD: f32 = 0.08
+const STICK_STEP: f32 = 0.18
+const STICK_RUN: f32 = 0.92
+const TURN_RUN: f32 = 8.0
+const BTN_A: u32 = 1
+const BTN_B: u32 = 2
+const BTN_X: u32 = 4
+const BTN_Y: u32 = 8
+const BTN_LB: u32 = 16
+const BTN_RB: u32 = 32
+const BTN_BACK: u32 = 64
+const BTN_L3: u32 = 128
+const BTN_START: u32 = 256
+const BTN_RT: u32 = 512
+const BTN_R3: u32 = 1024
+const BTN_LT: u32 = 2048
+const BTN_UP: u32 = 4096
+const BTN_LEFT: u32 = 8192
+const BTN_RIGHT: u32 = 16384
+/// kit keeps PAD_R3 private; bind uses the same Bones index.
+const PAD_R3: u32 = 8
+const PAD_GUIDE: u32 = 5
+/// D-pad Up is unused by combat; kit does not export PAD_UP.
+const PAD_UP: u32 = 11
+const PAD_LEFT: u32 = 13
+const PAD_RIGHT: u32 = 14
+
+pub struct Game {
+    k: kit.Kit
+    level: kit.Level
+    hero: kit.Hero
+    foes: Vec<kit.Hero> = []
+    stride: f32 = 0.0
+    tilt: f32 = -0.2
+    here: str = WILD
+    seen: u32 = 0
+    pad_logged: bool = false
+    pad_boot: bool = false
+    pad_lx: f32 = 0.0
+    pad_ly: f32 = 0.0
+    pad_rx: f32 = 0.0
+    pad_ry: f32 = 0.0
+    pad_left_on: bool = false
+    pad_right_on: bool = false
+    pad_held: u32 = 0
+    rolled: f32 = 9.0
+    backed: f32 = 9.0
+    safe: f32 = 0.0
+    hp: u32 = PLAYER_HP
+    foe_hp: Vec<u32> = []
+    foe_rest: Vec<f32> = []
+    foe_safe: Vec<f32> = []
+    locked: bool = false
+    lock_i: u64 = 0
+    light_armed: bool = false
+    heavy_armed: bool = false
+    dead_wait: f32 = 0.0
+    last_place: str = WILD
+    blade: u32 = 0
+    axe: u32 = 0
+    bone_blade: u32 = 0
+    shield: u32 = 0
+    blade_seated: bool = false
+    axe_seated: bool = false
+    stamina: f32 = 100.0
+    souls: u32 = 0
+    flasks: u32 = FLASK_MAX
+    bag: logic.Inventory = logic.Inventory { places: BAG_PLACES, fixed: true }
+    right_hand: str = ""
+    left_hand: str = ""
+    vigor: u32 = 1
+    endurance: u32 = 1
+    strength: u32 = 1
+    rank: u32 = 1
+    fire_x: f32 = 0.0
+    fire_z: f32 = 88.0
+    drop_on: bool = false
+    drop_souls: u32 = 0
+    drop_x: f32 = 0.0
+    drop_z: f32 = 0.0
+    rested: bool = false
+    run_logged: bool = false
+    stam_logged: f32 = 100.0
+    cam_hold: math.Vec3 = math.Vec3.ZERO
+    running_now: bool = false
+    cam_held: bool = false
+    animal_mesh: Vec<u32> = []
+    animal_home: Vec<math.Vec3> = []
+    animal_yaw: Vec<f32> = []
+    monster_mesh: u32 = 0
+    monster_on: bool = false
+    monster_hp: u32 = 0
+    monster_at: math.Vec3 = math.Vec3.ZERO
+    animal_scale: Vec<f32> = []
+    giant_mesh: u32 = 0
+    giant_scale: f32 = 0.062
+    giant_i: u64 = 99
+    stun: f32 = 0.0
+    jumping: bool = false
+    jump_from: f32 = 0.0
+    jump_peak: f32 = 0.0
+    poise: f32 = POISE_MAX
+    poise_wait: f32 = 0.0
+    stam_rate: f32 = 0.0
+    recover: f32 = 0.0
+    was_striking: bool = false
+    last_swing_heavy: bool = false
+    combo: u32 = 0
+    combo_window: f32 = 0.0
+    swing_phase: u32 = 0
+    blocking: bool = false
+    block_logged: bool = false
+    parry: rule.Window = rule.Window { before: 10, best: 3 }
+    parry_foe: u64 = 99
+    riposte: f32 = 0.0
+    parry_hud: f32 = 0.0
+    foe_recover: Vec<f32> = []
+    foe_swinging: Vec<f32> = []
+    boss_i: u64 = 99
+    boss_phase: u32 = 1
+    boss_phase_logged: bool = false
+    boss_heavy: bool = false
+    boss_stage: u32 = 0
+    boss_clock: f32 = 0.0
+    boss_next_heavy: bool = false
+    maze_on: bool = false
+    maze_logged: bool = false
+    maze_gate: math.Vec3 = math.Vec3.new(28.0, 0.0, 56.0)
+    maze_lamps: Vec<dungeon.Lamp> = []
+}
+
+fn place_count() -> u64 { 8 }
+
+fn place_name(i: u64) -> str {
+    if i == 0 { "中央车站" }
+    else if i == 1 { "废弃商场" }
+    else if i == 2 { "地下诊所" }
+    else if i == 3 { "数据塔" }
+    else if i == 4 { "净水站" }
+    else if i == 5 { "黑市巷" }
+    else if i == 6 { "屋顶农场" }
+    else if i == 7 { "封锁桥" }
+    else { WILD }
+}
+
+fn place_pos(i: u64) -> math.Vec3 {
+    // Landmark origins from world_wasteland_city.scene. Station HUD pin stays (0, -156).
+    if i == 0 { math.Vec3.new(0.0, 0.0, -156.0) }       // 中央车站
+    else if i == 1 { math.Vec3.new(156.0, 0.0, -28.0) }  // 废弃商场
+    else if i == 2 { math.Vec3.new(18.0, 0.0, 62.0) }    // 地下诊所
+    else if i == 3 { math.Vec3.new(-156.0, 0.0, -48.0) } // 数据塔
+    else if i == 4 { math.Vec3.new(-132.0, 0.0, 148.0) } // 净水站
+    else if i == 5 { math.Vec3.new(118.0, 0.0, 108.0) }  // 黑市巷
+    else if i == 6 { math.Vec3.new(162.0, 0.0, -156.0) } // 屋顶农场
+    else if i == 7 { math.Vec3.new(-96.0, 0.0, -168.0) } // 封锁桥
+    else { math.Vec3.ZERO }
+}
+
+fn flat_gap(a: math.Vec3, b: math.Vec3) -> f32 {
+    math.Vec3.new(a.x, 0.0, a.z).distance(math.Vec3.new(b.x, 0.0, b.z))
+}
+
+fn place_reach(i: u64) -> f32 {
+    // 地下诊所 sits beside the 灰港 spawn street. Keep spawn HUD on the district name.
+    if i == 2 { 10.0 } else { PLACE_REACH }
+}
+
+fn nearest_place(feet: math.Vec3) -> (str, u64) {
+    let best = WILD
+    let which: u64 = 8
+    let gap = PLACE_REACH
+    for i in 0..place_count() {
+        let d = flat_gap(feet, place_pos(i))
+        let reach = place_reach(i)
+        if d < reach && d < gap {
+            gap = d
+            best = place_name(i)
+            which = i
+        }
+    }
+    (best, which)
+}
+
+fn pad_on(k: kit.Kit) -> bool {
+    k.pads.lead < k.pads.list.len() && k.pads.list[k.pads.lead].on
+}
+
+fn family_word(f: app.Family) -> str {
+    if f == .Xbox { "Xbox" } else if f == .PlayStation { "PlayStation" } else if f == .Nintendo { "Nintendo" } else if f == .Deck { "Deck" } else { "Generic" }
+}
+
+fn pad_axis(k: kit.Kit, i: u64) -> f32 {
+    if !pad_on(k) || i >= k.pads.list[k.pads.lead].v.len() { 0.0 } else { k.pads.list[k.pads.lead].v[i] }
+}
+
+fn pad_btn(k: kit.Kit, b: u32) -> bool {
+    if !pad_on(k) { return false }
+    let i = 6 + b.to_u64()
+    let v = k.pads.list[k.pads.lead].v
+    i < v.len() && v[i] > 0.5
+}
+
+fn stick_live(x: f32, y: f32) -> bool {
+    x.abs() > STICK_DEAD || y.abs() > STICK_DEAD
+}
+
+fn Game.log_pad(mut g: Game) needs { plat.Plat } {
+    if !pad_on(g.k) {
+        app.log("walk: no pad")
+        return
+    }
+    let p = g.k.pads.list[g.k.pads.lead]
+    app.log("walk: pad detected name=${p.info.name} id=${p.info.id} family=${family_word(p.info.family)} lx=${p.v[0]} ly=${p.v[1]} rx=${p.v[2]} ry=${p.v[3]} lt=${p.v[4]} rt=${p.v[5]} dead=${STICK_DEAD}")
+}
+
+fn Game.note_btn(mut g: Game, on: bool, bit: u32, line: str) needs { plat.Plat } {
+    let was = g.pad_held & bit != 0
+    if on && !was { app.log(line) }
+    if on && !was { g.pad_held = g.pad_held | bit }
+    else if !on && was { g.pad_held = g.pad_held - bit }
+}
+
+fn Game.log_pad_use(mut g: Game) needs { plat.Plat } {
+    if !pad_on(g.k) {
+        if g.pad_logged {
+            app.log("walk: pad lost")
+            g.pad_logged = false
+            g.pad_left_on = false
+            g.pad_right_on = false
+            g.pad_held = 0
+        }
+        return
+    }
+    let lx = pad_axis(g.k, 0)
+    let ly = pad_axis(g.k, 1)
+    let rx = pad_axis(g.k, 2)
+    let ry = pad_axis(g.k, 3)
+    let left_now = stick_live(lx, ly)
+    if left_now && (!g.pad_left_on || (lx - g.pad_lx).abs() > STICK_STEP || (ly - g.pad_ly).abs() > STICK_STEP) {
+        app.log("walk: pad left stick lx=$lx ly=$ly x=${g.hero.body.pos.x} z=${g.hero.body.pos.z}")
+        g.pad_lx = lx
+        g.pad_ly = ly
+        g.pad_left_on = true
+    } else if !left_now && g.pad_left_on {
+        app.log("walk: pad left stick rest")
+        g.pad_lx = 0.0
+        g.pad_ly = 0.0
+        g.pad_left_on = false
+    }
+    let right_now = stick_live(rx, ry)
+    if right_now && (!g.pad_right_on || (rx - g.pad_rx).abs() > STICK_STEP || (ry - g.pad_ry).abs() > STICK_STEP) {
+        app.log("walk: pad right stick rx=$rx ry=$ry")
+        g.pad_rx = rx
+        g.pad_ry = ry
+        g.pad_right_on = true
+    } else if !right_now && g.pad_right_on {
+        app.log("walk: pad right stick rest")
+        g.pad_rx = 0.0
+        g.pad_ry = 0.0
+        g.pad_right_on = false
+    }
+    g.note_btn(pad_btn(g.k, kit.PAD_A), BTN_A, "walk: pad A dodge")
+    g.note_btn(pad_btn(g.k, kit.PAD_B), BTN_B, "walk: pad B backstep")
+    g.note_btn(pad_btn(g.k, kit.PAD_X), BTN_X, "walk: pad X light")
+    g.note_btn(pad_btn(g.k, kit.PAD_Y), BTN_Y, "walk: pad Y heavy")
+    g.note_btn(pad_btn(g.k, kit.PAD_LB), BTN_LB, "walk: pad LB lock")
+    g.note_btn(pad_btn(g.k, kit.PAD_RB), BTN_RB, "walk: pad RB flask")
+    g.note_btn(pad_btn(g.k, kit.PAD_BACK), BTN_BACK, "walk: pad Back rest")
+    g.note_btn(pad_btn(g.k, kit.PAD_L3), BTN_L3, "walk: pad L3 run")
+    g.note_btn(pad_btn(g.k, kit.PAD_START), BTN_START, "walk: pad Start pause")
+    g.note_btn(pad_btn(g.k, kit.PAD_R2), BTN_RT, "walk: pad RT light")
+    g.note_btn(pad_btn(g.k, PAD_R3), BTN_R3, "walk: pad R3 vigor")
+    g.note_btn(pad_btn(g.k, kit.PAD_L2), BTN_LT, "walk: pad LT block/endurance")
+    g.note_btn(pad_btn(g.k, PAD_UP), BTN_UP, "walk: pad Up jump")
+    g.note_btn(pad_btn(g.k, PAD_LEFT), BTN_LEFT, "walk: pad Left unequip")
+    g.note_btn(pad_btn(g.k, PAD_RIGHT), BTN_RIGHT, "walk: pad Right equip")
+}
+
+fn foe_home(i: u64) -> math.Vec3 {
+    if i == 0 { math.Vec3.new(2.4, 0.0, 86.5) }        // 灰港 spawn street
+    else if i == 1 { math.Vec3.new(4.0, 0.0, -146.0) } // 中央车站 plaza
+    else { math.Vec3.new(130.0, 0.0, 101.5) }          // 黑市巷，落在能走近的巷口
+}
+
+fn foe_file(i: u64) -> str {
+    if i == 0 { "souls-cast/rocketbox-military-male-02.glb" }
+    else if i == 1 { "souls-cast/rocketbox-military-female-01.glb" }
+    else { "souls-cast/rocketbox-military-male-01.glb" }
+}
+
+fn foe_label(i: u64) -> str {
+    if i == 0 { "rocketbox-military-male-02" }
+    else if i == 1 { "rocketbox-military-female-01" }
+    else { "rocketbox-military-male-01" }
+}
+
+fn foe_height(i: u64) -> f32 {
+    if i == 0 { 1.81 } else if i == 1 { 1.78 } else { 1.85 }
+}
+
+fn foe_fallback_file(i: u64) -> str {
+    if i == 0 { "souls-cast/Punk.glb" }
+    else if i == 1 { "souls-cast/Witch.glb" }
+    else { "souls-cast/Soldier.glb" }
+}
+
+fn foe_fallback_label(i: u64) -> str {
+    if i == 0 { "quaternius-punk" }
+    else if i == 1 { "quaternius-witch" }
+    else { "quaternius-soldier" }
+}
+
+fn foe_fallback_height(i: u64) -> f32 {
+    if i == 0 { 1.80 } else if i == 1 { 1.78 } else { 1.80 }
+}
+
+fn Game.max_hp(g: Game) -> u32 { 4 + g.vigor }
+
+fn bag_stack(item: str) -> u32 {
+    if item == ITEM_SWORD || item == ITEM_SHIELD { 1 } else if item == ITEM_FLASK { FLASK_MAX } else { STACK_SOULS }
+}
+
+fn hand_word(item: str, empty: str) -> str {
+    if item.is_empty() { empty } else { item.clone() }
+}
+
+fn Game.bag_sync(mut g: Game) {
+    g.flasks = g.bag.count(ITEM_FLASK)
+    g.souls = g.bag.count(ITEM_SOULS)
+}
+
+fn Game.bag_tell(mut g: Game, why: str) needs { plat.Plat } {
+    g.bag_sync()
+    app.log("walk: bag $why sword=${g.bag.count(ITEM_SWORD)} flask=${g.flasks} souls=${g.souls} shield=${g.bag.count(ITEM_SHIELD)}")
+}
+
+fn Game.loadout_tell(mut g: Game, why: str) needs { plat.Plat } {
+    let right = hand_word(g.right_hand, "none")
+    let left = hand_word(g.left_hand, "none")
+    app.log("walk: loadout $why right=$right left=$left")
+}
+
+fn Game.bag_fill(mut g: Game) needs { plat.Plat } {
+    g.bag = logic.Inventory { places: BAG_PLACES, fixed: true }
+    let _ = g.bag.put(ITEM_FLASK, FLASK_MAX, bag_stack(ITEM_FLASK))
+    let _ = g.bag.put(ITEM_SHIELD, 1, bag_stack(ITEM_SHIELD))
+    g.right_hand = ITEM_SWORD
+    g.left_hand = ""
+    g.bag_tell("start")
+    g.loadout_tell("start")
+}
+
+fn Game.try_equip(mut g: Game) needs { plat.Plat } {
+    if g.right_hand.is_empty() && g.bag.count(ITEM_SWORD) > 0 && g.bag_sub(ITEM_SWORD, 1) {
+        g.right_hand = ITEM_SWORD
+        g.bag_tell("equip")
+        g.loadout_tell("equip")
+        return
+    }
+    if g.left_hand.is_empty() && g.bag.count(ITEM_SHIELD) > 0 && g.bag_sub(ITEM_SHIELD, 1) {
+        g.left_hand = ITEM_SHIELD
+        g.bag_tell("equip")
+        g.loadout_tell("equip")
+        return
+    }
+    app.log("walk: loadout equip none")
+}
+
+fn Game.try_unequip(mut g: Game) needs { plat.Plat } {
+    if !g.right_hand.is_empty() && g.bag_add(ITEM_SWORD, 1) {
+        g.right_hand = ""
+        g.bag_tell("unequip")
+        g.loadout_tell("unequip")
+        return
+    }
+    if !g.left_hand.is_empty() && g.bag_add(ITEM_SHIELD, 1) {
+        g.left_hand = ""
+        g.bag_tell("unequip")
+        g.loadout_tell("unequip")
+        return
+    }
+    app.log("walk: loadout unequip none")
+}
+
+fn Game.bag_add(mut g: Game, item: str, n: u32) -> bool {
+    if n == 0 { return true }
+    g.bag.put(item, n, bag_stack(item)) == 0
+}
+
+fn Game.bag_sub(mut g: Game, item: str, n: u32) -> bool {
+    if n == 0 { return true }
+    g.bag.take(item, n)
+}
+
+fn Game.max_stam(g: Game) -> f32 { 80.0 + g.endurance.to_f32() * 20.0 }
+
+fn Game.max_poise(g: Game) -> f32 { POISE_MAX }
+
+fn Game.light_dmg(g: Game) -> u32 {
+    let base = if g.combo >= 2 { 2u32 } else { 1u32 }
+    base + (g.strength - 1)
+}
+
+fn Game.heavy_dmg(g: Game) -> u32 { 2 + (g.strength - 1) }
+
+fn Game.facing_at(g: Game, at: math.Vec3) -> bool {
+    let to = math.Vec3.new(at.x - g.hero.body.pos.x, 0.0, at.z - g.hero.body.pos.z).normalize_or_zero()
+    seq.heading(g.hero.yaw, 0.0).dot(to) > 0.22
+}
+
+fn Game.level_cost(g: Game) -> u32 { 40 + g.rank * 20 }
+
+fn Game.at_fire(g: Game) -> bool {
+    flat_gap(g.hero.body.pos, math.Vec3.new(g.fire_x, 0.0, g.fire_z)) <= FIRE_REACH
+}
+
+fn Game.spend_stam(mut g: Game, cost: f32) -> bool needs { plat.Plat } {
+    if g.stamina + 0.01 < cost {
+        app.log("walk: stamina low ${g.stamina} need $cost")
+        return false
+    }
+    g.stamina -= cost
+    g.stam_rate = 0.0
+    g.stam_logged = g.stamina
+    app.log("walk: stamina ${g.stamina} / ${g.max_stam()} spent $cost")
+    true
+}
+
+fn read_bytes(path: str) -> Vec<u8> needs { plat.Plat } {
+    let ticket = plat.Plat.file_open(path)
+    let n = plat.Plat.file_size(ticket)
+    while n == -1 { n = plat.Plat.file_size(ticket) }
+    if n <= 0 {
+        let empty: Vec<u8> = []
+        let _ = plat.Plat.file_read(ticket, mut empty)
+        return empty
+    }
+    let bytes = Vec.filled(n.to_u64(), 0u8)
+    let _ = plat.Plat.file_read(ticket, mut bytes)
+    bytes
+}
+
+fn load_text(k: kit.Kit, file: str) -> str needs { plat.Plat } {
+    std.text.from_utf8_lossy(read_bytes(k.path(file)))
+}
+
+fn beside_files(k: kit.Kit, file: str, bytes: [u8]) -> Vec<gltf.File> needs { plat.Plat } {
+    let files: Vec<gltf.File> = []
+    let deps = gltf.depends_any(file, bytes) catch { gltf.Error { .. } => { return files } }
+    let folder = std.path.parent(file) ?? ""
+    for dep in deps {
+        let side = if folder.is_empty() { dep.clone() } else { "${folder}/$dep" }
+        let got = read_bytes(k.path(side))
+        if got.len() > 0 { files.push(gltf.File { name: dep.clone(), bytes: got }) }
+    }
+    files
+}
+
+fn load_model(k: kit.Kit, file: str) -> Option<geo.Model> needs { plat.Plat } {
+    let bytes = read_bytes(k.path(file))
+    if bytes.len() == 0 {
+        app.log("walk: missing $file")
+        return .None
+    }
+    let files = beside_files(k, file, bytes)
+    let got = gltf.read_any(file, bytes, gltf.Options { files }) catch { gltf.Error { message } => {
+        app.log("walk: $file: $message")
+        return .None
+    } }
+    for w in got.warnings { app.log("walk: $file: $w") }
+    .Some(got.model)
+}
+
+fn wear_souls(mut k: kit.Kit, mut h: kit.Hero, file: str, name: str, tall: f32, map: str) -> bool needs { rhi.Host, plat.Plat } {
+    let .Some(model) = load_model(k, file) else { return false }
+    let got = cast.adopt(model, name, cast.Adopt { map: map.clone(), height: tall }) catch { cast.Bad { why } => {
+        app.log("walk: adopt $name failed: $why")
+        return false
+    } }
+    app.log("walk: wore $name from $file height=${got.cast.height}")
+    for note in got.notes { app.log("walk: $name: $note") }
+    h.look = kit.Actor.dress(mut k.batch, got.cast)
+    true
+}
+
+fn load_blade(mut k: kit.Kit, file: str) -> u32 needs { rhi.Host, plat.Plat } {
+    let .Some(model) = load_model(k, file) else { return 0 }
+    // Level models do this: glTF files face +Z, Bones and sword.txt face -Z.
+    gltf.turn(mut model)
+    k.batch.add(model)
+}
+
+fn creature_present(k: kit.Kit, file: str) -> bool needs { plat.Plat } {
+    read_bytes(k.path(file)).len() > 0
+}
+
+fn animal_file(i: u64) -> str {
+    if i == 0 { "creatures/Dog.glb" }
+    else if i == 1 { "creatures/Raven.glb" }
+    else if i == 2 { "creatures/Cat.glb" }
+    else { "creatures/Rat.glb" }
+}
+
+fn animal_home(i: u64) -> math.Vec3 {
+    if i == 0 { math.Vec3.new(-5.5, 0.0, 89.0) }
+    else if i == 1 { math.Vec3.new(6.2, 0.0, 87.4) }
+    else if i == 2 { math.Vec3.new(-7.4, 0.0, 94.2) }
+    else { math.Vec3.new(8.0, 0.0, 93.5) }
+}
+
+fn animal_scale(i: u64) -> f32 {
+    // Measured longest axis, then scaled to adult-world animal size.
+    if i == 0 { 0.70 / 7.20 }
+    else if i == 1 { 0.80 / 2.35 }
+    else if i == 2 { 0.50 / 2.58 }
+    else { 0.35 / 2.49 }
+}
+
+fn Game.heavy_cost(g: Game) -> f32 {
+    if g.stamina < g.max_stam() * STAM_LOW { STAM_HEAVY + STAM_HEAVY_LOW } else { STAM_HEAVY }
+}
+
+fn Game.ready_act(g: Game) -> bool {
+    g.stun <= 0.0 && g.recover <= 0.0 && !g.blocking && (g.hero.doing().is_empty() || g.hero.doing() == "block")
+}
+
+fn Game.push_foe_track(mut g: Game) {
+    g.foe_recover.push(0.0)
+    g.foe_swinging.push(0.0)
+}
+
+fn Game.load_creatures(mut g: Game) needs { rhi.Host, plat.Plat } {
+    let manifest = creature_present(g.k, "creatures/MANIFEST.md")
+    if manifest { app.log("walk: creatures manifest found") }
+    else { app.log("walk: creatures manifest absent") }
+    g.animal_mesh = []
+    g.animal_home = []
+    g.animal_yaw = []
+    g.animal_scale = []
+    for i in 0..4u64 {
+        let file = animal_file(i)
+        if !creature_present(g.k, file) {
+            app.log("walk: animal absent $file")
+            continue
+        }
+        let mesh = load_blade(mut g.k, file)
+        if mesh == 0 {
+            app.log("walk: animal failed $file")
+            continue
+        }
+        let home = animal_home(i)
+        let y = g.level.height(home.x, home.z)
+        g.animal_mesh.push(mesh)
+        g.animal_home.push(math.Vec3.new(home.x, y, home.z))
+        g.animal_yaw.push(0.4 * i.to_f32())
+        g.animal_scale.push(animal_scale(i))
+        app.log("walk: animal loaded $file scale=${animal_scale(i)} at x=${home.x} z=${home.z}")
+    }
+    g.monster_mesh = 0
+    g.monster_on = false
+    g.monster_hp = 0
+    g.giant_mesh = 0
+    g.giant_i = 99
+    g.boss_i = 99
+    g.reset_boss()
+    g.load_mapped_monster("creatures/Werewolf.glb", "creatures/Werewolf.map", "werewolf", 2.05, math.Vec3.new(-9.0, 0.0, 80.0))
+    g.load_mapped_monster("creatures/ForestMonster.glb", "creatures/ForestMonster.map", "forest-monster", 1.75, math.Vec3.new(8.5, 0.0, -148.0))
+    g.load_giant_rat()
+    if !manifest && g.animal_mesh.len() == 0 && !g.monster_on && g.giant_mesh == 0 {
+        app.log("walk: creatures absent, continue")
+    }
+}
+
+fn Game.load_mapped_monster(mut g: Game, file: str, map_file: str, label: str, tall: f32, home: math.Vec3) needs { rhi.Host, plat.Plat } {
+    if !creature_present(g.k, file) {
+        app.log("walk: monster absent $file")
+        return
+    }
+    let map = if creature_present(g.k, map_file) { load_text(g.k, map_file) } else { "" }
+    let foe = kit.Hero.cast(mut g.k, mut g.level.world, "knight", cast.Options { height: tall }, math.Vec3.ZERO, 3.14)
+    foe.who = 9 + g.foes.len().to_u32()
+    foe.walk = 1.9
+    foe.run = 3.4
+    if wear_souls(mut g.k, mut foe, file, label, tall, map) {
+        if label == "werewolf" { teach_boss(mut foe) } else { teach_foe(mut foe) }
+        g.foes.push(foe)
+        g.foe_hp.push(ENEMY_HP + 2)
+        g.foe_rest.push(0.8)
+        g.foe_safe.push(0.0)
+        g.push_foe_track()
+        if label == "werewolf" { g.boss_i = g.foes.len() - 1 }
+        g.monster_on = true
+        app.log("walk: monster hostile $file")
+    } else {
+        app.log("walk: monster adopt failed $file")
+        let mesh = load_blade(mut g.k, file)
+        if mesh > 0 {
+            foe.hidden = true
+            if label == "werewolf" { teach_boss(mut foe) } else { teach_foe(mut foe) }
+            g.foes.push(foe)
+            g.foe_hp.push(ENEMY_HP + 2)
+            g.foe_rest.push(0.8)
+            g.foe_safe.push(0.0)
+            g.push_foe_track()
+            if label == "werewolf" { g.boss_i = g.foes.len() - 1 }
+            g.monster_mesh = mesh
+            g.monster_on = true
+            app.log("walk: monster mesh $file, shown without adopt")
+        }
+    }
+    let _ = home
+}
+
+fn Game.load_giant_rat(mut g: Game) needs { rhi.Host, plat.Plat } {
+    let file = "creatures/GiantRat.glb"
+    if !creature_present(g.k, file) {
+        app.log("walk: monster absent $file")
+        return
+    }
+    let mesh = load_blade(mut g.k, file)
+    if mesh == 0 {
+        app.log("walk: monster failed $file")
+        return
+    }
+    let foe = kit.Hero.cast(mut g.k, mut g.level.world, "knight", cast.Options { height: 1.4 }, math.Vec3.ZERO, 3.14)
+    foe.who = 12
+    foe.walk = 2.1
+    foe.run = 3.6
+    foe.hidden = true
+    teach_foe(mut foe)
+    g.foes.push(foe)
+    g.foe_hp.push(ENEMY_HP + 1)
+    g.foe_rest.push(0.8)
+    g.foe_safe.push(0.0)
+    g.push_foe_track()
+    g.giant_mesh = mesh
+    g.giant_scale = 1.60 / 25.62
+    g.giant_i = g.foes.len() - 1
+    g.monster_on = true
+    app.log("walk: monster hostile $file scale=${g.giant_scale} shown as GLB")
+}
+
+fn monster_home(i: u64) -> math.Vec3 {
+    if i == 0 { math.Vec3.new(-9.0, 0.0, 80.0) }
+    else if i == 1 { math.Vec3.new(8.5, 0.0, -148.0) }
+    else { math.Vec3.new(126.0, 0.0, 104.0) }
+}
+
+fn Game.spawn_creatures(mut g: Game) needs { plat.Plat } {
+    let extra = g.foes.len() - FOE_N
+    for n in 0..extra {
+        let i = FOE_N + n
+        let home = monster_home(n)
+        let y = g.level.height(home.x, home.z)
+        g.foes[i].place(mut g.level.world, math.Vec3.new(home.x, y, home.z), 3.14)
+        g.foe_hp[i] = if i == g.giant_i { ENEMY_HP + 1 } else { ENEMY_HP + 2 }
+        if i < g.foe_recover.len() { g.foe_recover[i] = 0.0 }
+        if i < g.foe_swinging.len() { g.foe_swinging[i] = 0.0 }
+        if i == g.boss_i { g.reset_boss() }
+        app.log("walk: monster $i at x=${home.x} y=$y z=${home.z}")
+    }
+}
+
+fn Game.draw_creatures(mut g: Game) {
+    for i in 0..g.animal_mesh.len() {
+        let home = g.animal_home[i]
+        let bob = (g.k.ticks.to_f32() * 0.03 + i.to_f32()).sin() * 0.35
+        let at = math.Vec3.new(home.x + bob, home.y, home.z + bob * 0.4)
+        let scale = if i < g.animal_scale.len() { g.animal_scale[i] } else { 1.0 }
+        let pose = math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(g.animal_yaw[i]), at)
+            .mul(math.Mat4.from_scale(math.Vec3.new(scale, scale, scale)))
+        g.k.batch.push(g.animal_mesh[i], pose)
+    }
+    if g.monster_mesh > 0 {
+        let pose = math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(3.14), g.monster_at)
+        g.k.batch.push(g.monster_mesh, pose)
+    }
+    if g.giant_mesh > 0 && g.giant_i < g.foes.len() && g.foe_hp[g.giant_i] > 0 {
+        let at = g.foes[g.giant_i].body.pos
+        let pose = math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(g.foes[g.giant_i].yaw), at)
+            .mul(math.Mat4.from_scale(math.Vec3.new(g.giant_scale, g.giant_scale, g.giant_scale)))
+        g.k.batch.push(g.giant_mesh, pose)
+    }
+}
+
+fn teach_hero(mut h: kit.Hero) needs { plat.Plat } {
+    h.learn_whole("roll", "roll", false)
+    h.learn_whole("dodge", "dodge", false)
+    h.learn_whole("light", kit.SLASH, false)
+    h.learn_whole("heavy", HEAVY_SWING, false)
+    h.learn_whole("block", "guard", true)
+    h.learn_whole("hurt", "hit", false)
+    h.learn_whole("dead", "death", true)
+}
+
+fn teach_foe(mut h: kit.Hero) needs { plat.Plat } {
+    h.learn_whole("light", "punch", false)
+    h.learn_whole("hurt", "hit", false)
+    h.learn_whole("dead", "death", true)
+    h.look.behind = .Outline
+    h.look.line = math.Vec3.new(1.0, 0.28, 0.16)
+}
+
+fn teach_boss(mut h: kit.Hero) needs { plat.Plat } {
+    h.learn_whole("slash", BOSS_SLASH, false)
+    h.learn_whole("heavy", BOSS_HEAVY, false)
+    h.learn_whole("hurt", "hit", false)
+    h.learn_whole("dead", "death", true)
+    h.look.behind = .Outline
+    h.look.line = math.Vec3.new(1.0, 0.28, 0.16)
+}
+
+fn Game.reset_boss(mut g: Game) {
+    g.boss_phase = 1
+    g.boss_phase_logged = false
+    g.boss_heavy = false
+    g.boss_stage = 0
+    g.boss_clock = 0.0
+    g.boss_next_heavy = false
+}
+
+fn Game.foe_cap(g: Game, i: u64) -> u32 {
+    if i < FOE_N { ENEMY_HP }
+    else if i == g.giant_i { ENEMY_HP + 1 }
+    else { ENEMY_HP + 2 }
+}
+
+fn Game.boss_windup(g: Game) -> f32 {
+    let base = if g.boss_heavy { BOSS_HEAVY_WINDUP } else { BOSS_SLASH_WINDUP }
+    if g.boss_phase >= 2 { base * 0.72 } else { base }
+}
+
+fn Game.boss_strike_len(g: Game) -> f32 { if g.boss_heavy { BOSS_HEAVY_STRIKE } else { BOSS_SLASH_STRIKE } }
+
+fn Game.boss_recover_len(g: Game) -> f32 { if g.boss_heavy { BOSS_HEAVY_RECOVER } else { BOSS_SLASH_RECOVER } }
+
+fn Game.boss_dmg(g: Game) -> u32 { if g.boss_heavy { BOSS_HEAVY_DMG } else { BOSS_SLASH_DMG } }
+
+fn Game.boss_reach(g: Game) -> f32 { if g.boss_heavy { BOSS_HEAVY_REACH } else { BOSS_SLASH_REACH } }
+
+fn Game.boss_name(g: Game) -> str { if g.boss_heavy { "heavy" } else { "slash" } }
+
+fn Game.note_boss_phase(mut g: Game, i: u64) needs { plat.Plat } {
+    if i != g.boss_i || g.boss_phase_logged { return }
+    let cap = g.foe_cap(i)
+    if g.foe_hp[i] > 0 && g.foe_hp[i] * 2 <= cap {
+        g.boss_phase = 2
+        g.boss_phase_logged = true
+        app.log("walk: boss phase 2")
+    }
+}
+
+fn blade_pose_at(h: kit.Hero, alpha: f32, mesh_tall: f32, want: f32, thick: f32, grip_at: math.Vec3) -> math.Mat4 {
+    // Fallback for the old meshes: move the measured handle to the origin, then scale.
+    // Call only after Hero.draw. No hold translation.
+    let scale = want / mesh_tall
+    h.grip(alpha)
+        .mul(math.Mat4.from_scale(math.Vec3.new(scale, scale, scale * thick)))
+        .mul(math.Mat4.from_translation(grip_at.scale(-1.0)))
+}
+
+fn seated_pose(h: kit.Hero, alpha: f32) -> math.Mat4 {
+    // Grip GLB already has the handle at the origin and +Y along the blade.
+    // Same as start_top: Hero.grip after draw. Origin stays put. Rotate only around +Y to show the face.
+    h.grip(alpha).mul(math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(BLADE_FACE), math.Vec3.ZERO))
+}
+
+/// Left fist, Bones equivalent of Hero.grip: anim.HAND is the left hand.
+/// Call after Hero.draw. +Y points forward out of the left fist.
+/// Mirror of Hero.grip: stand * joint(HAND) * rotate_x(-90) * translate(-0.07, 0, 0).
+fn left_grip(h: kit.Hero, alpha: f32) -> math.Mat4 {
+    h.stand(alpha).mul(h.look.joint(anim.HAND)).mul(math.Mat4.from_rotation_translation(math.Quat.from_rotation_x(-std.f32.HALF_PI), math.Vec3.new(-0.07, 0.0, 0.0)))
+}
+
+/// Move the turned rear grip to the origin, then hang that origin on the left fist.
+fn shield_pose(h: kit.Hero, alpha: f32) -> math.Mat4 {
+    left_grip(h, alpha).mul(math.Mat4.from_translation(math.Vec3.new(-SHIELD_GRIP_X, -SHIELD_GRIP_Y, -SHIELD_GRIP_Z)))
+}
+
+fn make_foe(mut k: kit.Kit, mut world: phys.World, i: u64, map: str) -> kit.Hero needs { rhi.Host, plat.Plat } {
+    let foe = kit.Hero.cast(mut k, mut world, "knight", cast.Options { height: foe_height(i) }, math.Vec3.ZERO, 3.14)
+    foe.who = 2 + i.to_u32()
+    foe.walk = 1.7
+    foe.run = 3.2
+    let file = foe_file(i)
+    let label = foe_label(i)
+    // Military Rocketbox GLBs already use Bones joint names. Empty map; do not pass quaternius.map or the Bip01 .map.
+    if !wear_souls(mut k, mut foe, file, label, foe_height(i), "") {
+        app.log("walk: foe $i military adopt failed, fallback Quaternius")
+        if !wear_souls(mut k, mut foe, foe_fallback_file(i), foe_fallback_label(i), foe_fallback_height(i), map) {
+            app.log("walk: foe $i stays on Bones knight")
+        }
+    }
+    teach_foe(mut foe)
+    foe.look.hold(-1.0, 1.0)
+    foe
+}
+
+pub fn init() -> Game needs { rhi.Host, plat.Plat } {
+    let k = kit.Kit.open(kit.KitDesc {
+        title: "废土行者", tagline: "手柄优先：灰港街上的魂类战斗", assets: "games/theword_walk/assets"
+        camera: "orbit distance 5.8 height 1.55 pitch -11 recenter 3.2 follow 0.10 follow_y 0.16 turn 0.55 lead 0.18 lead_max 1.2 speed_distance 0.9 speed_fov 8 fast 6.2 pull_in 0.08 ease_out 0.45", song: .Some(mixer.SongDesc { mood: .Calm })
+    })
+    k.bind("run", "奔跑", app.KEY_LSHIFT, kit.PAD_L3)
+    k.bind("dodge", "翻滚", app.KEY_SPACE, kit.PAD_A)
+    k.bind("backstep", "后撤", app.KEY_C, kit.PAD_B)
+    k.bind("light", "轻击", app.KEY_J, kit.PAD_X)
+    k.bind("light_rt", "轻击", app.KEY_U, kit.PAD_R2)
+    k.bind("heavy", "重击", app.KEY_K, kit.PAD_Y)
+    k.bind("lock", "锁定", app.KEY_Q, kit.PAD_LB)
+    k.bind("flask", "药瓶", app.KEY_F, kit.PAD_RB)
+    k.bind("rest", "休息", app.KEY_E, kit.PAD_BACK)
+    k.bind("block", "格挡", app.KEY_LCTRL, kit.PAD_L2)
+    k.bind("level_vigor", "加生命", app.KEY_1, PAD_R3)
+    k.bind("level_endurance", "加耐力", app.KEY_2, kit.PAD_L2)
+    k.bind("level_strength", "加力量", app.KEY_3, PAD_GUIDE)
+    k.bind("jump", "跳跃", app.KEY_V, PAD_UP)
+    k.bind("unequip", "卸下", app.KEY_4, PAD_LEFT)
+    k.bind("equip", "装备", app.KEY_5, PAD_RIGHT)
+    k.hits("")
+    k.ready()
+    k.frame.lamps_yield = true
+    k.sound("step", "soft footstep on gravel")
+    k.sound("jump", "jump")
+    k.sound("roll", "whoosh")
+    k.sound("swing", "sword")
+    k.sound("hurt", "hurt")
+    let l = kit.Level.open(k, "world_wasteland_city")
+    let qmap = load_text(k, "souls-cast/quaternius.map")
+    let h = kit.Hero.cast(mut k, mut l.world, "explorer", cast.Options { height: PLAYER_TALL }, math.Vec3.ZERO, 0.0)
+    h.who = ME
+    h.walk = WALK_SPEED
+    h.run = RUN_SPEED
+    // Rocketbox GLB already uses Bones joint names. Do not pass the Bip01 .map or quaternius.map.
+    if !wear_souls(mut k, mut h, "souls-cast/rocketbox-male-adult-02.glb", "rocketbox-male-adult-02", PLAYER_TALL, "") {
+        app.log("walk: rocketbox adopt failed, fallback Adventurer")
+        if !wear_souls(mut k, mut h, "souls-cast/Adventurer.glb", "quaternius-adventurer", 1.78, qmap) {
+            app.log("walk: player stays on Bones explorer")
+        }
+    }
+    teach_hero(mut h)
+    h.look.hold(-1.0, 1.0)
+    let foes: Vec<kit.Hero> = []
+    let foe_hp: Vec<u32> = []
+    let foe_rest: Vec<f32> = []
+    let foe_safe: Vec<f32> = []
+    for i in 0..FOE_N {
+        foes.push(make_foe(mut k, mut l.world, i, qmap))
+        foe_hp.push(ENEMY_HP)
+        foe_rest.push(0.8)
+        foe_safe.push(0.0)
+    }
+    let foe_recover: Vec<f32> = []
+    let foe_swinging: Vec<f32> = []
+    for _ in 0..FOE_N {
+        foe_recover.push(0.0)
+        foe_swinging.push(0.0)
+    }
+    let blade_seated = true
+    let blade = load_blade(mut k, "souls-cast/HeavySword-grip.glb")
+    if blade == 0 {
+        blade_seated = false
+        blade = load_blade(mut k, "souls-cast/HeavySword.glb")
+        app.log("walk: HeavySword-grip missing, fallback HeavySword.glb")
+    } else { app.log("walk: loaded souls-cast/HeavySword-grip.glb") }
+    if blade == 0 { app.log("walk: HeavySword missing, player has no blade") }
+    let axe_seated = true
+    let axe = load_blade(mut k, "souls-cast/Axe-grip.glb")
+    if axe == 0 {
+        axe_seated = false
+        axe = load_blade(mut k, "souls-cast/Axe.glb")
+        app.log("walk: Axe-grip missing, fallback Axe.glb")
+    } else { app.log("walk: loaded souls-cast/Axe-grip.glb") }
+    let bone_blade = load_blade(mut k, "souls-cast/Skeleton_Blade.gltf")
+    let shield = load_blade(mut k, "souls-cast/KiteShield.glb")
+    if shield == 0 { app.log("walk: KiteShield missing, block has no shield") } else { app.log("walk: loaded souls-cast/KiteShield.glb") }
+    let g = Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, foe_recover, foe_swinging, blade, axe, bone_blade, shield, blade_seated, axe_seated }
+    g.load_creatures()
+    g
+}
+
+fn Game.spawn_hero(mut g: Game) {
+    let (spawn, yaw) = g.level.spawn_of("player")
+    let pos = if g.rested { math.Vec3.new(g.fire_x, 0.0, g.fire_z + 3.0) } else { spawn }
+    let y = g.level.height(pos.x, pos.z)
+    g.hero.place(mut g.level.world, math.Vec3.new(pos.x, y, pos.z), yaw)
+    g.k.rig.face(yaw, g.tilt)
+}
+
+fn Game.spawn_foes(mut g: Game) needs { plat.Plat } {
+    for i in 0..FOE_N {
+        let home = foe_home(i)
+        let y = g.level.height(home.x, home.z)
+        g.foes[i].place(mut g.level.world, math.Vec3.new(home.x, y, home.z), 3.14)
+        g.foe_hp[i] = ENEMY_HP
+        g.foe_rest[i] = 0.8
+        g.foe_safe[i] = 0.0
+        if i < g.foe_recover.len() { g.foe_recover[i] = 0.0 }
+        if i < g.foe_swinging.len() { g.foe_swinging[i] = 0.0 }
+        app.log("walk: foe $i at x=${home.x} y=$y z=${home.z} height=${g.foes[i].look.height()}")
+    }
+}
+
+pub fn Game.restart(mut g: Game) needs { plat.Plat } {
+    g.spawn_hero()
+    g.level.reset()
+    g.spawn_foes()
+    g.spawn_creatures()
+    g.stride = 0.0
+    g.here = WILD
+    g.rolled = 9.0
+    g.backed = 9.0
+    g.safe = 0.0
+    g.hp = g.max_hp()
+    g.stamina = g.max_stam()
+    g.stam_logged = g.stamina
+    g.bag_fill()
+    g.run_logged = false
+    g.running_now = false
+    g.cam_hold = math.Vec3.ZERO
+    g.cam_held = false
+    g.stun = 0.0
+    g.jumping = false
+    g.jump_from = 0.0
+    g.jump_peak = 0.0
+    g.poise = g.max_poise()
+    g.poise_wait = 0.0
+    g.stam_rate = 0.0
+    g.recover = 0.0
+    g.was_striking = false
+    g.last_swing_heavy = false
+    g.combo = 0
+    g.combo_window = 0.0
+    g.swing_phase = 0
+    g.blocking = false
+    g.block_logged = false
+    g.parry = rule.Window { before: 10, best: 3 }
+    g.parry_foe = 99
+    g.riposte = 0.0
+    g.parry_hud = 0.0
+    g.reset_boss()
+    if g.hero.doing() == "block" { g.hero.stop() }
+    g.locked = false
+    g.lock_i = 0
+    g.light_armed = false
+    g.heavy_armed = false
+    g.dead_wait = 0.0
+}
+
+fn Game.terrain_hit(g: Game, h: geo.Hit) -> bool {
+    // Heightfield hits are GRASS, or a point sitting on level.height with an upward normal.
+    if h.ground == geo.GRASS { return true }
+    let gh = g.level.height(h.pos.x, h.pos.z)
+    (h.pos.y - gh).abs() < 0.45 && h.nrm.y > 0.55
+}
+
+fn Game.cam_hit(g: Game, from: math.Vec3, to: math.Vec3) -> Option<f32> {
+    let d = to.sub(from)
+    let len = d.length()
+    if len < 0.05 { return .None }
+    let dir = d.scale(1.0 / len)
+    let f = phys.Filter { skip: g.hero.body.body, movers: false }
+    let gone = 0.0
+    for _ in 0..8u32 {
+        if gone >= len - 0.02 { return .None }
+        let .Some(h) = g.level.world.ray(from.add(dir.scale(gone)), dir, len - gone, f) else { return .None }
+        let t = gone + h.t
+        if g.terrain_hit(h) {
+            gone = t + 0.04
+            continue
+        }
+        return Option.Some(t)
+    }
+    .None
+}
+
+fn Game.cam_pull(g: Game, chest: math.Vec3, eye: math.Vec3) -> math.Vec3 {
+    let d = eye.sub(chest)
+    let len = d.length()
+    if len < 0.05 { return eye }
+    let dir = d.scale(1.0 / len)
+    if g.cam_hit(chest, eye) is .Some(t) {
+        let keep = if t > 0.55 { t - 0.35 } else { 0.45 }
+        chest.add(dir.scale(keep))
+    } else { eye }
+}
+
+fn Game.cam_clear(g: Game, chest: math.Vec3, eye: math.Vec3) -> f32 {
+    let len = eye.sub(chest).length()
+    if g.cam_hit(chest, eye) is .Some(t) { t } else { len }
+}
+
+fn cam_at(feet: math.Vec3, yaw: f32, dist: f32, high: f32) -> math.Vec3 {
+    // heading(yaw) looks along the hero's facing. The chase camera sits behind that facing.
+    let ahead = seq.heading(yaw, 0.0)
+    math.Vec3.new(feet.x - ahead.x * dist, feet.y + high, feet.z - ahead.z * dist)
+}
+
+fn shape_stick(m: math.Vec2) -> math.Vec2 {
+    let mag = (m.x * m.x + m.y * m.y).sqrt()
+    if mag < 0.001 { return m }
+    let t = mag.min(1.0)
+    let shaped = t * (0.42 + 0.58 * t)
+    math.Vec2.new(m.x * shaped / mag, m.y * shaped / mag)
+}
+
+fn pad_stick_len(k: kit.Kit) -> f32 {
+    let lx = pad_axis(k, 0)
+    let ly = pad_axis(k, 1)
+    (lx * lx + ly * ly).sqrt()
+}
+
+fn Game.move_seen(g: Game) -> math.Vec3 {
+    // Walk with the camera the player actually sees. Stick-up / W goes from the eye through the player, away from the camera.
+    // Do not fall back to Kit.move_world(): that uses rig.heading() and can disagree with the seen eye after keep_shot.
+    let m = shape_stick(g.k.move_stick())
+    let eye = g.k.view.eye
+    let at = g.hero.body.pos
+    let fx = at.x - eye.x
+    let fz = at.z - eye.z
+    let len = (fx * fx + fz * fz).sqrt()
+    let forward = if len < 0.05 { seq.heading(g.hero.yaw, 0.0) } else { math.Vec3.new(fx / len, 0.0, fz / len) }
+    let right = math.Vec3.new(-forward.z, 0.0, forward.x)
+    forward.scale(m.y).add(right.scale(m.x))
+}
+
+fn Game.keep_shot(mut g: Game) needs { plat.Plat } {
+    let feet = g.hero.body.pos
+    let chest = feet.add(math.Vec3.new(0.0, 1.35, 0.0))
+    let rig_eye = g.k.view.eye
+    let eye = g.cam_pull(chest, rig_eye)
+    let ground = if feet.y < -0.4 { feet.y } else { g.level.height(eye.x, eye.z) }
+    // On a slope the chase eye sits well above ground+1.25 one frame and under it the next.
+    // Only lift when the eye is actually in or just under the dirt.
+    let buried = eye.y < ground - 0.35
+    let flat = math.Vec3.new(eye.x - feet.x, 0.0, eye.z - feet.z)
+    let dist = flat.length()
+    let ahead = chest.add(seq.heading(g.hero.yaw, 0.0).scale(5.0))
+    let blocked = g.cam_hit(chest, rig_eye).is_some()
+    let wall_ahead = g.cam_hit(chest, ahead).is_some()
+    let cramped = dist < 2.0 || buried || blocked
+    if !cramped {
+        // Clear chase: film() already restored the orbit rig. Do not keep a pulled-in override.
+        if g.cam_held {
+            app.log("walk: cam release dist=${flat_gap(rig_eye, feet)}")
+            g.cam_held = false
+        }
+        g.cam_hold = rig_eye
+        if g.k.ticks % 10 == 0 {
+            app.log("walk: cam x=${rig_eye.x} y=${rig_eye.y} z=${rig_eye.z} feet=${feet.x} ${feet.y} ${feet.z} dist=${flat_gap(rig_eye, feet)} wall=${wall_ahead} blocked=${blocked}")
+        }
+        return
+    }
+    g.cam_held = true
+    let placed = if blocked && wall_ahead {
+        let side_l = g.cam_pull(chest, cam_at(feet, g.hero.yaw + 1.22, 5.6, 2.35))
+        let side_r = g.cam_pull(chest, cam_at(feet, g.hero.yaw - 1.22, 5.6, 2.35))
+        let side = if g.cam_clear(chest, side_l) >= g.cam_clear(chest, side_r) { side_l } else { side_r }
+        if g.cam_clear(chest, side) >= 2.8 { side } else { g.cam_pull(chest, cam_at(feet, g.hero.yaw, 4.0, 2.8)) }
+    } else if dist < 2.0 || buried {
+        let back = if dist > 0.05 { flat.normalize_or_zero() } else { seq.heading(g.hero.yaw + std.f32.PI, 0.0) }
+        let away = if dist < 2.0 { 3.4 } else { dist.max(3.0) }
+        let lifted = math.Vec3.new(feet.x + back.x * away, std.f32.max(ground + 1.25, feet.y + 2.7), feet.z + back.z * away)
+        g.cam_pull(chest, lifted)
+    } else { eye }
+    let settled = g.cam_pull(chest, placed)
+    if g.cam_hold.x == 0.0 && g.cam_hold.y == 0.0 && g.cam_hold.z == 0.0 { g.cam_hold = rig_eye }
+    g.cam_hold = g.cam_hold.mix(settled, 0.28)
+    g.k.view = seq.View.look(g.cam_hold, chest, g.k.view.fov)
+    if g.k.ticks % 10 == 0 {
+        app.log("walk: cam x=${g.cam_hold.x} y=${g.cam_hold.y} z=${g.cam_hold.z} feet=${feet.x} ${feet.y} ${feet.z} dist=${flat_gap(g.cam_hold, feet)} wall=${wall_ahead} blocked=${blocked}")
+    }
+}
+
+fn Game.living_foes(g: Game) -> u32 {
+    let n: u32 = 0
+    for i in 0..g.foe_hp.len() { if g.foe_hp[i] > 0 { n += 1 } }
+    n
+}
+
+fn Game.nearest_living(g: Game, from: math.Vec3, reach: f32) -> Option<u64> {
+    let best: Option<u64> = .None
+    let gap = reach
+    for i in 0..g.foes.len() {
+        if g.foe_hp[i] == 0 { continue }
+        let d = flat_gap(from, g.foes[i].body.pos)
+        if d < gap {
+            gap = d
+            best = .Some(i)
+        }
+    }
+    best
+}
+
+fn Game.lock_target(g: Game) -> Option<u64> {
+    if g.locked && g.lock_i < g.foes.len() && g.foe_hp[g.lock_i] > 0 { .Some(g.lock_i) } else { .None }
+}
+
+fn Game.face_lock(mut g: Game) {
+    let .Some(i) = g.lock_target() else { return }
+    let to = g.foes[i].body.pos
+    g.hero.yaw += seq.wrap(seq.yaw_of(to.sub(g.hero.body.pos)) - g.hero.yaw).clamp(-0.18, 0.18)
+    let yaw = seq.yaw_of(to.sub(g.hero.body.pos))
+    g.k.rig.face(yaw, g.tilt)
+}
+
+pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
+    if g.k.ticks == 1 { g.restart() }
+    if g.hp == 0 {
+        g.dead_wait += kit.TICK
+        g.hero.rest()
+        for i in 0..g.foes.len() {
+            if g.foe_hp[i] > 0 { g.foes[i].step(mut g.level.world, math.Vec3.ZERO, false, false, true) }
+            else { g.foes[i].rest() }
+        }
+        g.level.step(mut g.k, g.hero.body.pos)
+        if g.dead_wait > 1.6 {
+            app.log("walk: restart after death at ${g.last_place} drop=${g.drop_souls}")
+            g.restart()
+        }
+        return
+    }
+    if g.drop_on && flat_gap(g.hero.body.pos, math.Vec3.new(g.drop_x, 0.0, g.drop_z)) <= DROP_REACH {
+        let _ = g.bag_add(ITEM_SOULS, g.drop_souls)
+        g.bag_sync()
+        app.log("walk: recovered souls ${g.drop_souls} now=${g.souls}")
+        g.bag_tell("recover")
+        g.drop_on = false
+        g.drop_souls = 0
+    }
+    if g.k.actions.pressed("equip") { g.try_equip() }
+    if g.k.actions.pressed("unequip") { g.try_unequip() }
+    if g.k.actions.pressed("flask") {
+        if g.bag.count(ITEM_FLASK) == 0 { app.log("walk: flask empty") }
+        else if g.hp >= g.max_hp() { app.log("walk: flask unused hp full ${g.hp}") }
+        else if !g.hero.doing().is_empty() { app.log("walk: flask busy ${g.hero.doing()}") }
+        else if g.bag_sub(ITEM_FLASK, 1) {
+            let healed = g.hp + FLASK_HEAL
+            g.hp = if healed > g.max_hp() { g.max_hp() } else { healed }
+            g.bag_sync()
+            app.log("walk: flask hp=${g.hp} left=${g.flasks}")
+            g.bag_tell("flask")
+        }
+    }
+    if g.k.actions.pressed("rest") {
+        if !g.at_fire() { app.log("walk: rest needs bonfire x=${g.hero.body.pos.x} z=${g.hero.body.pos.z}") }
+        else {
+            g.rested = true
+            g.hp = g.max_hp()
+            g.stamina = g.max_stam()
+            g.stam_logged = g.stamina
+            let flasks_had = g.bag.count(ITEM_FLASK)
+            if flasks_had < FLASK_MAX { let _ = g.bag_add(ITEM_FLASK, FLASK_MAX - flasks_had) }
+            g.bag_sync()
+            g.poise = g.max_poise()
+            g.spawn_foes()
+            g.spawn_creatures()
+            app.log("walk: rested at bonfire souls=${g.souls} rank=${g.rank} hp=${g.hp} stam=${g.stamina} flasks=${g.flasks}")
+            g.bag_tell("rest")
+        }
+    }
+    let want_level = g.k.actions.pressed("level_vigor") || g.k.actions.pressed("level_strength") || (g.k.actions.pressed("level_endurance") && (g.at_fire() || !g.k.actions.held("block")))
+    if want_level {
+        if !g.at_fire() { app.log("walk: level needs bonfire") }
+        else if g.bag.count(ITEM_SOULS) < g.level_cost() { app.log("walk: level needs ${g.level_cost()} souls have ${g.souls}") }
+        else if g.k.actions.pressed("level_vigor") {
+            let _ = g.bag_sub(ITEM_SOULS, g.level_cost())
+            g.vigor += 1
+            g.rank += 1
+            g.hp = g.max_hp()
+            g.bag_sync()
+            app.log("walk: level vigor=${g.vigor} rank=${g.rank} souls=${g.souls} hp=${g.hp}")
+            g.bag_tell("level")
+        } else if g.k.actions.pressed("level_strength") {
+            let _ = g.bag_sub(ITEM_SOULS, g.level_cost())
+            g.strength += 1
+            g.rank += 1
+            g.bag_sync()
+            app.log("walk: level strength=${g.strength} rank=${g.rank} souls=${g.souls}")
+            g.bag_tell("level")
+        } else {
+            let _ = g.bag_sub(ITEM_SOULS, g.level_cost())
+            g.endurance += 1
+            g.rank += 1
+            g.stamina = g.max_stam()
+            g.stam_logged = g.stamina
+            g.bag_sync()
+            app.log("walk: level endurance=${g.endurance} rank=${g.rank} souls=${g.souls} stam=${g.stamina}")
+            g.bag_tell("level")
+        }
+    }
+    g.rolled += kit.TICK
+    g.backed += kit.TICK
+    g.riposte = (g.riposte - kit.TICK).max(0.0)
+    g.parry_hud = (g.parry_hud - kit.TICK).max(0.0)
+    g.safe = (g.safe - kit.TICK).max(0.0)
+    let stun_was = g.stun
+    g.stun = (g.stun - kit.TICK).max(0.0)
+    if stun_was > 0.0 && g.stun == 0.0 && g.poise <= 0.0 { g.poise = g.max_poise() }
+    let recover_was = g.recover
+    g.recover = (g.recover - kit.TICK).max(0.0)
+    let combo_window_was = g.combo_window
+    g.combo_window = (g.combo_window - kit.TICK).max(0.0)
+    if recover_was > 0.0 && g.recover == 0.0 && !g.last_swing_heavy && g.combo == 1 {
+        g.combo_window = COMBO_WINDOW
+        app.log("walk: combo window ${g.combo_window}")
+    }
+    if recover_was > 0.0 && g.recover == 0.0 && g.combo >= 2 { g.combo = 0 }
+    if combo_window_was > 0.0 && g.combo_window == 0.0 && g.combo == 1 { g.combo = 0 }
+    g.poise_wait = (g.poise_wait - kit.TICK).max(0.0)
+    if g.poise_wait == 0.0 && g.stun == 0.0 && g.poise < g.max_poise() {
+        g.poise = (g.poise + POISE_REGEN * kit.TICK).min(g.max_poise())
+    }
+    for i in 0..g.foes.len() {
+        g.foe_rest[i] = (g.foe_rest[i] - kit.TICK).max(0.0)
+        g.foe_safe[i] = (g.foe_safe[i] - kit.TICK).max(0.0)
+        if i < g.foe_recover.len() { g.foe_recover[i] = (g.foe_recover[i] - kit.TICK).max(0.0) }
+    }
+    if g.k.actions.pressed("lock") {
+        if g.nearest_living(g.hero.body.pos, LOCK_REACH) is .Some(i) {
+            if g.locked && g.lock_i == i { g.locked = false; app.log("walk: lock off") }
+            else { g.locked = true; g.lock_i = i; app.log("walk: lock on $i") }
+        } else { g.locked = false }
+    }
+    if g.locked {
+        if g.lock_i >= g.foes.len() || g.foe_hp[g.lock_i] == 0 || flat_gap(g.hero.body.pos, g.foes[g.lock_i].body.pos) > LOCK_REACH + 2.0 {
+            g.locked = false
+        }
+    }
+    let go_in = g.move_seen()
+    let striking_now = g.hero.doing() == "light" || g.hero.doing() == "heavy"
+    if g.was_striking && !striking_now && g.stun <= 0.0 {
+        g.recover = if g.last_swing_heavy { HEAVY_RECOVER } else { LIGHT_RECOVER }
+        if g.swing_phase < 3 {
+            g.swing_phase = 3
+            if g.last_swing_heavy { app.log("walk: swing heavy recover") } else { app.log("walk: swing light recover") }
+        }
+        app.log("walk: swing recover ${g.recover}")
+        if g.last_swing_heavy { g.combo = 0; g.combo_window = 0.0 }
+    }
+    if g.k.actions.pressed("block") && !g.at_fire() { let _ = g.parry.press() }
+    let want_block = !g.at_fire() && g.k.actions.held("block") && g.stun <= 0.0 && g.stamina > 0.4 && g.hero.doing() != "roll" && g.hero.doing() != "dodge" && g.hero.doing() != "light" && g.hero.doing() != "heavy" && g.hero.doing() != "hurt" && g.hero.doing() != "dead"
+    if want_block {
+        if !g.blocking {
+            g.blocking = true
+            g.hero.look.hold(1.0, 1.0)
+            g.hero.act("block")
+            if !g.block_logged {
+                app.log("walk: block start")
+                g.block_logged = true
+            }
+        }
+        g.stamina = (g.stamina - BLOCK_HOLD * kit.TICK).max(0.0)
+        g.stam_rate = 0.0
+        if g.stamina <= 0.4 {
+            g.blocking = false
+            g.hero.look.hold(-1.0, 1.0)
+            g.hero.stop()
+            app.log("walk: block fail stamina ${g.stamina}")
+        }
+    } else if g.blocking {
+        g.blocking = false
+        g.block_logged = false
+        g.hero.look.hold(-1.0, 1.0)
+        if g.hero.doing() == "block" { g.hero.stop() }
+        app.log("walk: block end")
+    }
+    let roll_ready = g.rolled > ROLL + ROLL_RECOVER
+    let back_ready = g.backed > BACK + BACK_RECOVER
+    if g.k.actions.pressed("dodge") && g.blocking { g.blocking = false; g.hero.look.hold(-1.0, 1.0); if g.hero.doing() == "block" { g.hero.stop() } }
+    if g.k.actions.pressed("backstep") && g.blocking { g.blocking = false; g.hero.look.hold(-1.0, 1.0); if g.hero.doing() == "block" { g.hero.stop() } }
+    if g.k.actions.pressed("dodge") && roll_ready && g.hero.body.grounded && g.ready_act() && g.spend_stam(STAM_ROLL) {
+        g.rolled = 0.0
+        g.safe = g.safe.max(ROLL + 0.08)
+        if go_in.length() > 0.1 { g.hero.yaw = seq.yaw_of(go_in) }
+        g.hero.act("roll")
+        g.k.hear("roll")
+        app.log("walk: roll start")
+    }
+    if g.k.actions.pressed("backstep") && back_ready && g.hero.body.grounded && g.ready_act() && g.spend_stam(STAM_BACK) {
+        g.backed = 0.0
+        g.safe = g.safe.max(BACK)
+        g.hero.act("dodge")
+        g.k.hear("roll")
+    }
+    let light = g.k.actions.pressed("light") || g.k.actions.pressed("light_rt") || g.k.actions.buffered("light") || g.k.clicked()
+    let heavy = g.k.actions.pressed("heavy") || g.k.actions.buffered("heavy")
+    let busy = !g.ready_act() || g.hero.doing() == "roll" || g.hero.doing() == "dodge" || g.hero.doing() == "dead" || g.hero.doing() == "hurt" || g.hero.doing() == "light" || g.hero.doing() == "heavy"
+    if light && !busy && roll_ready && back_ready && g.spend_stam(STAM_LIGHT) {
+        if g.locked { g.face_lock() }
+        if g.combo_window > 0.0 && g.combo == 1 { g.combo = 2 } else { g.combo = 1 }
+        g.combo_window = 0.0
+        g.hero.act("light")
+        g.light_armed = true
+        g.heavy_armed = false
+        g.last_swing_heavy = false
+        g.swing_phase = 1
+        g.k.hear_at("swing", g.hero.body.pos)
+        app.log("walk: light swing combo=${g.combo}")
+        app.log("walk: swing light buildup")
+        if g.riposte > 0.0 {
+            app.log("walk: parry riposte")
+            g.riposte = 0.0
+        }
+    } else if heavy && !busy && roll_ready && back_ready && g.spend_stam(g.heavy_cost()) {
+        if g.locked { g.face_lock() }
+        g.combo = 0
+        g.combo_window = 0.0
+        g.hero.act("heavy")
+        g.heavy_armed = true
+        g.light_armed = false
+        g.last_swing_heavy = true
+        g.swing_phase = 1
+        g.k.hear_at("swing", g.hero.body.pos)
+        app.log("walk: heavy swing cost=${g.heavy_cost()}")
+        app.log("walk: swing heavy buildup")
+    }
+    g.was_striking = g.hero.doing() == "light" || g.hero.doing() == "heavy"
+    let rolling = g.rolled < ROLL
+    let roll_recover = g.rolled >= ROLL && g.rolled < ROLL + ROLL_RECOVER
+    let backing = g.backed < BACK
+    let striking = g.hero.doing() == "light" || g.hero.doing() == "heavy"
+    let stunned = g.stun > 0.0
+    let recovering = g.recover > 0.0 || roll_recover
+    let go = if stunned || recovering { math.Vec3.ZERO } else if rolling { seq.heading(g.hero.yaw, 0.0) } else if backing { seq.heading(g.hero.yaw + std.f32.PI, 0.0) } else if striking || g.blocking { math.Vec3.ZERO } else { go_in }
+    let before = g.hero.body.pos
+    g.hero.walk = WALK_SPEED
+    g.hero.run = if rolling { 9.5 } else if backing { 6.2 } else { RUN_SPEED }
+    let pad_run = pad_on(g.k) && pad_stick_len(g.k) >= STICK_RUN
+    let running = (g.k.actions.held("run") || pad_run) && !rolling && !backing && !stunned && !recovering && g.stamina > 0.5
+    g.running_now = running && go.length() > 0.1
+    if g.running_now {
+        g.stamina = (g.stamina - STAM_RUN * kit.TICK).max(0.0)
+        g.stam_rate = 0.0
+        if !g.run_logged {
+            app.log("walk: stamina ${g.stamina} / ${g.max_stam()} run drain")
+            g.run_logged = true
+            g.stam_logged = g.stamina
+        }
+    } else {
+        g.run_logged = false
+        if !striking && !stunned && !g.blocking && g.rolled > ROLL && g.backed > BACK {
+            g.stam_rate = (g.stam_rate + STAM_ACCEL * kit.TICK).min(STAM_REGEN)
+            g.stamina = (g.stamina + g.stam_rate * kit.TICK).min(g.max_stam())
+            if g.stamina >= g.max_stam() && g.stam_logged < g.max_stam() - 0.5 {
+                app.log("walk: stamina ${g.stamina} / ${g.max_stam()} regen full")
+                g.stam_logged = g.stamina
+            }
+        } else {
+            g.stam_rate = 0.0
+        }
+    }
+    let can_turn = !g.locked && !striking && !stunned
+    if can_turn && running && go.length() > 0.05 {
+        g.hero.yaw += seq.wrap(seq.yaw_of(go) - g.hero.yaw).clamp(-(TURN_RUN * kit.TICK), TURN_RUN * kit.TICK)
+    }
+    // start_third: pressed("jump") then hero.step(..., jump, ...). Veloren handle_jump: only on ground.
+    // Space / PAD_A stay dodge. Jump is V / D-pad Up. Default Bones jump_height is 1.1 m.
+    let stood = g.hero.body.grounded
+    let jump = g.k.actions.pressed("jump") && stood && !rolling && !striking && !stunned && g.hero.doing() != "roll" && g.hero.doing() != "dodge"
+    if jump { g.k.hear("jump") }
+    g.hero.step(mut g.level.world, go, running, jump, can_turn && !running)
+    if jump && (g.hero.body.jumped || (stood && !g.hero.body.grounded)) {
+        g.jumping = true
+        g.jump_from = before.y
+        g.jump_peak = g.hero.body.pos.y
+        app.log("walk: jump y=${g.hero.body.pos.y}")
+    }
+    if g.jumping {
+        if g.hero.body.pos.y > g.jump_peak { g.jump_peak = g.hero.body.pos.y }
+        app.log("walk: jump air y=${g.hero.body.pos.y} from=${g.jump_from}")
+        if g.hero.body.grounded {
+            app.log("walk: jump land peak=${g.jump_peak} from=${g.jump_from} y=${g.hero.body.pos.y}")
+            g.jumping = false
+        }
+    }
+    if g.locked { g.face_lock() }
+    let swung = g.hero.acting()
+    if g.light_armed && g.hero.doing() == "light" && swung >= LIGHT_LANDS {
+        g.light_armed = false
+        if g.swing_phase < 2 {
+            g.swing_phase = 2
+            app.log("walk: swing light strike")
+        }
+        g.try_hit(g.light_dmg(), "light")
+    }
+    if g.heavy_armed && g.hero.doing() == "heavy" && swung >= HEAVY_LANDS {
+        g.heavy_armed = false
+        if g.swing_phase < 2 {
+            g.swing_phase = 2
+            app.log("walk: swing heavy strike")
+        }
+        g.try_hit(g.heavy_dmg(), "heavy")
+    }
+    let _ = g.parry.step()
+    g.step_foes()
+    let feet = g.hero.body.pos
+    g.level.step(mut g.k, feet)
+    if g.hero.body.grounded { g.stride += feet.distance(before) }
+    if g.stride > 1.1 {
+        g.stride = 0.0
+        g.k.hear_at("step", feet)
+    }
+    let (name, which) = nearest_place(feet)
+    if name != g.here {
+        g.here = name.clone()
+        app.log("walk: 你在：$name  x=${feet.x} z=${feet.z}")
+    }
+    if which < 8 {
+        g.last_place = name.clone()
+        let bit = 1u32 << which.to_u32()
+        if g.seen & bit == 0 {
+            g.seen = g.seen | bit
+            app.log("walk: reached $name")
+        }
+    }
+    if g.k.ticks == 1 || g.k.ticks % 10 == 0 {
+        let near = g.nearest_living(feet, 999.0)
+        let fx = if near is .Some(i) { g.foes[i].body.pos.x } else { 0.0 }
+        let fz = if near is .Some(i) { g.foes[i].body.pos.z } else { 0.0 }
+        app.log("walk: tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} foe=$fx $fz here=${g.here} hp=${g.hp} stam=${g.stamina} souls=${g.souls} poise=${g.poise} flasks=${g.flasks} living=${g.living_foes()} pad=${pad_on(g.k)} lock=${g.locked} block=${g.blocking} combo=${g.combo}")
+    }
+    if !g.maze_logged && feet.y < -1.0 {
+        g.maze_logged = true
+        app.log("walk: maze underground y=${feet.y} x=${feet.x} z=${feet.z}")
+    }
+}
+
+fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
+    if g.right_hand != ITEM_SWORD {
+        app.log("walk: $kind missed unarmed")
+        return
+    }
+    let pick = if g.lock_target() is .Some(i) { Option.Some(i) } else { g.nearest_living(g.hero.body.pos, STRIKE_REACH + 0.4) }
+    let .Some(i) = pick else {
+        app.log("walk: $kind missed")
+        return
+    }
+    let front = g.hero.body.pos.add(seq.heading(g.hero.yaw, 0.0).scale(0.95))
+    if flat_gap(front, g.foes[i].body.pos) > STRIKE_REACH && flat_gap(g.hero.body.pos, g.foes[i].body.pos) > STRIKE_REACH {
+        app.log("walk: $kind missed gap=${flat_gap(g.hero.body.pos, g.foes[i].body.pos)}")
+        return
+    }
+    if g.foe_safe[i] > 0.0 { return }
+    g.foe_hp[i] = if g.foe_hp[i] > dmg { g.foe_hp[i] - dmg } else { 0 }
+    g.foe_safe[i] = 0.35
+    let dir = g.foes[i].body.pos.sub(g.hero.body.pos)
+    let still = g.k.hit(kind, kit.Hit { pos: g.foes[i].body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir, of: "flesh", who: g.foes[i].who })
+    g.foes[i].still = still
+    if g.foe_hp[i] == 0 {
+        g.foes[i].act("dead")
+        if g.lock_i == i { g.locked = false }
+        let _ = g.bag_add(ITEM_SOULS, SOUL_FOE)
+        g.bag_sync()
+        app.log("walk: foe $i down souls=${g.souls}")
+        g.bag_tell("loot")
+    } else { g.foes[i].act("hurt") }
+    if i == g.boss_i { g.boss_stage = 0; g.boss_clock = 0.0 }
+    g.note_boss_phase(i)
+    app.log("walk: hit foe $i hp=${g.foe_hp[i]} dmg=$dmg combo=${g.combo} kind=$kind")
+}
+
+fn Game.step_foes(mut g: Game) needs { plat.Plat } {
+    for i in 0..g.foes.len() { g.step_one_foe(i) }
+}
+
+fn Game.foe_strike_player(mut g: Game, i: u64, dmg: u32, reach: f32) needs { plat.Plat } {
+    if g.hp > 0 && g.safe == 0.0 && flat_gap(g.foes[i].body.pos, g.hero.body.pos) < reach {
+        let frontal = g.facing_at(g.foes[i].body.pos)
+        let parried = frontal && g.parry_foe == i && g.parry.caught()
+        if parried && g.parry.said == .Perfect {
+            g.safe = 0.45
+            g.riposte = RIPOSTE_WINDOW
+            g.parry_hud = 0.8
+            if i < g.foe_recover.len() { g.foe_recover[i] = PARRY_STUN }
+            g.foes[i].act("hurt")
+            if i == g.boss_i { g.boss_stage = 0; g.boss_clock = 0.0 }
+            app.log("walk: parry perfect")
+        } else if parried {
+            g.safe = 0.45
+            g.parry_hud = 0.6
+            app.log("walk: parry good")
+        } else if g.blocking && frontal && g.stamina > 0.4 {
+            g.stamina = (g.stamina - BLOCK_HIT).max(0.0)
+            g.stam_rate = 0.0
+            g.safe = 0.45
+            app.log("walk: block absorb hp=${g.hp} stam=${g.stamina} foe=$i")
+            if g.stamina <= 0.4 {
+                g.blocking = false
+                if g.hero.doing() == "block" { g.hero.stop() }
+                app.log("walk: block fail stamina ${g.stamina}")
+            }
+        } else {
+            if g.blocking && !frontal { app.log("walk: block miss angle foe=$i") }
+            if g.blocking && g.stamina <= 0.4 { app.log("walk: block fail stamina ${g.stamina}") }
+            g.hp = if g.hp > dmg { g.hp - dmg } else { 0 }
+            g.safe = 0.7
+            let still = g.k.hit("light", kit.Hit { pos: g.hero.body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir: g.hero.body.pos.sub(g.foes[i].body.pos), of: "flesh", who: ME })
+            g.hero.still = still
+            g.k.hear("hurt")
+            g.light_armed = false
+            g.heavy_armed = false
+            g.blocking = false
+            g.poise = (g.poise - POISE_HIT).max(0.0)
+            g.poise_wait = POISE_DELAY
+            app.log("walk: poise ${g.poise} / ${g.max_poise()}")
+            let stagger = g.poise <= 0.0
+            g.stun = if stagger { POISE_STUN } else { HIT_STUN }
+            if stagger { app.log("walk: poise break ${g.stun}") }
+            else { app.log("walk: hit stun ${g.stun}") }
+            if g.hp == 0 {
+                g.hero.act("dead")
+                g.dead_wait = 0.0
+                if g.drop_on { app.log("walk: lost unrecovered souls ${g.drop_souls}") }
+                g.bag_sync()
+                g.drop_on = g.souls > 0
+                g.drop_souls = g.souls
+                g.drop_x = g.hero.body.pos.x
+                g.drop_z = g.hero.body.pos.z
+                if g.souls > 0 { let _ = g.bag_sub(ITEM_SOULS, g.souls) }
+                g.bag_sync()
+                app.log("walk: player down drop=${g.drop_souls} x=${g.drop_x} z=${g.drop_z}")
+                g.bag_tell("drop")
+            } else { g.hero.act("hurt") }
+            app.log("walk: player hp=${g.hp}")
+        }
+    }
+    if g.parry_foe == i { g.parry.close() }
+}
+
+fn Game.step_boss(mut g: Game, i: u64) needs { plat.Plat } {
+    let hero = g.hero.body.pos
+    let at = g.foes[i].body.pos
+    let gap = flat_gap(at, hero)
+    let awake = gap < FOE_AGGRO
+    let recovering = i < g.foe_recover.len() && g.foe_recover[i] > 0.0
+    let busy = g.boss_stage > 0 || recovering || g.foes[i].doing() == "hurt" || g.foes[i].doing() == "dead"
+    let reach = g.boss_reach()
+    let near = gap < reach
+    let go = math.Vec3.ZERO
+    if awake && !near && !busy { go = math.Vec3.new(hero.x - at.x, 0.0, hero.z - at.z).normalize_or_zero() }
+    if awake && !near && g.k.ticks % 20 == 0 {
+        app.log("walk: foe $i chase gap=$gap x=${at.x} z=${at.z}")
+    }
+    if awake && near && !busy && g.foes[i].doing().is_empty() && g.foe_rest[i] == 0.0 {
+        g.boss_heavy = g.boss_next_heavy
+        g.boss_next_heavy = !g.boss_next_heavy
+        g.boss_stage = 1
+        g.boss_clock = 0.0
+        g.foes[i].yaw = seq.yaw_of(hero.sub(at))
+        g.foes[i].act(g.boss_name())
+        let rest = if g.boss_phase >= 2 { BOSS_REST_P2 } else { BOSS_REST }
+        g.foe_rest[i] = rest
+        if !g.parry.on {
+            g.parry.open(logic.ticks(g.boss_windup()))
+            g.parry_foe = i
+        }
+        g.k.hear_at("swing", at)
+        let move_name = g.boss_name()
+        app.log("walk: boss move $move_name windup")
+    }
+    let can_walk = g.boss_stage == 0 && !recovering && g.foes[i].doing() != "hurt"
+    g.foes[i].step(mut g.level.world, if can_walk { go } else { math.Vec3.ZERO }, false, false, true)
+    if g.boss_stage > 0 {
+        g.boss_clock += kit.TICK
+        let windup = g.boss_windup()
+        if g.boss_stage == 1 && g.boss_clock >= windup {
+            g.boss_stage = 2
+            let move_name = g.boss_name()
+            app.log("walk: boss move $move_name strike")
+            g.foe_strike_player(i, g.boss_dmg(), g.boss_reach())
+        } else if g.boss_stage == 2 && g.boss_clock >= windup + g.boss_strike_len() {
+            g.boss_stage = 3
+            if i < g.foe_recover.len() { g.foe_recover[i] = g.foe_recover[i].max(g.boss_recover_len()) }
+            let move_name = g.boss_name()
+            app.log("walk: boss move $move_name recover")
+        } else if g.boss_stage == 3 && (i >= g.foe_recover.len() || g.foe_recover[i] <= 0.0) {
+            g.boss_stage = 0
+            g.boss_clock = 0.0
+        }
+    }
+}
+
+fn Game.step_one_foe(mut g: Game, i: u64) needs { plat.Plat } {
+    if g.foe_hp[i] == 0 {
+        g.foes[i].rest()
+        return
+    }
+    if i == g.boss_i {
+        g.step_boss(i)
+        return
+    }
+    let hero = g.hero.body.pos
+    let at = g.foes[i].body.pos
+    let gap = flat_gap(at, hero)
+    let awake = gap < FOE_AGGRO
+    let near = gap < FOE_REACH
+    let recovering = i < g.foe_recover.len() && g.foe_recover[i] > 0.0
+    let swinging = g.foes[i].doing() == "light"
+    if i < g.foe_swinging.len() {
+        if g.foe_swinging[i] > 0.5 && !swinging {
+            if i < g.foe_recover.len() { g.foe_recover[i] = g.foe_recover[i].max(FOE_RECOVER) }
+            app.log("walk: foe $i recover ${g.foe_recover[i]}")
+        }
+        g.foe_swinging[i] = if swinging { 1.0 } else { 0.0 }
+    }
+    let go = math.Vec3.ZERO
+    if awake && !near && !recovering { go = math.Vec3.new(hero.x - at.x, 0.0, hero.z - at.z).normalize_or_zero() }
+    if awake && !near && g.k.ticks % 20 == 0 {
+        app.log("walk: foe $i chase gap=$gap x=${at.x} z=${at.z}")
+    }
+    if awake && near && !recovering && g.foes[i].doing().is_empty() && g.foe_rest[i] == 0.0 {
+        g.foes[i].yaw = seq.yaw_of(hero.sub(at))
+        g.foes[i].act("light")
+        g.foe_rest[i] = 1.15
+        if !g.parry.on {
+            g.parry.open(logic.ticks(LIGHT_LANDS))
+            g.parry_foe = i
+        }
+        g.k.hear_at("swing", at)
+        app.log("walk: foe $i swing gap=$gap")
+    }
+    let acting = g.foes[i].acting()
+    let can_walk = g.foes[i].doing().is_empty() && !recovering
+    g.foes[i].step(mut g.level.world, if can_walk { go } else { math.Vec3.ZERO }, false, false, true)
+    if g.foes[i].doing() == "light" && acting < LIGHT_LANDS && g.foes[i].acting() >= LIGHT_LANDS {
+        g.foe_strike_player(i, 1, 2.05)
+    }
+}
+
+fn Game.hud(mut g: Game) {
+    let dodge = g.k.keys("dodge")
+    let light = g.k.keys("light")
+    let heavy = g.k.keys("heavy")
+    let lock = g.k.keys("lock")
+    let back = g.k.keys("backstep")
+    let run = g.k.keys("run")
+    let flask = g.k.keys("flask")
+    let rest = g.k.keys("rest")
+    let vigor_key = g.k.keys("level_vigor")
+    let endu_key = g.k.keys("level_endurance")
+    let str_key = g.k.keys("level_strength")
+    let block_key = g.k.keys("block")
+    let jump_key = g.k.keys("jump")
+    let pad_line = if pad_on(g.k) {
+        let p = g.k.pads.list[g.k.pads.lead]
+        "手柄 ${p.info.name}  左 ${p.v[0]} ${p.v[1]}  右 ${p.v[2]} ${p.v[3]}  死区 ${STICK_DEAD}"
+    } else { "未检测到手柄，可用键盘后备" }
+    let shown = if g.lock_target() is .Some(i) { Option.Some(i) } else { g.nearest_living(g.hero.body.pos, 18.0) }
+    let living = g.living_foes()
+    let foe_cap_now = if shown is .Some(i) { g.foe_cap(i) } else { ENEMY_HP }
+    let foe_hp_now = if shown is .Some(i) { g.foe_hp[i] } else { 0 }
+    let foe_line = if shown is .Some(_) { "敌人 $foe_hp_now / $foe_cap_now  余 $living" } else if living == 0 { "敌人 已倒下" } else { "敌人 余 $living" }
+    let hp = g.hp
+    let max_hp = g.max_hp()
+    let stam = g.stamina
+    let max_stam = g.max_stam()
+    let bag_sword = g.bag.count(ITEM_SWORD)
+    let bag_shield = g.bag.count(ITEM_SHIELD)
+    let souls = g.bag.count(ITEM_SOULS)
+    let flasks = g.bag.count(ITEM_FLASK)
+    let right_hud = hand_word(g.right_hand, "空手")
+    let left_hud = hand_word(g.left_hand, "无盾")
+    let unequip_key = g.k.keys("unequip")
+    let equip_key = g.k.keys("equip")
+    let rank = g.rank
+    let vigor = g.vigor
+    let endurance = g.endurance
+    let strength = g.strength
+    let locked = g.locked
+    let drop_on = g.drop_on
+    let at_fire = g.at_fire()
+    let cost = g.level_cost()
+    let here = g.here.clone()
+    let poise = g.poise
+    let max_poise = g.max_poise()
+    let blocking = g.blocking
+    let combo = g.combo
+    let parry_on = g.parry.on
+    let riposte_on = g.riposte > 0.0
+    let parry_flash = g.parry_hud > 0.0
+    let u = g.k.ui
+    u.open("here", ui.Area { anchor: .TopLeft, dx: 22.0, dy: 18.0, gap: 6.0 })
+    u.scene_text("赛博朋克都市废土", 20.0)
+    u.scene_text("你在：$here", 24.0)
+    u.bar("生命", hp.to_f32() / max_hp.to_f32(), .Heart, .Danger, "生命 $hp / $max_hp", 220.0)
+    u.bar("耐力", stam / max_stam, .Bolt, .Good, "耐力 $stam / $max_stam", 220.0)
+    u.bar("架势", poise / max_poise, .Bolt, .Danger, "架势 $poise / $max_poise", 220.0)
+    u.scene_text("背包  [1] Heavy Sword x$bag_sword  [2] 药瓶 $flasks  [3] 魂 $souls  [4] Kite Shield x$bag_shield", 16.0)
+    u.scene_text("装备  右手 $right_hud  左手 $left_hud", 16.0)
+    u.scene_text("等级 $rank   生命 $vigor  耐力 $endurance  力量 $strength", 16.0)
+    u.scene_text(foe_line, 18.0)
+    if locked { u.scene_text("锁定", 16.0) }
+    if blocking { u.scene_text("格挡", 16.0) }
+    if parry_on { u.scene_text("弹反窗", 16.0) }
+    if parry_flash { u.scene_text("弹反", 16.0) }
+    if riposte_on { u.scene_text("反击", 16.0) }
+    if combo >= 2 { u.scene_text("连段 2", 16.0) }
+    if g.running_now { u.scene_text("奔跑", 16.0) }
+    if drop_on { u.scene_text("掉落的魂在附近，走过去捡回", 15.0) }
+    if at_fire {
+        u.scene_text("篝火：$rest 休息，${vigor_key} 加生命，${endu_key} 加耐力，${str_key} 加力量，升级需 $cost 魂", 15.0)
+    }
+    u.scene_text(pad_line, 14.0)
+    if hp == 0 { u.scene_text("你倒下了，魂留在原地，即将回到篝火", 18.0) }
+    u.close()
+    u.open("hint", ui.Area { anchor: .Bottom, dy: 22.0, gap: 3.0 })
+    u.scene_text("左杆行走 推满奔跑  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LT格挡  LB锁定  RB药瓶  Back休息  十字上跳  十字左卸下  十字右装备  篝火R3生命 LT耐力", 16.0)
+    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${block_key} 格挡，${lock} 锁定，${flask} 药瓶，${rest} 休息，${jump_key} 跳跃，${unequip_key} 卸下，${equip_key} 装备，1 生命，2 耐力，3 力量。收招后再轻击是连段", 13.0)
+    u.close()
+    g.k.ui = u
+}
+
+fn Game.foe_weapon(g: Game, i: u64) -> (u32, f32, f32, f32) {
+    if i >= FOE_N { (0, AXE_TALL, AXE_WANT, AXE_THICK) }
+    else if i == 0 { (g.axe, AXE_TALL, AXE_WANT, AXE_THICK) }
+    else if i == 1 { (g.axe, AXE_TALL, AXE_WANT, AXE_THICK) }
+    else { (g.axe, AXE_TALL, AXE_WANT, AXE_THICK) }
+}
+
+fn maze_extent(d: dungeon.Dungeon) -> (math.Vec3, math.Vec3) {
+    let (lo, hi) = (math.Vec3.new(1.0e6, 0.0, 1.0e6), math.Vec3.new(-1.0e6, 0.0, -1.0e6))
+    for a in d.areas {
+        lo = lo.min(math.Vec3.new(a.x0.to_f32(), 0.0, a.z0.to_f32()))
+        hi = hi.max(math.Vec3.new(a.x1.to_f32(), 0.0, a.z1.to_f32()))
+    }
+    (lo, hi)
+}
+
+fn Game.bury_maze(mut g: Game) needs { rhi.Host, plat.Plat } {
+    if g.maze_on || !g.level.ready { return }
+    let d = dungeon.Recipe { name: "Clinic Undercroft", style: "sewer", rooms: 6, locks: 0, loops: 0.45, danger: 0.2, seed: 19, gate: .Some(dungeon.GateDesc { kind: .Stair, up: 5.5, yaw: 1.5708, hood: 6.0 }) }.build()
+    app.log("walk: maze ${d.summary()}")
+    let .Some(mouth) = d.mouth.clone() else {
+        app.log("walk: maze has no gate")
+        g.maze_on = true
+        return
+    }
+    let gy = g.level.height(28.0, 56.0)
+    let gate = math.Vec3.new(28.0, gy, 56.0)
+    let at = mouth.put(gate)
+    g.maze_gate = gate
+    let open = d.opening(at) { x, z => g.level.height(x, z) }
+    if open.problems.len() > 0 { app.log("walk: maze opening ${open.problems[0]}") }
+    let (lo, hi) = maze_extent(d)
+    let mid = at.transform_point3(lo.add(hi).scale(0.5))
+    let pit = town.Plot { x: mid.x, z: mid.z, hx: (hi.x - lo.x) * 0.5 + 1.2, hz: (hi.z - lo.z) * 0.5 + 1.2, yaw: mouth.rest }
+    let hole = if open.hole.len() >= 3 {
+        let last = if open.hole.len() > 2 { 2u64 } else { open.hole.len() - 1 }
+        let h = open.hole[0].add(open.hole[last]).scale(0.5)
+        let q = math.Quat.from_rotation_y(mouth.rest)
+        let span = q.inverse().mul_vec3(open.hole[0].sub(open.hole[last]))
+        town.Plot { x: h.x, z: h.z, hx: span.x.abs() * 0.5 + 1.8, hz: span.z.abs() * 0.5 + 1.8, yaw: mouth.rest }
+    } else { town.Plot { x: gate.x, z: gate.z, hx: 2.4, hz: 3.6, yaw: mouth.rest } }
+    let shown = if g.level.ground is .Some(land) { land } else { geo.Heights.from_fn(64, 2.0) { x, z => g.level.height(x, z) } }
+    let dug = shown.clone()
+    town.Edit.Pad { x: pit.x, z: pit.z, half_x: pit.hx, half_z: pit.hz, yaw: pit.yaw, y: at.w_axis.y - 0.5, blend: 1.6 }.apply(mut dug)
+    let lid_box = town.Plot { x: pit.x, z: pit.z, hx: pit.hx + 5.5, hz: pit.hz + 5.5, yaw: pit.yaw }
+    let lid = worlds.lid(shown, lid_box, [hole], 0.35)
+    let hit = g.level.world.ray(math.Vec3.new(gate.x, gy + 8.0, gate.z), math.Vec3.new(0.0, -1.0, 0.0), 20.0, phys.Filter { movers: false })
+    if hit is .Some(h) {
+        let shape = g.level.world.shape_of(h.id)
+        let pose = g.level.world.transform(h.id)
+        g.level.world.remove(h.id)
+        if g.level.world.reheight(shape, dug) {
+            let _ = g.level.world.add(phys.BodyDesc { shape, kind: .Static, pos: pose.w_axis.truncate() })
+            app.log("walk: maze pit dug body=${h.id}")
+        } else {
+            let _ = g.level.world.add(phys.BodyDesc { shape, kind: .Static, pos: pose.w_axis.truncate() })
+            app.log("walk: maze reheight failed")
+        }
+    } else { app.log("walk: maze ground body missing") }
+    let lid_shape = g.level.world.mesh(lid, [geo.ROCK.to_u8()])
+    let _ = g.level.world.add(phys.BodyDesc { shape: lid_shape, kind: .Static })
+    let shape = d.shape(dungeon.Look {})
+    let solid = g.level.world.mesh(shape.solid, [geo.ROCK.to_u8()])
+    let _ = g.level.world.add(phys.BodyDesc { shape: solid, kind: .Static, pos: at.w_axis.truncate(), rot: math.Quat.from_rotation_y(mouth.rest) })
+    for b in d.boxes {
+        let box_shape = g.level.world.box(b.half.scale(2.0))
+        let p = at.transform_point3(b.pos)
+        let _ = g.level.world.add(phys.BodyDesc { shape: box_shape, kind: .Static, pos: p, rot: math.Quat.from_rotation_y(b.yaw + mouth.rest) })
+    }
+    for door in d.doors {
+        for b in door.solids(1.0) {
+            let box_shape = g.level.world.box(b.half.scale(2.0))
+            let p = at.transform_point3(b.pos)
+            let _ = g.level.world.add(phys.BodyDesc { shape: box_shape, kind: .Static, pos: p, rot: math.Quat.from_rotation_y(b.yaw + mouth.rest) })
+        }
+    }
+    let walls = g.k.batch.add(shape.model)
+    let _ = g.k.batch.place(walls, [at], [])
+    let parts: Vec<u32> = [g.k.batch.add(m) for m in shape.parts]
+    for p in d.placed { let _ = g.k.batch.place(parts[p.part.to_u64()], [at.mul(p.at)], [math.Vec4.new(p.tint.x, p.tint.y, p.tint.z, 1.0)]) }
+    for door in d.doors { for leaf in door.leaves(1.0) { let _ = g.k.batch.place(parts[leaf.part.to_u64()], [at.mul(leaf.at)], [math.Vec4.new(leaf.tint.x, leaf.tint.y, leaf.tint.z, 1.0)]) } }
+    let lid_draw = g.k.batch.add_mesh(lid, geo.Material { albedo: math.Vec3.new(0.42, 0.36, 0.28), rough: 0.95 })
+    let _ = g.k.batch.place(lid_draw, [math.Mat4.IDENTITY], [])
+    g.level.world.refresh()
+    g.maze_lamps = []
+    for lamp in d.lamps {
+        let p = at.transform_point3(lamp.pos)
+        g.maze_lamps.push(dungeon.Lamp { pos: p, color: lamp.color.scale(3.2), range: lamp.range.max(8.0), flicker: lamp.flicker, area: lamp.area })
+    }
+    g.maze_on = true
+    let start = at.transform_point3(d.start.pos)
+    app.log("walk: maze buried gate=${gate.x} ${gate.y} ${gate.z} floor=${at.w_axis.y} rooms=6 style=sewer")
+    app.log("walk: maze map\n${d.map(0)}")
+    app.log("walk: maze hole ${hole.x} ${hole.z} hx=${hole.hx} hz=${hole.hz} start=${start.x} ${start.y} ${start.z} mouth=${mouth.pos.x} ${mouth.pos.z}")
+    let down = g.level.world.ray(math.Vec3.new(hole.x, 4.0, hole.z), math.Vec3.new(0.0, -1.0, 0.0), 12.0, phys.Filter { movers: false })
+    if down is .Some(hit) { app.log("walk: maze hole ray y=${hit.pos.y} id=${hit.id}") } else { app.log("walk: maze hole ray miss") }
+    let down2 = g.level.world.ray(math.Vec3.new(start.x, 4.0, start.z), math.Vec3.new(0.0, -1.0, 0.0), 12.0, phys.Filter { movers: false })
+    if down2 is .Some(hit) { app.log("walk: maze start ray y=${hit.pos.y} id=${hit.id}") } else { app.log("walk: maze start ray miss") }
+}
+
+pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
+    if !g.k.begin() { return }
+    g.k.pads_page()
+    if !g.pad_boot {
+        g.log_pad()
+        g.pad_boot = true
+        g.pad_logged = pad_on(g.k)
+    } else if !g.pad_logged && pad_on(g.k) {
+        g.log_pad()
+        g.pad_logged = true
+    }
+    g.log_pad_use()
+    if g.level.follow(mut g.k) { g.maze_on = false; g.restart() }
+    if g.level.ready && !g.maze_on { g.bury_maze() }
+    if g.level.ready { while g.k.tick() { g.step() } }
+    g.hero.film(mut g.k, g.level.world)
+    g.keep_shot()
+    if g.hero.body.pos.y < -0.4 {
+        let feet = g.hero.body.pos
+        let chest = feet.add(math.Vec3.new(0.0, 1.35, 0.0))
+        let back = seq.heading(g.hero.yaw + std.f32.PI, 0.0)
+        let want = chest.add(back.scale(5.2)).add(math.Vec3.new(0.0, 0.95, 0.0))
+        let pulled = g.cam_pull(chest, want)
+        let eye = if pulled.sub(chest).length() < 2.6 { math.Vec3.new(want.x, feet.y + 2.45, want.z) } else { pulled }
+        let look = chest.add(seq.heading(g.hero.yaw, 0.0).scale(2.4))
+        let fov = g.k.view.fov * 1.28
+        g.k.view = seq.View.look(eye, look, fov)
+    }
+    for lamp in g.maze_lamps {
+        g.k.light(gfx.Light { pos: lamp.pos, color: lamp.color, range: lamp.range, shadow: false })
+    }
+    if !g.k.drawing() { return }
+    for i in 0..place_count() {
+        let at = place_pos(i)
+        g.k.marker_at(math.Vec3.new(at.x, g.level.height(at.x, at.z) + 16.0, at.z), ui.Icon.Home, place_name(i), false)
+    }
+    // Draw the adopted figures before the dense city so they keep a place in the batch.
+    g.hero.draw(mut g.k)
+    if g.blade > 0 && g.right_hand == ITEM_SWORD {
+        let pose = if g.blade_seated { seated_pose(g.hero, g.k.alpha()) } else { blade_pose_at(g.hero, g.k.alpha(), HEAVY_TALL, HEAVY_WANT, HEAVY_THICK, math.Vec3.new(HEAVY_GRIP_X, HEAVY_GRIP_Y, HEAVY_GRIP_Z)) }
+        g.k.batch.push(g.blade, pose)
+    }
+    if g.blocking && g.shield > 0 && g.left_hand == ITEM_SHIELD {
+        g.k.batch.push(g.shield, shield_pose(g.hero, g.k.alpha()))
+    }
+    for i in 0..g.foes.len() {
+        g.foes[i].draw(mut g.k)
+        let (mesh, tall, want, thick) = g.foe_weapon(i)
+        if mesh > 0 && g.foe_hp[i] > 0 {
+            let pose = if g.axe_seated { seated_pose(g.foes[i], g.k.alpha()) } else { blade_pose_at(g.foes[i], g.k.alpha(), tall, want, thick, math.Vec3.new(AXE_GRIP_X, AXE_GRIP_Y, AXE_GRIP_Z)) }
+            g.k.batch.push(mesh, pose)
+        }
+    }
+    g.draw_creatures()
+    g.level.draw(mut g.k)
+    if g.k.playing() && !g.k.agent.recording() { g.hud() }
+    g.k.speak()
+    g.k.show()
+}

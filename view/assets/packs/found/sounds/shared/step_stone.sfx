@@ -1,0 +1,5 @@
+sound step_stone seed 1 gain 0.45
+modal stone gain 0.7 freq 640 decay 0.05 hard 0.7
+noise gain 0.6 decay 0.035 band 2300 q 0.8
+bursts at 0.03 gain 0.35 freq 2500 freq_end 7000 decay 0.07 density 130 grain 0.004
+sine gain 0.4 freq 120 freq_end 70 decay 0.05

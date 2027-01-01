@@ -1,0 +1,18 @@
+schedule:
+  component_order:
+    default:
+      - perceive
+      - judge
+      - act
+      - settle
+      - reflect
+    per_class:
+      regular:
+        - perceive
+        - judge
+        - act
+        - settle
+        - reflect
+  next_acting:
+    mode: queue
+    llm_select_threshold: 0.5

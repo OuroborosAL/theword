@@ -1,0 +1,4 @@
+sound plasma_shot seed 1 gain 0.6
+fm gain 0.8 freq 420 freq_end 90 sweep 0.3 ratio 1.41 index 7 index_end 1 decay 0.4
+noise gain 0.4 attack 0.01 decay 0.3 band 1800 band_end 400 q 1.5
+sine gain 0.6 freq 160 freq_end 48 decay 0.3

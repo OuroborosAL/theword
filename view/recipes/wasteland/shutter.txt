@@ -1,0 +1,8 @@
+# 卷帘门: a shop shutter, half torn. open=1 leaves a gap at the bottom.
+model shutter ground=yes
+param wide=3 high=2.6 open=0
+style mat=rust old
+frame: box (wide+0.2,high+0.1,0.12) at=(0,(high+0.1)/2,0) iron
+repeat i 8
+  slat: box (wide-0.08,0.1,0.04) at=(0,high-0.16-i*0.14-open*0.35,0.09) tint=rand(0.8,1.05)
+gap: box (wide*0.35,0.4,0.03) at=(wide*0.18,0.35,0.07) rot=(0,0,8) darkglass

@@ -1,0 +1,4 @@
+The four Skeleton FBX files (Mage, Minion, Rogue, Warrior; 21-23 MB each) are not here.
+jsDelivr refuses files over 20 MB, and raw.githubusercontent.com and git fetch stalled on this network on 2026-12-30.
+Use the GLB versions in ../gltf instead; they hold the same rigs and 95 clips.
+Source: https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0 (CC0, see ../../LICENSE.txt)

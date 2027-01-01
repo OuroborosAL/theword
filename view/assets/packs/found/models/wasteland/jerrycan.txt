@@ -1,0 +1,17 @@
+model jerrycan ground=yes
+material can = enamel color=#5a6a3a wear=0.6
+style mat=can
+body: box (0.34,0.4,0.15) at=(0,0.2,0) round=(0.03,4)
+seam: box (0.352,0.408,0.012) at=(0,0.202,0) round=(0.0055,2) color=#4a5a30
+mirror z
+  group press at=(0,0.19,-0.076)
+    x1: box (0.022,0.32,0.01) rot=(0,0,42) round=0.004
+    x2: box (0.022,0.32,0.01) rot=(0,0,-42) round=0.004
+    rim: torus 0.052 0.007 rot=(90,0,0)
+repeat i 3
+  handle: pipe [(-0.115,0.39,0),(-0.105,0.44,0),(-0.07,0.456,0),(0.02,0.456,0),(0.05,0.44,0),(0.055,0.39,0)] r=0.008 smooth=5 at=(0,0,(i-1)*0.05)
+neck: cylinder 0.028 0.05 at=(0.12,0.425,0) rot=(0,0,-24)
+cap: cylinder 0.034 0.026 at=(0.136,0.459,0) rot=(0,0,-24) round=0.005 mat=black
+lever: box (0.09,0.01,0.026) at=(0.11,0.476,0) rot=(0,0,-24) round=0.003 mat=steel
+label: box (0.13,0.045,0.004) at=(0,0.345,-0.075) mat=paint color=#e6d9a8
+word: text "FUEL" 0.026 0.003 at=(0,0.345,-0.0775) mat=black

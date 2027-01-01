@@ -1,0 +1,47 @@
+// 中央车站 Central Station. Graybox: ruined concrete hall, platforms, elevated road.
+scene central_station min=-40,-2,-36 max=40,22,36
+
+entity air
+  sky look=rain
+entity ground
+  terrain size=90 relief=1.2 scale=28 flat=32 seed=11 color=#5a5854 second=#3e3c38
+  cover none
+entity view at=0,6,22
+  camera target=0,3,0 fov=48
+entity start at=0,0,16
+  spawn who=player
+
+entity hall at=0,0,-4
+  mesh box size=22,8,14 color=#6a6762 rough=0.9
+entity roof at=0,8,-4
+  mesh box size=23,0.4,15 color=#4a4844
+entity hole at=4,8.1,-2
+  mesh box size=5,0.5,4 color=#2a2826
+entity platform_a at=-6,0,6
+  mesh box size=16,0.45,3.2 color=#5c5954
+entity platform_b at=6,0,10
+  mesh box size=16,0.45,3.2 color=#5c5954
+entity rail at=0,0.05,8
+  path points=-18,8;18,8 width=1.4 of=stones color=#3a3834
+
+entity deck_w at=-14,0,-16
+  model file=road_deck.txt with="long=16 high=7"
+entity deck_e at=10,0,-16
+  model file=road_deck.txt with="long=16 high=7 gap=1"
+entity pier_w at=-14,0,-16
+  model file=pier.txt with="high=7"
+entity pier_e at=10,0,-16
+  model file=pier.txt with="high=7"
+
+entity neon at=-8,0,2
+  model file=neon_sign.txt with="lit=1 tint=#3dffd0"
+entity neon_dead at=8,0,2
+  model file=neon_sign.txt with="lit=0"
+entity rubble at=3,0,1
+  model file=rubble.txt with="seed=4"
+entity glass at=-2,0,3
+  model file=glass_shards.txt
+entity wreck at=12,0,4 yaw=20
+  model file=wreck_car.txt
+entity lamp at=0,5.5,0
+  light point power=40 range=16 color=#c8d0c0

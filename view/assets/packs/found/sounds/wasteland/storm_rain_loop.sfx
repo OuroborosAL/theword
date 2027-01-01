@@ -1,0 +1,5 @@
+sound storm_rain_loop seed 1 stereo loops seconds 10 gain 0.55
+noise gain 0.9 sustain 1 band 3000 q 0.3 drift_hz 0.6 drift 0.3 color 0.5
+noise gain 0.5 sustain 1 low 350 color 1.6 drift_hz 0.4 drift 0.5
+bursts gain 0.6 sustain 1 freq 1200 freq_end 7000 density 380 grain 0.004
+noise gain 0.3 sustain 1 band 520 q 3 drift_hz 0.35 drift 0.8

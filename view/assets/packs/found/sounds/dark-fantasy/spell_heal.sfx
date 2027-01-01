@@ -1,0 +1,6 @@
+sound spell_heal seed 1 gain 0.52 stereo reverb 2.2 reverb_mix 0.3 room 14
+sine gain 0.5 freq 392 attack 0.08 hold 0.2 decay 0.9 vibrato 0.008 vibrato_hz 5
+sine at 0.12 gain 0.5 freq 493.9 attack 0.08 hold 0.2 decay 0.9 vibrato 0.008 vibrato_hz 5
+sine at 0.24 gain 0.5 freq 587.3 attack 0.08 hold 0.25 decay 1 vibrato 0.008 vibrato_hz 5
+sine at 0.36 gain 0.45 freq 784 attack 0.08 hold 0.3 decay 1.2 vibrato 0.008 vibrato_hz 5
+tones at 0.2 gain 0.25 freq 1800 freq_end 5500 attack 0.3 decay 1.3 density 26 grain 0.09 bend 0.2

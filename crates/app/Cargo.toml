@@ -1,0 +1,32 @@
+[package]
+name = "app"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[dependencies]
+# 主干只连接 4 个大模组：kernel / world / mind / llm
+kernel = { workspace = true }
+world = { workspace = true }
+mind = { workspace = true }
+llm = { workspace = true }
+
+clap = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+yaml_serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+toml = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+support = { workspace = true }
+
+[[bench]]
+name = "perf_probe"
+path = "benches/perf_probe.rs"
+harness = false
+
+[lints]
+workspace = true

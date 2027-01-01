@@ -1,0 +1,2 @@
+# Two branches that add features keep the lines of both.
+features.blood merge=union

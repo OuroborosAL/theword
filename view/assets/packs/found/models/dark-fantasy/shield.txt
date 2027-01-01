@@ -1,0 +1,23 @@
+model shield ground=yes
+material plate = steel color=#c3c9d2 wear=0.7
+material trim = gold color=#dca035
+material red1 = paint color=#a62327 wear=0.5
+material blue1 = paint color=#25437a wear=0.5
+style mat=trim
+board: extrude path="M0 0 C0.2 0.13 0.31 0.33 0.31 0.62 L0.31 0.8 C0.2 0.8 0.1 0.83 0 0.88" half=1 depth=0.035 mat=oak slices=(x,14) bend=(x,z,34)
+rim: pipe [(0,0,0),(0.115,0.09,0),(0.225,0.23,0),(0.29,0.42,0),(0.31,0.62,0),(0.31,0.8,0),(0.2,0.807,0),(0.1,0.835,0),(0,0.88,0),(-0.1,0.835,0),(-0.2,0.807,0),(-0.31,0.8,0),(-0.31,0.62,0),(-0.29,0.42,0),(-0.225,0.23,0),(-0.115,0.09,0)] closed=1 smooth=2 r=0.02 bend=(x,z,34)
+field: extrude points=[(0,0.46),(0.292,0.46),(0.292,0.784),(0.2,0.787),(0.1,0.813),(0,0.855)] half=1 depth=0.012 at=(0,0,-0.02) mat=red1 slices=(x,14) bend=(x,z,32)
+low: extrude path="M0 0.02 C0.18 0.14 0.275 0.28 0.288 0.435 L0 0.435 Z" half=1 depth=0.012 at=(0,0,-0.02) mat=blue1 slices=(x,14) bend=(x,z,32)
+bar: box (0.03,0.86,0.03) at=(0,0.445,-0.027) bevel=0.006
+bar2: box (0.61,0.03,0.03) at=(0,0.448,-0.02) bevel=0.006 slices=(x,12) bend=(x,z,34)
+boss: lathe [(0.1,0),(0.098,0.012),(0.075,0.03),(0.06,0.055),(0.03,0.075),(0,0.08)] smooth=3 sides=32 rot=(-90,0,0) at=(0,0.45,-0.035) mat=plate
+bossrim: torus 0.1 0.011 rot=(90,0,0) at=(0,0.45,-0.043)
+gem: ball (0.028,0.028,0.02) at=(0,0.45,-0.115) mat=gem color=#1f8fe0
+ring i 8 axis=z r=0.1 at=(0,0.45,-0.052) start=22.5
+  nail: ball 0.009 mat=plate
+mirror x
+  star1: star 5 0.05 0.022 0.012 at=(0.15,0.63,-0.018) rot=(0,-9,0)
+  star2: star 5 0.032 0.014 0.012 at=(0.12,0.3,-0.022) rot=(0,-7,0)
+  star3: star 5 0.024 0.011 0.012 at=(0.225,0.735,-0.004) rot=(0,-13,0)
+  strap: pipe [(0.12,0.62,0.02),(0.1,0.6,0.11),(0.1,0.4,0.11),(0.12,0.36,0.02)] flat=(0.045,0.01) smooth=4 mat=leather
+crown: extrude points=[(-0.05,0),(-0.06,0.055),(-0.03,0.03),(0,0.07),(0.03,0.03),(0.06,0.055),(0.05,0)] depth=0.012 at=(0,0.86,-0.02) bevel=0.003

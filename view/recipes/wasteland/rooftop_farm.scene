@@ -1,0 +1,42 @@
+// 屋顶农场 Rooftop Farm. Graybox: a roof slab above the street, planters, rain.
+scene rooftop_farm min=-22,-2,-20 max=22,16,20
+
+entity air
+  sky look=rain
+entity ground
+  terrain size=60 relief=0.6 scale=18 flat=18 seed=17 color=#4a4844 second=#33312e
+  cover none
+entity view at=0,10,14
+  camera target=0,6,0 fov=46
+entity start at=0,5.3,8
+  spawn who=player
+
+entity block at=0,0,0
+  mesh box size=16,5,12 color=#5a5752
+entity roof at=0,5,0
+  mesh box size=16.4,0.3,12.4 color=#4a4844
+entity parapet_n at=0,5.3,-6.1
+  mesh box size=16.4,0.7,0.25 color=#55524e
+entity parapet_s at=0,5.3,6.1
+  mesh box size=16.4,0.7,0.25 color=#55524e
+entity shed at=-5,5.3,-3
+  mesh box size=3.2,2.2,2.6 color=#4e4a44
+entity street at=0,0,10
+  path points=-14,10;14,10 width=5 of=stones color=#3a3834
+
+entity bed_a at=-3,5.3,1
+  model file=planter.txt
+entity bed_b at=0,5.3,1
+  model file=planter.txt with="long=2.8"
+entity bed_c at=3.2,5.3,1
+  model file=planter.txt
+entity bed_d at=-3,5.3,3.4
+  model file=planter.txt
+entity tank at=5.5,5.3,-3
+  model file=water_tank.txt with="r=0.9 high=2.2"
+entity fence at=0,5.3,6
+  model file=fence.txt with="long=6"
+entity neon at=6,5.3,4
+  model file=neon_sign.txt with="high=2 lit=1 tint=#80ff90"
+entity lamp at=0,7.4,0
+  light point power=14 range=10 color=#d0d8c0

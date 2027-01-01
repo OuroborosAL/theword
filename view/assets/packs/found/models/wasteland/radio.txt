@@ -1,0 +1,39 @@
+model radio
+material case1 = plastic color=#e9dcc0 wear=0.4
+material teal1 = plastic color=#2b8f92 wear=0.3
+style mat=case1 detail=1.3
+body: box (0.32,0.19,0.09) at=(0,0.105,0) round=(0.022,4)
+band: box (0.324,0.012,0.094) at=(0,0.105,0) round=(0.005,2) mat=chrome
+front: box (0.29,0.162,0.012) at=(0,0.105,-0.043) round=(0.005,2) mat=teal1
+speaker: cylinder 0.062 0.012 at=(0.07,0.1,-0.047) rot=(90,0,0) mat=black sides=40
+speakerrim: torus 0.064 0.005 at=(0.07,0.1,-0.051) rot=(90,0,0) mat=chrome sides=40
+repeat i 9
+  let y = (i-4)*0.0132
+  slat: box (2*sqrt(0.061*0.061-y*y),0.005,0.006) at=(0.07,0.1+y,-0.053) bevel=0.0012
+badge: cylinder 0.012 0.008 at=(0.07,0.1,-0.056) rot=(90,0,0) mat=chrome
+dial: box (0.105,0.05,0.008) at=(-0.074,0.146,-0.048) round=(0.004,2) mat=chrome
+scale1: box (0.097,0.042,0.008) at=(-0.074,0.146,-0.0495) round=(0.004,2) mat=glow color=#ffdf9a glow=1.3
+repeat i 11
+  tick: box (0.0014,0.006+(i%5==0)*0.006,0.002) at=(-0.114+i*0.008,0.153,-0.054) mat=black bevel=0
+needle: box (0.0018,0.034,0.003) at=(-0.06,0.146,-0.0545) mat=paint color=red bevel=0
+label: text "FM" 0.009 0.0015 at=(-0.105,0.133,-0.0538) mat=black
+shape knob r=0.021
+  skirt: cylinder r 0.008 rot=(90,0,0) mat=chrome round=0.002
+  grip: gear 20 r*0.86 0.016 tooth=0.0015 bore=0 at=(0,0,-0.01) mat=case1 bevel=0.001
+  mark: box (0.002,r*0.5,0.002) at=(0,r*0.45,-0.0185) mat=paint color=red bevel=0
+k1: knob at=(-0.105,0.073,-0.051) rot=(0,0,-35)
+k2: knob at=(-0.045,0.073,-0.051) rot=(0,0,60)
+repeat i 4
+  key: box (0.017,0.012,0.02) at=(-0.1+i*0.02,0.2025-(i==1)*0.004,0.005) round=0.003 mat=at([case1,teal1,case1,case1],i)
+handle: pipe [(-0.135,0.17,0.0),(-0.135,0.235,0.012),(-0.115,0.258,0.016),(0.115,0.258,0.016),(0.135,0.235,0.012),(0.135,0.17,0.0)] flat=(0.02,0.008) smooth=4 mat=chrome
+grip: box (0.17,0.017,0.026) at=(0,0.259,0.016) round=(0.006,3) mat=teal1
+mirror x
+  joint: cylinder 0.011 0.012 at=(0.16,0.17,0) rot=(0,0,90) mat=chrome round=0.003
+  foot: box (0.05,0.014,0.07) at=(0.1,0.007,0) round=0.004 mat=black
+antenna: cylinder 0.0032 0.2 at=(0.152,0.29,0.034) rot=(0,0,-14) mat=chrome
+antenna2: cylinder 0.002 0.16 at=(0.194,0.46,0.034) rot=(0,0,-14) mat=chrome
+tip: ball 0.0055 at=(0.214,0.54,0.034) mat=chrome
+socket: cylinder 0.007 0.02 at=(0.127,0.198,0.034) mat=chrome
+backplate: box (0.27,0.13,0.004) at=(0,0.105,0.0455) round=0.002 mat=teal1
+repeat i 6
+  vent: box (0.15,0.005,0.004) at=(0,0.075+i*0.012,0.0475) mat=black bevel=0

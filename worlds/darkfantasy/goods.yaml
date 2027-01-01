@@ -1,0 +1,42 @@
+# 黑暗奇幻常备货对照。引擎交割仍只用 钱 / 粮食 / 物料；
+# 角色卡 assets 仍写 money / food / material。本文件只给设定名与账本科目对照。
+# 地点必须取自 places.yaml。
+engine:
+  money: 钱
+  food: 粮食
+  material: 物料
+staples:
+  - staple: money
+    account: money
+    engine: 钱
+    name: 银币
+    item: 银币
+    place: 城堡门
+  - staple: food
+    account: food
+    engine: 粮食
+    name: 面包
+    item: 面包
+    place: 酒馆
+  - staple: material
+    account: material
+    engine: 物料
+    name: 铁料
+    item: 铁料
+    place: 铁匠铺
+aliases:
+  - name: 黑面包
+    staple: food
+    engine: 粮食
+  - name: 草药
+    staple: material
+    engine: 物料
+  - name: 灯油
+    staple: material
+    engine: 物料
+  - name: 骨粉
+    staple: material
+    engine: 物料
+  - name: 渡资袋
+    staple: money
+    engine: 钱

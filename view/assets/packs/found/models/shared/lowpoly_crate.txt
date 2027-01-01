@@ -1,0 +1,17 @@
+model lowpoly_crate ground=yes
+style art=low-poly
+# 0.8 m. A dark box in a light frame under a lid of three boards. Its last level has no braces, and the box the tone of both
+core: box (0.7,0.72,0.7) at=(0,0.38,0) color=if(far>1,[#8a6038,#ab7c49],[#6b4326,#8a5a33])
+mirror x
+  mirror z
+    post: box (0.13,0.74,0.13) at=(0.335,0.37,0.335) color=[#b9854c,#dcb67e]
+repeat side if(far>1,0,4)
+  group face rot=(0,side*90,0)
+    brace: box (0.12,0.72,0.07) at=(0,0.4,-0.345) rot=(0,0,48) color=#c9985c
+    if far==0
+      foot: box (0.54,0.12,0.09) at=(0,0.08,-0.345) color=#c9985c
+if far
+  top: box (0.86,0.09,0.9) at=(0,0.765,0) color=#dcb67e
+else
+  repeat i 3
+    lid: box (0.27,0.09,if(i==1,0.86,0.9)) at=((i-1)*0.285,0.765,0) rot=(0,if(i==2,-3,0),0) color=at([#dcb67e,#c9985c,#dcb67e],i) bevel=0.02

@@ -1,0 +1,4 @@
+sound wolf_howl seed 1 gain 0.55 stereo reverb 3 reverb_mix 0.3 room 40
+sine gain 0.8 freq 290 freq_end 440 sweep 0.5 attack 0.25 hold 1.4 decay 0.9 vibrato 0.012 vibrato_hz 5
+triangle gain 0.35 freq 290 freq_end 440 sweep 0.5 attack 0.3 hold 1.3 decay 0.8 vibrato 0.012 vibrato_hz 5 low 1800
+noise gain 0.07 attack 0.3 hold 1.3 decay 0.7 band 900 q 3

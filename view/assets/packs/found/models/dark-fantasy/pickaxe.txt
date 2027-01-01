@@ -1,0 +1,9 @@
+model pickaxe ground=yes
+style mat=iron
+handle: loft [(0,0.036,0.03),(0.12,0.034,0.028),(0.45,0.034,0.028),(0.62,0.04,0.034),(0.72,0.048,0.04)] axis=y square=2.6 mat=oak color=#946232 smooth=4
+repeat i 3
+  ring1: torus 0.02 0.004 at=(0,0.09+i*0.02,0) mat=leather
+eye: box (0.07,0.075,0.062) at=(0,0.665,0) bevel=0.01 mat=steel
+spike: loft [(0.02,0.05,0.046,0),(0.12,0.04,0.038,-0.006),(0.24,0.026,0.026,-0.036),(0.34,0.006,0.006,-0.082)] axis=x square=4 at=(0,0.67,0) smooth=4 mat=steel
+chisel: loft [(-0.34,0.062,0.008,-0.07),(-0.24,0.05,0.026,-0.032),(-0.12,0.044,0.038,-0.006),(-0.02,0.046,0.05,0)] axis=x square=4 at=(0,0.67,0) smooth=4 mat=steel
+tip: box (0.05,0.012,0.066) at=(-0.322,0.609,0) rot=(0,0,27) mat=chrome bevel=0.004

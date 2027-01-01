@@ -1,0 +1,18 @@
+model old_stump ground=yes
+material barky = bark color=#6e4e34
+style mat=barky
+blob body blend=0.09 cell=0.03 mat=barky grain=y bumps=(0.018,0.12)
+  core: limb points=[(0,0,0),(0,0.2,0),(0.01,0.42,0)] r=[0.36,0.27,0.26]
+  ring i 7 start=10
+    root: limb points=[(0.2,0.16,0),(0.4,0.05,rand(-0.08,0.08)),(0.62,-0.02,rand(-0.16,0.16))] r=[0.12,0.075,0.03]
+  cut top: box (1,0.3,1) at=(0,0.56,0) blend=0.01
+  cut low: box (3,0.4,3) at=(0,-0.2,0) blend=0.01
+cutface: cylinder 0.238 0.02 at=(0.01,0.405,0) mat=pine color=#d3a566 noise=(0.004,0.1,2)
+repeat i 5
+  ring1: torus 0.045+i*0.042 0.0035 at=(0.012,0.4155,0) mat=oak color=#9a6a38
+crack: box (0.006,0.008,0.17) at=(0.06,0.414,0.1) rot=(0,-24,0) mat=walnut
+repeat i 5
+  shroom: lathe [(0.004,0.006),(0.03,0.0),(0.026,0.014),(0.012,0.022),(0,0.024)] smooth=3 scale=rand(0.8,1.5) on=body.surface(-1,at([0,0.12,0.35,-0.02,0.3],i),at([-0.45,-0.15,-0.62,0.12,-0.35],i)) sink=0.004 mat=enamel color=#d98a3a
+repeat i 9
+  let a = i*47
+  tuft: rock (rand(0.05,0.1),0.03,rand(0.05,0.1)) at=(cos(a)*rand(0.42,0.6),0.006,sin(a)*rand(0.42,0.6)) mat=moss color=#6f9a3a

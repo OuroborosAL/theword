@@ -1,0 +1,166 @@
+sculpt courier scale=9 flow=(0,-0.1,1)
+mat hull #c9c7c0 rough=0.45 edge=0.002 wear=(0.8,#efeeea) dirt=(0.9,#1d1a17) mottle=(0.4,#a5a29a) size=0.16
+mat trim #7a2f1c rough=0.5 edge=0.002 wear=(0.8,#c98a6c) dirt=(0.8,#140a07) mottle=(0.4,#5c2113) size=0.12
+mat grey #6b6f72 rough=0.45 edge=0.002 wear=(0.8,#b4b8ba) dirt=(0.9,#121110) mottle=(0.4,#505356) size=0.12
+mat dark #232528 rough=0.55 edge=0.002 wear=(0.6,#84888c) dirt=(0.6,#080808) mottle=(0.4,#17181a)
+mat black #070708 rough=0.6
+mat steel #8b8a86 rough=0.3 metal=0.8 edge=0.002 wear=(0.6,#d8d6d0) dirt=(0.8,#1a1613) mottle=(0.5,#5a5650)
+mat glass #0b1a24 rough=0.08 edge=0.003
+mat lamp #ffd9a0 rough=0.3 glow=3
+mat burn #5fc8ff rough=0.4 glow=5
+mat letters #26282b rough=0.5
+mat spare #8f8a72 rough=0.65 edge=0.002 wear=(0.6,#c9c5b2) dirt=(0.9,#1d1a17) mottle=(0.6,#6f6b58) size=0.08
+age heat strong=0.9 along=(0.21,0.02,0.62,0.21,0.02,0.86) r=0.17 mirror
+age dirt strong=0.35 along=(0,-0.12,-0.6,0,-0.12,0.7) r=0.14
+part body hull mirror
+  drawn long bevel=0.003
+  row -0.90 0.026 -0.034 0.004 3.4
+  row -0.78 0.074 -0.060 0.042 4.0
+  row -0.55 0.116 -0.086 0.092 4.6
+  row -0.20 0.146 -0.100 0.126 5.2
+  row 0.25 0.154 -0.100 0.130 5.6
+  row 0.62 0.118 -0.078 0.110 5.2
+  drawn long cut blend=0.004
+  row -0.42 0.220 -0.012 0.006 4
+  row 0.50 0.220 -0.012 0.006 4
+  groove around=(0,0,-0.9),(0,0,0.62),0.14 deep=0.004 wide=0.004 (-180,0.22) (180,0.22)
+  groove around=(0,0,-0.9),(0,0,0.62),0.14 deep=0.004 wide=0.004 (-180,0.52) (180,0.52)
+  groove around=(0,0,-0.9),(0,0,0.62),0.14 deep=0.004 wide=0.004 (-180,0.96) (180,0.96)
+  groove around=(0,0,-0.9),(0,0,0.62),0.14 deep=0.003 wide=0.003 (-180,1.28) (180,1.28)
+  slats from=side deep=0.006 step=0.012 mat=black (0.10,0.072) (0.30,0.072) (0.30,0.035) (0.10,0.035)
+  inset from=side deep=0.005 mat=dark (-0.40,0.020) (0.48,0.020) (0.48,-0.024) (-0.40,-0.024)
+  bolt from=side wide=0.012 deep=0.002 mat=steel (-0.36,-0.002) (-0.24,-0.002) (-0.12,-0.002) (0.00,-0.002) (0.12,-0.002) (0.24,-0.002) (0.36,-0.002)
+  inset from=side deep=0.004 mat=lamp (-0.30,0.060) (-0.27,0.060) (-0.27,0.048) (-0.30,0.048)
+  inset from=side deep=0.004 mat=lamp (-0.24,0.060) (-0.21,0.060) (-0.21,0.048) (-0.24,0.048)
+  inset from=side deep=0.004 mat=lamp (-0.18,0.060) (-0.15,0.060) (-0.15,0.048) (-0.18,0.048)
+  groove from=side deep=0.0015 wide=0.002 (-0.70,-0.02) (-0.55,-0.03) (-0.43,-0.03)
+  groove from=side deep=0.0015 wide=0.002 (-0.34,0.090) (-0.34,0.036) (-0.10,0.036) (-0.10,0.090)
+  groove from=side deep=0.0015 wide=0.002 (0.02,0.10) (0.02,0.052) (0.09,0.052)
+  groove from=side deep=0.0015 wide=0.002 (-0.62,0.075) (-0.62,0.05) (-0.50,0.056)
+  groove from=bottom deep=0.004 wide=0.004 loop (0.05,-0.20) (0.05,0.20) (-0.05,0.20) (-0.05,-0.20)
+plate nose over body from=top at=(0,0.0,0) gap=0.001 thick=0.010 hull mirror
+  outline corner=0.006 (0,-0.86) (0.036,-0.80) (0.062,-0.64) (0.058,-0.60) (0,-0.60)
+  inset deep=0.004 mat=black (0.012,-0.74) (0.022,-0.74) (0.030,-0.66) (0.012,-0.66)
+plate canopy over body from=top at=(0,0.040,0) gap=0.001 thick=0.010 swell=0.014 glass mirror
+  outline corner=0.008 (0,-0.58) (0.050,-0.56) (0.082,-0.44) (0.076,-0.34) (0.040,-0.30) (0,-0.30)
+  groove deep=0.004 wide=0.007 mat=hull (0,-0.6) (0,-0.28)
+  groove deep=0.004 wide=0.007 mat=hull (0,-0.45) (0.1,-0.42)
+plate spine over body from=top at=(0,0.05,0) gap=0.001 thick=0.012 grey mirror
+  outline corner=0.008 (0,-0.27) (0.034,-0.27) (0.046,-0.22) (0.046,0.30) (0.030,0.40) (0,0.40)
+  slats deep=0.007 step=0.014 mat=black (0,-0.14) (0.024,-0.14) (0.024,0.02) (0,0.02)
+  inset deep=0.005 mat=dark (0,0.08) (0.026,0.08) (0.026,0.24) (0,0.24)
+  bolt wide=0.009 deep=0.002 mat=steel (0.036,-0.20) (0.036,0.06) (0.036,0.27) (0.022,0.36)
+plate deck over body from=top at=(0,0.05,0) gap=0.001 thick=0.008 hull mirror n=3 step=(0,0.205) rise=0.0
+  outline corner=0.008 (0.056,-0.26) (0.128,-0.26) (0.134,-0.24) (0.134,-0.082) (0.120,-0.070) (0.056,-0.070)
+  groove deep=0.003 wide=0.003 (0.05,-0.165) (0.090,-0.165) (0.104,-0.150) (0.14,-0.150)
+  inset deep=0.003 mat=grey (0.066,-0.150) (0.086,-0.150) (0.086,-0.090) (0.066,-0.090)
+  bolt wide=0.007 deep=0.0015 mat=dark (0.064,-0.250) (0.122,-0.248) (0.124,-0.084) (0.064,-0.080)
+plate shelf over body from=side gap=0 thick=0.020 grey mirror
+  outline corner=0.005 (-0.385,0.028) (-0.360,0.040) (-0.110,0.040) (-0.090,0.030) (0.300,0.030) (0.320,0.018) (-0.385,0.018)
+  bolt wide=0.007 deep=0.002 mat=dark (-0.34,0.030) (-0.24,0.030) (-0.14,0.030)
+plate armour over body from=side gap=0 thick=0.014 grey mirror
+  outline corner=0.007 (-0.110,0.070) (-0.090,0.108) (0.075,0.108) (0.085,0.094) (0.085,0.050) (-0.080,0.050)
+  groove deep=0.003 wide=0.003 (0.010,0.04) (0.010,0.12)
+plate cap over armour from=side gap=0 thick=0.008 hull mirror
+  outline corner=0.005 (-0.090,0.072) (-0.076,0.100) (-0.004,0.100) (-0.004,0.060) (-0.072,0.060)
+  inset deep=0.004 mat=black (-0.060,0.090) (-0.020,0.090) (-0.020,0.080) (-0.060,0.080)
+  bolt wide=0.006 deep=0.0015 mat=dark (-0.066,0.068) (-0.014,0.068)
+plate rail over body from=side gap=0 thick=0.024 grey mirror
+  outline corner=0.004 (-0.360,-0.022) (0.020,-0.022) (0.040,-0.030) (0.040,-0.038) (-0.340,-0.038)
+  groove deep=0.003 wide=0.003 (-0.20,-0.01) (-0.20,-0.05)
+  groove deep=0.003 wide=0.003 (-0.05,-0.01) (-0.05,-0.05)
+plate cheek over body from=side gap=0 thick=0.012 grey mirror
+  outline corner=0.006 (-0.640,-0.012) (-0.420,-0.012) (-0.410,-0.030) (-0.440,-0.066) (-0.560,-0.056) (-0.620,-0.034)
+  inset deep=0.005 mat=dark (-0.540,-0.024) (-0.450,-0.024) (-0.460,-0.046) (-0.530,-0.040)
+plate stripe over body from=side gap=0.001 thick=0.007 trim mirror
+  outline corner=0.006 (-0.70,0.034) (-0.46,0.044) (-0.40,0.068) (-0.40,0.028) (-0.46,0.008) (-0.70,0.006)
+  groove deep=0.003 wide=0.003 (-0.55,0.06) (-0.55,0.0)
+plate flank over body from=side gap=0.001 thick=0.009 hull mirror
+  outline corner=0.008 (0.33,0.090) (0.56,0.074) (0.58,0.030) (0.36,0.026)
+  text KR-41 (0.545,0.044) size=0.026 mat=letters
+plate belly over body from=side gap=0.001 thick=0.010 grey mirror n=4 step=(0.215,0) rise=0
+  outline corner=0.008 (-0.40,-0.036) (-0.20,-0.036) (-0.20,-0.080) (-0.225,-0.092) (-0.40,-0.088)
+  groove deep=0.003 wide=0.003 (-0.30,-0.03) (-0.30,-0.06) (-0.28,-0.10)
+  inset deep=0.004 mat=black (-0.38,-0.056) (-0.33,-0.056) (-0.33,-0.066) (-0.38,-0.066)
+part wing hull mirror
+  slab from=top at=(0,-0.030,0) thick=0.030 bevel=0.0025 (0.12,-0.06) (0.24,0.02) (0.66,0.34) (0.70,0.42) (0.68,0.52) (0.42,0.44) (0.12,0.46)
+  groove from=top deep=0.004 wide=0.004 (0.30,0.0) (0.30,0.5)
+  groove from=top deep=0.004 wide=0.004 (0.48,0.1) (0.48,0.52)
+  groove from=top deep=0.004 wide=0.004 (0.12,0.36) (0.44,0.36) (0.70,0.44)
+  groove from=top deep=0.003 wide=0.003 (0.30,0.16) (0.38,0.16) (0.40,0.20) (0.48,0.20)
+  groove from=bottom deep=0.004 wide=0.004 (0.30,0.0) (0.30,0.5)
+  groove from=bottom deep=0.004 wide=0.004 (0.12,0.36) (0.44,0.36) (0.70,0.44)
+  groove from=top deep=0.0015 wide=0.002 (0.20,0.0) (0.20,0.36)
+  groove from=top deep=0.0015 wide=0.002 (0.39,0.36) (0.39,0.45)
+  groove from=top deep=0.0015 wide=0.002 (0.48,0.30) (0.70,0.38)
+  groove from=top deep=0.0015 wide=0.002 (0.20,0.20) (0.30,0.20)
+  paint from=top mat=trim (0.52,0.25) (0.56,0.28) (0.56,0.50) (0.52,0.50)
+  paint from=top mat=trim (0.58,0.29) (0.60,0.31) (0.60,0.51) (0.58,0.51)
+  paint from=top mat=trim left (0.32,0.10) (0.385,0.15) (0.385,0.50) (0.32,0.50)
+  paint from=top mat=grey right (0.49,0.21) (0.52,0.23) (0.52,0.40) (0.49,0.39)
+  paint from=bottom at=(0,-0.03,0) mat=trim right (0.32,0.10) (0.46,0.20) (0.46,0.42) (0.32,0.42)
+  slats from=top deep=0.004 step=0.012 mat=black (0.34,0.24) (0.45,0.24) (0.45,0.32) (0.34,0.32)
+  bolt from=top wide=0.008 deep=0.002 mat=dark (0.28,0.06) (0.32,0.10) (0.46,0.18) (0.50,0.24) (0.28,0.34) (0.32,0.34) (0.46,0.34) (0.28,0.44) (0.32,0.42)
+plate flap over wing from=top at=(0,-0.03,0) gap=0 thick=0.007 hull mirror
+  outline corner=0.006 (0.235,0.372) (0.440,0.366) (0.655,0.448) (0.650,0.492) (0.430,0.420) (0.235,0.430)
+  groove deep=0.003 wide=0.003 (0.330,0.36) (0.330,0.44)
+  groove deep=0.003 wide=0.003 (0.545,0.39) (0.530,0.48)
+plate leading over wing from=top at=(0,-0.03,0) gap=0 thick=0.006 grey mirror
+  outline corner=0.006 (0.250,0.050) (0.310,0.096) (0.325,0.126) (0.450,0.216) (0.470,0.214) (0.640,0.342) (0.640,0.366) (0.440,0.246) (0.400,0.240) (0.300,0.162) (0.250,0.128)
+  bolt wide=0.008 deep=0.002 mat=dark (0.264,0.078) (0.330,0.150) (0.425,0.222) (0.500,0.262) (0.624,0.346)
+plate hatch over wing from=top at=(0,-0.03,0) gap=0 thick=0.006 hull mirror
+  outline corner=0.006 (0.245,0.180) (0.300,0.212) (0.300,0.262) (0.316,0.278) (0.316,0.344) (0.245,0.344)
+  inset deep=0.003 mat=dark (0.258,0.290) (0.302,0.290) (0.302,0.330) (0.258,0.330)
+plate root over wing from=bottom at=(0,-0.03,0) gap=0 thick=0.008 grey mirror
+  outline corner=0.006 (0.170,0.060) (0.290,0.140) (0.290,0.340) (0.170,0.340)
+plate repair over wing from=top at=(0,-0.03,0) gap=0 thick=0.005 spare
+  outline corner=0.004 (0.500,0.315) (0.560,0.330) (0.575,0.405) (0.548,0.424) (0.495,0.402)
+  bolt wide=0.007 deep=0.002 mat=dark (0.508,0.326) (0.554,0.339) (0.565,0.402) (0.546,0.414) (0.503,0.394)
+part tip trim mirror
+  slab from=side at=(0.69,-0.030,0) thick=0.022 bevel=0.0018 (0.30,0.020) (0.40,0.050) (0.56,0.110) (0.62,0.110) (0.55,-0.020) (0.40,-0.030)
+  groove from=side deep=0.003 wide=0.003 (0.50,0.10) (0.48,-0.03)
+  inset from=side deep=0.003 mat=lamp (0.36,0.012) (0.39,0.018) (0.39,0.008) (0.36,0.004)
+part fin hull mirror
+  slab from=side at=(0.105,0,0) thick=0.020 bevel=0.0018 (0.34,0.10) (0.52,0.27) (0.64,0.29) (0.66,0.26) (0.60,0.09)
+  groove from=side deep=0.004 wide=0.004 (0.44,0.09) (0.60,0.30)
+  paint from=side mat=trim (0.52,0.245) (0.70,0.245) (0.70,0.215) (0.49,0.215)
+plate blade over fin from=side at=(0.105,0,0) gap=0 thick=0.005 grey mirror
+  outline corner=0.005 (0.385,0.108) (0.520,0.226) (0.560,0.226) (0.575,0.204) (0.600,0.204) (0.590,0.108)
+  bolt wide=0.008 deep=0.002 mat=dark (0.42,0.118) (0.575,0.118) (0.535,0.212)
+part antenna dark mirror
+  hull bevel=0.0015 (0.044,0.104,0.070) (0.076,0.098,0.070) (0.076,0.098,0.150) (0.044,0.104,0.150) (0.050,0.126,0.088) (0.070,0.124,0.088) (0.069,0.124,0.132) (0.051,0.126,0.132)
+  hull bevel=0.001 blend=0.0005 (0.0575,0.120,0.092) (0.0625,0.120,0.092) (0.0625,0.120,0.128) (0.0575,0.120,0.128) (0.0585,0.205,0.137) (0.0615,0.205,0.137) (0.0615,0.205,0.148) (0.0585,0.205,0.148)
+  limb flat (0.060,0.204,0.1425) (0.060,0.214,0.145) r=0.006,0.005 bevel=0.001
+  limb (0.060,0.212,0.1445) (0.060,0.262,0.158) r=0.0022,0.0014
+part pod grey
+  limb flat (-0.098,0.075,-0.235) (-0.098,0.124,-0.235) r=0.030,0.026 bevel=0.002
+  ball (-0.098,0.132,-0.235) r=(0.022,0.016,0.022) blend=0.001
+  groove from=side deep=0.003 wide=0.003 (-0.30,0.112) (-0.18,0.112)
+  box (-0.098,0.132,-0.256) size=(0.020,0.010,0.012) cut blend=0.0005
+part engine grey mirror
+  limb flat (0.21,0.015,0.12) (0.21,0.015,0.16) (0.21,0.015,0.26) (0.21,0.015,0.58) (0.21,0.015,0.68) r=0.056,0.066,0.082,0.080,0.050
+  limb flat (0.21,0.015,0.08) (0.21,0.015,0.24) r=0.046,0.034 cut blend=0.003
+  groove around=(0.21,0.015,0),(0.21,0.015,0.7),0.08 deep=0.004 wide=0.004 (-180,0.27) (180,0.27)
+  groove around=(0.21,0.015,0),(0.21,0.015,0.7),0.08 deep=0.004 wide=0.004 (-180,0.44) (180,0.44)
+  slats around=(0.21,0.015,0),(0.21,0.015,0.7),0.08 deep=0.005 step=0.011 mat=black (40,0.30) (140,0.30) (140,0.40) (40,0.40)
+  bolt around=(0.21,0.015,0),(0.21,0.015,0.7),0.08 wide=0.009 deep=0.002 mat=steel (0,0.48) (30,0.48) (60,0.48) (90,0.48) (120,0.48) (150,0.48)
+plate cowl over engine around=(0.21,0.015,0),(0.21,0.015,0.7),0.08 gap=0.002 thick=0.010 hull mirror
+  outline (-40,0.46) (160,0.46) (150,0.565) (110,0.585) (10,0.585) (-30,0.565)
+  groove deep=0.003 wide=0.003 (60,0.45) (60,0.6)
+  inset deep=0.004 mat=black (84,0.49) (112,0.49) (112,0.53) (84,0.53)
+part nozzle steel mirror
+  limb flat (0.21,0.015,0.66) (0.21,0.015,0.80) r=0.063,0.052 blend=0.004
+  hoop (0.21,0.015,0.72) r=(0.058,1,0.058) rot=(90,0,0) round=0.007 blend=0.003
+  hoop (0.21,0.015,0.795) r=(0.050,1,0.050) rot=(90,0,0) round=0.006 blend=0.003
+  limb flat (0.21,0.015,0.73) (0.21,0.015,0.86) r=0.036,0.046 cut blend=0.003
+part flame burn mirror
+  ball (0.21,0.015,0.72) r=(0.038,0.038,0.022)
+part pipes dark mirror
+  pipe (0.060,0.120,0.36) (0.090,0.128,0.44) (0.100,0.110,0.56) (0.080,0.080,0.66) r=0.009 rings=(0.010,0.18)
+  pipe (0.150,0.060,0.20) (0.165,0.085,0.30) (0.160,0.080,0.44) (0.145,0.060,0.55) r=0.008 rings=(0.010,0.18)
+  hoop (0.060,0.120,0.36) r=(0.012,1,0.012) round=0.005 rot=(60,0,0)
+part tail grey mirror
+  slab from=back at=(0,0.015,0.625) thick=0.050 bevel=0.002 (-0.096,0.075) (0.096,0.075) (0.106,0.04) (0.096,-0.075) (-0.096,-0.075) (-0.106,0.04)
+  slats from=back deep=0.008 step=0.014 mat=black (0,0.070) (0.070,0.070) (0.070,0.020) (0,0.020)
+  inset from=back deep=0.005 mat=dark (0,0.0) (0.040,0.0) (0.040,-0.042) (0,-0.042)
+  bolt from=back wide=0.008 deep=0.002 mat=steel (0.084,0.074) (0.084,-0.044) (0.056,-0.02)

@@ -1,0 +1,10 @@
+model lowpoly_lantern ground=yes
+style art=low-poly
+# 0.5 m with its ring. mat=glow gives the panes their light, near white so that it reads as light by day, and lets that of a lamp inside get out
+foot: prism 6 0.15 0.06 at=(0,0.03,0) taper=0.8 color=#4a505c
+light: prism 6 0.105 0.19 at=(0,0.15,0) taper=(y,0.8,1.05) mat=glow color=#ffc870 glow=2.4
+ring i if(far>1,0,6) r=0
+  bar: box (0.03,0.2,0.034) at=(0.112,0.15,0) rot=(0,0,-9) color=#4a505c
+roof: prism 6 0.18 0.12 at=(0,0.3,0) taper=0.3 color=[#4a505c,#7d8594]
+cap: prism 6 0.05 0.045 at=(0,0.375,0) color=#e0a83a
+handle: torus 0.075 0.02 at=(0.01,0.455,0) rot=(90,0,8) sides=6 color=#e0a83a

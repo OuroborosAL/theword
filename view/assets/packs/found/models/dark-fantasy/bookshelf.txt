@@ -1,0 +1,31 @@
+model library_shelf ground=yes
+param w=1.0 h=1.95 d=0.32 shelves=5
+style mat=walnut
+mirror x
+  side: box (0.035,h,d) at=(w/2-0.0175,h/2,0) grain=y
+  pilaster: box (0.055,h-0.12,0.025) at=(w/2-0.03,h/2,-d/2-0.004) grain=y mat=mahogany
+back: box (w-0.05,h-0.06,0.015) at=(0,h/2,d/2-0.012) mat=planks color=#6b4426
+base: box (w+0.05,0.1,d+0.05) at=(0,0.05,0) grain=x mat=mahogany round=0.01
+cornice: box (w+0.1,0.05,d+0.08) at=(0,h+0.01,0) grain=x mat=mahogany round=0.015
+cornice2: box (w+0.05,0.04,d+0.04) at=(0,h-0.03,0) grain=x mat=mahogany round=0.012
+let gap = (h-0.18)/shelves
+repeat s shelves
+  let y = 0.11+s*gap
+  shelf: box (w-0.06,0.025,d-0.03) at=(0,y,0) grain=x
+  if s!=2
+    repeat i 15
+      let bh = rand(0.62,0.86)*gap
+      let bw = rand(0.034,0.052)
+      let px = -w/2+0.085+i*0.056
+      let pz = -0.02+rand(-0.012,0.012)
+      book: box (bw,bh,0.2) at=(px,y+0.0125+bh/2,pz) rot=(0,0,if(i%7==6,-9,0)) round=(0.006,2) mat=leather color=at([#7a1f24,#1f4a5c,#8a5a22,#2f5a35,#4a2a55,#b08a3c,#30343c],i*3+s*2) tint=rand(0.85,1.15)
+      band: box (bw+0.003,0.012,0.1) at=(px,y+bh*0.78,pz-0.0515) rot=(0,0,if(i%7==6,-9,0)) mat=gold
+  if s==2
+    repeat i 6
+      let bh = rand(0.7,0.85)*gap
+      tome: box (0.05,bh,0.21) at=(-w/2+0.085+i*0.057,y+0.0125+bh/2,-0.02) round=(0.006,2) mat=leather color=at([#30343c,#7a1f24,#2f5a35],i)
+    repeat i 3
+      stack: box (0.24-i*0.02,0.04,0.17) at=(0.27,y+0.033+i*0.04,-0.02) rot=(0,i*9-8,0) round=(0.005,2) mat=leather color=at([#1f4a5c,#8a5a22,#7a1f24],i)
+    globe: ball 0.07 at=(0.02,y+0.13,-0.04) mat=enamel color=#3f7f9a
+    ring1: torus 0.078 0.005 rot=(90,0,20) at=(0.02,y+0.13,-0.04) mat=brass
+    foot: lathe [(0.045,0),(0.045,0.008),(0.012,0.02),(0.01,0.055)] at=(0.02,y+0.0125,-0.04) mat=brass

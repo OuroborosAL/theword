@@ -1,0 +1,4 @@
+sound ghost_wail seed 1 gain 0.5 stereo reverb 3 reverb_mix 0.4 room 25
+sine gain 0.7 freq 520 freq_end 380 attack 0.5 hold 0.5 decay 1.2 vibrato 0.05 vibrato_hz 4.5
+sine at 0.05 gain 0.35 freq 784 freq_end 560 attack 0.6 hold 0.4 decay 1.2 vibrato 0.06 vibrato_hz 5.2
+noise gain 0.35 attack 0.6 hold 0.4 decay 1.2 band 900 band_end 600 q 7 drift_hz 3 drift 0.5

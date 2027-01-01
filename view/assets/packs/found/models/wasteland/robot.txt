@@ -1,0 +1,53 @@
+model robot
+material shell = paint color=#f0a020 wear=0.9
+material grey = paint color=#3b4350 wear=0.8
+material joint = steel
+style mat=shell
+torso: box (0.5,0.46,0.38) at=(0,0.86,0) round=(0.09,4) taper=(y,0.86,1.05)
+chest: box (0.32,0.2,0.05) at=(0,0.93,-0.185) round=(0.02,3) mat=grey
+dial: cylinder 0.055 0.02 at=(-0.08,0.93,-0.21) rot=(90,0,0) mat=enamel
+needle: box (0.006,0.045,0.006) at=(-0.09,0.945,-0.222) rot=(0,0,30) mat=glow color=#ff4020
+repeat i 3
+  lamp: ball 0.017 at=(0.03+i*0.05,0.97,-0.212) mat=glow color=at([red,yellow,lime],i)
+  slot: box (0.12,0.01,0.01) at=(0.08,0.915-i*0.022,-0.212) mat=black
+belt: box (0.42,0.07,0.33) at=(0,0.63,0) round=0.025 mat=grey
+pelvis: box (0.36,0.1,0.28) at=(0,0.57,0) round=0.04
+neck: cylinder 0.07 0.1 at=(0,1.12,0) mat=joint
+repeat i 3
+  ruff: torus 0.075 0.012 at=(0,1.1+i*0.022,0) mat=grey
+group head at=(0,1.16,0)
+  skull: box (0.44,0.34,0.36) at=(0,0.18,0) round=(0.1,4)
+  face: box (0.35,0.22,0.06) at=(0,0.17,-0.165) round=(0.03,4) mat=darkglass
+  mirror x
+    eye: cylinder 0.043 0.02 at=(0.08,0.185,-0.192) rot=(90,0,0) mat=glow color=#50e0ff round=0.008
+    ear: cylinder 0.07 0.06 at=(0.235,0.18,0) rot=(0,0,90) mat=grey round=0.015
+    cap: cylinder 0.04 0.03 at=(0.27,0.18,0) rot=(0,0,90) mat=joint
+  smile: pipe [(-0.05,0.115,-0.197),(0,0.1,-0.198),(0.05,0.115,-0.197)] r=0.006 mat=glow color=#50e0ff
+  mast: cylinder 0.01 0.14 at=(0.1,0.41,0) mat=joint
+  foot1: cylinder 0.028 0.02 at=(0.1,0.35,0) mat=grey
+  bulb: ball 0.03 at=(0.1,0.49,0) mat=glow color=#ff5030
+mirror x
+  group arm at=(0.31,1.0,0)
+    ball1: ball 0.09 mat=grey
+    pad: ball (0.115,0.1,0.125) at=(0.03,0.035,0)
+    upper: capsule 0.045 0.2 at=(0.055,-0.12,0) rot=(0,0,8) mat=joint
+    group fore at=(0.075,-0.22,0)
+      elbow: ball 0.06 mat=grey
+      lower: cylinder 0.06 0.2 bottom=0.085 at=(0.01,-0.13,-0.02) rot=(8,0,0) round=0.02
+      cuff: torus 0.078 0.016 at=(0.01,-0.225,-0.035) rot=(8,0,0) mat=grey
+      palm: ball (0.055,0.045,0.055) at=(0.01,-0.26,-0.04) mat=grey
+      ring i 3 r=0.035 at=(0.01,-0.275,-0.04)
+        finger: pipe [(0,0,0),(0.03,-0.04,0),(0.012,-0.085,0)] r=0.017 smooth=3 mat=joint
+  thigh: cylinder 0.05 0.18 at=(0.12,0.46,0) mat=joint
+  knee: ball 0.07 at=(0.12,0.38,0) mat=grey
+  shin: cylinder 0.075 0.24 bottom=0.11 at=(0.12,0.24,0) round=0.02
+  boot: box (0.2,0.12,0.32) at=(0.125,0.06,-0.035) round=(0.045,3) mat=grey
+  toe: box (0.17,0.07,0.1) at=(0.125,0.05,-0.165) round=(0.03,3)
+pack: box (0.34,0.32,0.14) at=(0,0.88,0.24) round=0.04 mat=grey
+mirror x
+  tank: capsule 0.06 0.3 at=(0.09,0.88,0.33) mat=joint
+  bolt: cylinder 0.018 0.02 at=(0.2,1.0,-0.19) rot=(90,0,0) mat=joint sides=6
+anim wave arm_a rz=[0,150,130,150,130,0] time=2.4
+anim wave fore_a rz=[0,10,35,-5,35,0] time=2.4
+anim idle head swing=(y,14) time=4
+anim idle arm swing=(x,8) time=2

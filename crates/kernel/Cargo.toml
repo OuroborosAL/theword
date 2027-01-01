@@ -1,0 +1,26 @@
+[package]
+name = "kernel"
+version.workspace = true
+edition.workspace = true
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["raw_value"] }
+sha2 = { workspace = true }
+thiserror = { workspace = true }
+
+[dev-dependencies]
+smallvec = { workspace = true }
+support = { workspace = true }
+
+[[bench]]
+name = "clock"
+path = "benches/clock.rs"
+harness = false
+
+[lints]
+workspace = true

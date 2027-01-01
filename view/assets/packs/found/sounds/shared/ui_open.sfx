@@ -1,0 +1,4 @@
+sound ui_open seed 1 gain 0.45
+sine gain 0.7 freq 420 freq_end 880 sweep 0.1 attack 0.008 decay 0.22
+triangle at 0.05 gain 0.35 freq 1320 decay 0.18
+noise gain 0.15 attack 0.03 decay 0.12 band 2600 band_end 5200

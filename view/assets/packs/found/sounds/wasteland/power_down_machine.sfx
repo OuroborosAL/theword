@@ -1,0 +1,4 @@
+sound power_down_machine seed 1 gain 0.58 stereo
+saw gain 0.5 freq 146 freq_end 24 sweep 1.5 decay 1.9 low 2400 low_end 160 unison 4
+sine gain 0.5 freq 880 freq_end 70 sweep 1.4 decay 1.6
+modal plate at 0.02 gain 0.6 freq 160 decay 0.25 hard 0.6

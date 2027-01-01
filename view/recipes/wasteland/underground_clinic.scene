@@ -1,0 +1,45 @@
+// 地下诊所 Underground Clinic. Graybox: a concrete ward with the roof torn off.
+// Terrain cannot be dug, so the room sits on the ground and the missing roof stands in for being underground.
+scene underground_clinic min=-18,-2,-16 max=18,8,16
+
+entity air
+  sky look=night roofs=0.9 ao=0.9
+entity ground
+  terrain size=50 relief=0.4 scale=18 flat=20 seed=13 color=#3a3834 second=#2a2826
+  cover none
+entity view at=0,4,12
+  camera target=0,1,0 fov=50
+entity start at=0,0,5
+  spawn who=player
+
+entity floor at=0,0,0
+  mesh box size=16,0.2,12 color=#3e3c38
+entity wall_n at=0,0,-6
+  mesh box size=16,3.2,0.35 color=#4a4844
+entity wall_w at=-8,0,0
+  mesh box size=0.35,3.2,12 color=#4a4844
+entity wall_e at=8,0,0
+  mesh box size=0.35,3.2,12 color=#4a4844
+entity wall_s_l at=-5.2,0,6
+  mesh box size=5.6,3.2,0.35 color=#4a4844
+entity wall_s_r at=5.2,0,6
+  mesh box size=5.6,3.2,0.35 color=#4a4844
+entity slab at=3,3.3,-2
+  mesh box size=6,0.25,4 color=#2e2c2a rot=8,12,0
+entity stair at=0,0,7.4
+  mesh box size=2.4,0.4,1.6 color=#55524e
+
+entity bed_a at=-4,0.2,-2
+  model file=clinic_bed.txt
+entity bed_b at=-1.5,0.2,-2
+  model file=clinic_bed.txt
+entity bed_c at=1.5,0.2,-2 yaw=8
+  model file=clinic_bed.txt
+entity drum at=5,0.2,3
+  model file=drum.txt
+entity glass at=3,0.2,1
+  model file=glass_shards.txt with="n=4 seed=5"
+entity lamp at=0,2.6,0
+  light point power=18 range=10 color=#b8d0c8
+entity lamp_red at=-6,2.4,4
+  light point power=8 range=6 color=#c04040

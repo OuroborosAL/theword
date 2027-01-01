@@ -1,0 +1,6 @@
+Kenney Mini Characters 2.0, CC0. License.txt is inside the pack.
+Page: https://kenney.nl/assets/mini-characters
+OpenGameArt mirror: https://opengameart.org/sites/default/files/kenney_mini-characters_2.0.zip
+Skinned GLB characters with 32 clips, including idle, walk, sprint, crouch, sit, die, pick-up.
+Aid props are included: canes, crutch, defibrillator, mask. Useful for a wasteland medic.
+No attack or hit clip was named in the inspection of character-female-a.glb.

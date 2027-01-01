@@ -1,0 +1,11 @@
+model hammer ground=yes
+style mat=steel
+handle: loft [(0,0.034,0.026),(0.05,0.031,0.025),(0.13,0.036,0.028),(0.2,0.026,0.021),(0.28,0.024,0.02),(0.33,0.026,0.019)] axis=x square=2.6 at=(0,0.018,0) mat=oak color=#a8703a smooth=4
+grip: loft [(-0.002,0.03,0.022),(0,0.036,0.028),(0.05,0.033,0.027),(0.125,0.0385,0.0305),(0.13,0.036,0.028)] axis=x square=2.6 at=(0,0.018,0) mat=rubber color=#2d3138 smooth=3
+group head at=(0.315,0.018,0)
+  eye: box (0.032,0.028,0.036) bevel=0.005
+  neck: cylinder 0.0115 0.034 at=(0,0,-0.03) rot=(90,0,0)
+  poll: cylinder 0.0155 0.026 at=(0,0,-0.052) rot=(90,0,0) round=0.003 mat=chrome
+  claw: loft [(0.012,0.028,0.026,0),(0.035,0.027,0.02,0),(0.06,0.029,0.012,0),(0.085,0.031,0.004,0)] axis=z square=4 bend=(z,x,-32) smooth=3
+  cut claw: extrude points=[(0,-0.03),(-0.006,-0.1),(0.006,-0.1)] depth=0.08 axis=y
+  peen: box (0.02,0.004,0.03) at=(0.016,0,0) mat=oak

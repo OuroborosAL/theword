@@ -1,0 +1,27 @@
+model iron_cage ground=yes
+param r=0.55 h=1.5
+style mat=iron
+floor1: cylinder r+0.05 0.07 at=(0,0.035,0) sides=28 mat=planks
+ringa: tube r+0.075 r+0.03 0.09 at=(0,0.045,0) sides=36 bevel=0.006
+ring i 14 r=r
+  bar: cylinder 0.016 h*0.95 at=(0,h*0.475+0.04,0) sides=8
+  rivet: ball 0.013 at=(0.075,0.045,0)
+repeat i 2
+  hoop: tube r+0.03 r-0.028 0.045 at=(0,h*(0.5+i*0.45),0) sides=36 bevel=0.005
+ring i 7
+  dome: pipe [(r,h*0.94,0),(r*0.92,h+0.2,0),(r*0.55,h+0.4,0),(0,h+0.48,0)] r=0.015 smooth=5
+crown: lathe [(0,0),(0.09,0),(0.07,0.05),(0.03,0.08),(0,0.08)] at=(0,h+0.45,0) sides=16
+eye: torus 0.06 0.014 rot=(90,0,0) at=(0,h+0.57,0)
+repeat i 4
+  link: torus 0.036 0.01 rot=(90,i*90,0) at=(0,h+0.65+i*0.056,0) scale=(0.8,1,1.25)
+group door at=(0,0,-r)
+  mirror x
+    side: box (0.045,h*0.86,0.05) at=(0.17,h*0.47,-0.005) bevel=0.005
+  repeat i 3
+    cross: box (0.34,0.045,0.045) at=(0,0.13+i*h*0.38,-0.005) bevel=0.005
+  lock: box (0.12,0.14,0.05) at=(0.2,h*0.47,-0.035) bevel=0.01 mat=gunmetal
+  hole: cylinder 0.014 0.01 at=(0.2,h*0.48,-0.062) rot=(90,0,0) mat=black
+  hole2: box (0.012,0.035,0.01) at=(0.2,h*0.465,-0.0605) mat=black bevel=0
+  mirror y at=h*0.47
+    hinge: cylinder 0.02 0.12 at=(-0.2,h*0.78,-0.02)
+straw: ball (r*0.75,0.03,r*0.7) at=(0,0.075,0) mat=thatch noise=(0.015,0.06,3)

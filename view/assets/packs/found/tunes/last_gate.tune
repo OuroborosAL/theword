@@ -1,0 +1,60 @@
+# A big fight. More comes in as the intensity rises: strings and bass first, then drums, brass, and at the top a choir.
+tune last_gate
+level -4.3
+key C harmonic
+tempo 144
+hall 2
+play lead, A A B A B2
+
+voice hero brass f from 0.35
+voice blades staccato mp
+voice wall strings mp from 0.2
+voice choir choir mp as counter low C4 from 0.75
+voice bass driving
+voice drum taiko f from 0.3
+voice crack snare from 0.5
+voice hat hat mf from 0.5
+voice roll tom f from 0.75
+
+part lead
+chords Cm | G7
+blades 1e 1 5 1 8 1 5 3
+bass   1w
+drum   X... .... .... .... | X... x... x.x. xxxx
+
+part A
+chords Cm | Cm | Ab | G | Cm | Eb | Fm | G7
+hero   C4q. D4e Eb4q G4 | F4e Eb4 D4q C4h | Eb4q. F4e Ab4q C5 | D5e C5 B4q G4h
+hero   C5q. Bb4e G4q Eb4 | Bb4q. G4e Eb4h | Ab4q G4 F4 Ab4 | G4h B3
+blades 1e 1 5 1 8 1 5 3
+wall   *w
+choir  *h *
+bass   1e 1 1 1 1 1 5, 1
+drum   X..x ..x. X... x...
+crack  .... x... .... x...
+hat    x.o. x.o. x.o. x.oo
+roll   r | .... .... .... x.xx
+
+part B f
+chords Ab | Bb | Cm | Cm/G | Ab | Fm | G7sus4 | G7
+hero   C5h Ab4 | D5h Bb4 | Eb5q. D5e C5h | G4h. rq | Ab4e Bb4 C5q Eb5h | F5q Eb5 C5 Ab4 | C5h. D5q | B4w
+blades 1e 5 8 5 3 5 8 5
+wall   *w
+choir  *w
+bass   1e 1 8 1 1 1 8 5
+drum   X... x..x X.x. x...
+crack  .... X... .... X...
+hat    xoxo xoxo xoxo xoxo
+roll   r | .... .... x.x. x.xx
+
+part B2 f
+chords Fm | Cm | Ab | Eb | Fm | Dm7b5 | G7 | G7
+hero   Ab4q. G4e F4q C5 | Eb5q. D5e C5h | C5q Bb4 Ab4 Eb4 | G4h. rq | Ab4q. C5e F5h | F5q Eb5 D5 C5 | B4q. C5e D5h | < G4q B4 D5 F5 ff
+blades 1e 5 8 5 3 5 8 5
+wall   *w
+choir  *w
+bass   1e 1 8 1 1 1 8 5
+drum   X... x..x X.x. x...
+crack  .... X... .... X.oo
+hat    xoxo xoxo xoxo xoxo
+roll   r | .... .... x.x. x.xx

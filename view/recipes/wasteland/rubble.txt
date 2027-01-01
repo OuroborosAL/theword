@@ -1,0 +1,9 @@
+# 混凝土碎块: broken concrete with bent rebar, about 3 m wide.
+model rubble ground=yes
+param n=9 seed=2
+style mat=concrete old seed=seed
+repeat i n
+  chunk: rock rand(0.25,0.55) seed=seed+i at=(rand(-1.2,1.2),0.18,rand(-1.2,1.2)) rot=(rand(0,25),rand(0,360),rand(0,20)) scale=(1,0.55,1)
+repeat i 3
+  bar: cylinder 0.02 from=(-0.4+i*0.35,0.22,-0.3) to=(-0.1+i*0.35,0.55,0.4) rust
+slab: box (1.6,0.25,1.1) at=(0.15,0.2,-0.15) rot=(0,25,8) noise=(0.04,0.5)

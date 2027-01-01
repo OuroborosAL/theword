@@ -1,0 +1,36 @@
+// 净水站 Water Plant. Graybox: tanks, pipes, a basin, rust and rain.
+scene water_plant min=-30,-2,-26 max=30,16,26
+
+entity air
+  sky look=rain
+entity ground
+  terrain size=76 relief=0.9 scale=22 flat=26 seed=15 color=#4e524c second=#3a3e38
+  cover none
+entity view at=0,6,18
+  camera target=0,3,0 fov=48
+entity start at=0,0,12
+  spawn who=player
+
+entity hall at=-8,0,-2
+  mesh box size=12,5,8 color=#5a5c56
+entity basin at=8,-0.4,2
+  water size=10,8 depth=1.4 waves=0.06 color=#2a4038
+entity pad at=8,0,2
+  mesh box size=12,0.25,10 color=#4a4c48
+entity pipe_run at=0,1.2,-6
+  mesh box size=14,0.35,0.35 color=#6a4a32 metal=0.6 rough=0.45
+
+entity tank_a at=-2,0,4
+  model file=water_tank.txt
+entity tank_b at=3,0,5 yaw=20
+  model file=water_tank.txt with="r=1.3 high=2.8"
+entity drum at=-10,0,4
+  model file=drum.txt with="down=1"
+entity fence at=0,0,10
+  model file=fence.txt with="long=8 lean=1"
+entity rubble at=4,0,-3
+  model file=rubble.txt with="seed=2"
+entity neon at=-8,4.2,2.2
+  model file=neon_sign.txt with="high=2.2 lit=0"
+entity lamp at=0,4,0
+  light point power=24 range=14 color=#c0d0c4

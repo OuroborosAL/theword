@@ -1,0 +1,5 @@
+sound sword_clash seed 1 gain 0.62 reverb 0.9 reverb_mix 0.14 room 9
+modal bar gain 0.9 freq 1180 decay 0.75 hard 1 damp 0.25
+modal plate gain 0.6 freq 1930 decay 0.4 hard 1 damp 0.3
+noise gain 0.7 attack 0.001 decay 0.035 high 2500
+bursts at 0.02 gain 0.25 freq 4000 freq_end 9000 decay 0.2 density 80 grain 0.004

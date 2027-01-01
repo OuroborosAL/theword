@@ -1,0 +1,5 @@
+sound engine_start seed 1 gain 0.62
+saw gain 0.4 freq 58 vibrato 0.14 vibrato_hz 8.5 attack 0.02 hold 0.65 decay 0.08 low 1300 trem_hz 8.5 trem 0.7
+noise gain 0.3 hold 0.65 decay 0.08 band 900 trem_hz 8.5 trem 0.8
+saw at 0.72 gain 0.9 freq 44 freq_end 82 sweep 0.35 attack 0.03 hold 0.5 decay 0.9 low 900 drive 0.4 trem_hz 27 trem 0.4
+noise at 0.72 gain 0.5 attack 0.02 hold 0.3 decay 0.9 low 420 color 1 trem_hz 27 trem 0.5

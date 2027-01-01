@@ -1,0 +1,43 @@
+# Under the earth: slow, much echo, drops of water. `danger` is a heart that beats and strings that tremble.
+tune deep_caves
+level 3.2
+key E phrygian
+tempo 66
+hall 4
+play A B A C
+
+voice reed clarinet mp low E3
+voice drops musicbox p low E4 pan 0.6
+voice mist choir pp
+voice deep round mp
+voice fear tremolo mp as counter low E4 with danger
+voice heart heart f with danger
+voice knock knock ff
+
+part A
+chords Em | F | Dm | Em | Em | F | Am/E | Em
+reed   B4h. C5q | A4h. rq | re D5e C5q A4h | B4h. rq | E5h. D5q | C5q. A4e F4h | E4q A4 C5 A4 | B4w
+drops  rq 8e rq. 10e re | re 12e rh.
+mist   *w
+deep   1w
+fear   *w
+heart  X.o. .... X.o. ....
+knock  .... .... .... ..o.
+
+part B
+chords Am | Em | F | Em | Am | Dm | Bdim | Em
+reed   C5q. B4e A4h | G4h. rq | A4q. G4e F4h | E4h. rq | re A4e C5q E5h | D5q. C5e A4h | F4q B4 D5h | E5h. rq
+drops  re 10e rq 8e re rq | rh 12e rq.
+mist   *w
+deep   1h. 5,q
+fear   *w
+heart  X.o. .... X.o. ..o.
+knock  o... .... .... .... | r
+
+part C p
+chords Em | F | Em | Dm
+drops  8q 10e 12 rh | re 8e rh. | rq 12q 10e 8 rq | r
+mist   *w
+deep   1w
+fear   *w
+heart  X.o. X.o. X.o. X.o.

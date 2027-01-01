@@ -1,0 +1,5 @@
+Kenney Animated Characters 1, CC0. License.txt is inside the pack.
+Page: https://kenney.nl/assets/animated-characters-1
+Downloaded 2026-12-30 from the OpenGameArt mirror, because kenney.nl serves the zip only through a scripted download link:
+https://opengameart.org/sites/default/files/kenney_animated-characters-1.zip
+Model/characterMedium.fbx is rigged. Clips are separate files: Animations/idle.fbx, run.fbx, jump.fbx. No walk, attack, hit, or death clip in this older pack.

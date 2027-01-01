@@ -1,0 +1,6 @@
+Kenney Blocky Characters 2.0, CC0. License.txt is inside the pack.
+Page: https://kenney.nl/assets/blocky-characters
+OpenGameArt mirror: https://opengameart.org/sites/default/files/kenney_blocky-characters_2.0.zip
+18 characters, FBX and GLB. The GLB inspection found 27 clips, including idle, walk, sprint, sit, die, pick-up.
+The reader reported 0 vertices on character-a.glb, so treat the skin as unverified until Bones opens the file.
+No attack or hit clip was named in that inspection.

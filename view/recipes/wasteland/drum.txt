@@ -1,0 +1,13 @@
+# 锈桶: a rusted steel drum. down=1 lays it on its side.
+model drum ground=yes
+param r=0.29 h=0.88 down=0
+style mat=rust old
+if down<1
+  shell: cylinder r h at=(0,h/2,0) sides=16
+  hoop_a: torus r 0.018 at=(0,h*0.3,0)
+  hoop_b: torus r 0.018 at=(0,h*0.7,0)
+  lid: cylinder r*0.96 0.02 at=(0,h+0.005,0) sides=16 gunmetal
+else
+  shell: cylinder r h at=(0,r,0) rot=(90,0,0) sides=16
+  hoop_a: torus r 0.018 at=(0,r,-h*0.2) rot=(90,0,0)
+  hoop_b: torus r 0.018 at=(0,r,h*0.2) rot=(90,0,0)
