@@ -24,6 +24,10 @@
 // roads: 路砖改 scale=12。南北 yaw=90，东西 yaw=0。路口只留 crossroad。
 // fill4: 商场南侧近处 expand_em_apt 挪开。补楼后退，给 18 m 公寓和 31.5 m 苏联板楼留屋顶线。
 // enterable: 低模楼和不能进屋的外壳已撤。主街改用 building 块，砖/殖民/石，带门和房间。
+// E5 stage 2: every remaining Kenney prop is gone. Street furniture is city/hires (*_2k GLB,
+// real metres), city/cyber, city/postapo, city/clutter, city/vehicles; solar arrays are
+// city/solar_panel.txt. The five sunk grass patches were dropped (the ground cover already
+// carries the growth). No prop path in this scene is a low-poly Kenney file any more.
 scene world_wasteland_city min=-260,-24,-260 max=260,90,260
 
 entity air
@@ -37,702 +41,703 @@ entity start at=0,0.26,92
   spawn who=player
 
 
-// Road spines. Kenney tile is 1 m. scale=12 makes 12 m. NS yaw=90, EW yaw=0. Crossroads replace stacked straights.
-entity rd_0 at=0,0.02,-168 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_1 at=0,0.02,-156 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_3 at=0,0.02,-132 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_4 at=0,0.02,-120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_5 at=0,0.02,-108 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_6 at=0,0.02,-96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_7 at=0,0.02,-84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_8 at=0,0.02,-72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_9 at=0,0.02,-60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_10 at=0,0.02,-48 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_12 at=0,0.02,-24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_13 at=0,0.02,-12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_14 at=0,0.02,0 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_15 at=0,0.02,12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_16 at=0,0.02,24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_17 at=0,0.02,36 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_19 at=0,0.02,60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_20 at=0,0.02,72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_21 at=0,0.02,84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_22 at=0,0.02,96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_24 at=0,0.02,120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_26 at=0,0.02,144 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_27 at=0,0.02,156 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_28 at=0,0.02,168 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_29 at=-168,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_30 at=-156,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_32 at=-132,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_33 at=-120,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_34 at=-108,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_35 at=-96,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_36 at=-84,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_38 at=-60,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_39 at=-48,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_40 at=-36,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_41 at=-24,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_42 at=-12,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_44 at=12,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_45 at=24,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_46 at=36,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_47 at=48,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_48 at=60,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_50 at=84,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_51 at=96,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_52 at=108,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_53 at=120,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_54 at=132,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_56 at=156,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_57 at=168,0.02,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_58 at=-168,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_59 at=-156,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_61 at=-132,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_62 at=-120,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_63 at=-108,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_64 at=-96,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_65 at=-84,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_67 at=-60,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_68 at=-48,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_69 at=-36,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_70 at=-24,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_71 at=-12,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_73 at=12,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_74 at=24,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_75 at=36,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_76 at=48,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_77 at=60,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_79 at=84,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_80 at=96,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_81 at=108,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_82 at=120,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_83 at=132,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_85 at=156,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_86 at=168,0.02,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_87 at=-168,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_88 at=-156,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_90 at=-132,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_91 at=-120,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_92 at=-108,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_93 at=-96,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_94 at=-84,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_96 at=-60,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_97 at=-48,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_98 at=-36,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_99 at=-24,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_100 at=-12,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_102 at=12,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_103 at=24,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_104 at=36,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_105 at=48,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_106 at=60,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_108 at=84,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_109 at=96,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_110 at=108,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_111 at=120,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_112 at=132,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_114 at=156,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_115 at=168,0.02,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_116 at=-168,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_117 at=-156,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_119 at=-132,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_120 at=-120,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_121 at=-108,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_122 at=-96,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_123 at=-84,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_125 at=-60,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_126 at=-48,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_127 at=-36,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_128 at=-24,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_129 at=-12,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_131 at=12,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_132 at=24,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_133 at=36,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_134 at=48,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_135 at=60,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_137 at=84,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_138 at=96,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_139 at=108,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_140 at=120,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_141 at=132,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_143 at=156,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_144 at=168,0.02,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_145 at=144,0.02,-168 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_146 at=144,0.02,-156 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_148 at=144,0.02,-132 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_149 at=144,0.02,-120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_150 at=144,0.02,-108 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_151 at=144,0.02,-96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_152 at=144,0.02,-84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_153 at=144,0.02,-72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_154 at=144,0.02,-60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_155 at=144,0.02,-48 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_157 at=144,0.02,-24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_158 at=144,0.02,-12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_159 at=144,0.02,0 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_160 at=144,0.02,12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_161 at=144,0.02,24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_162 at=144,0.02,36 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_164 at=144,0.02,60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_165 at=144,0.02,72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_166 at=144,0.02,84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_167 at=144,0.02,96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_169 at=144,0.02,120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_171 at=144,0.02,144 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_172 at=144,0.02,156 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_173 at=144,0.02,168 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_174 at=-144,0.02,-168 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_175 at=-144,0.02,-156 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_177 at=-144,0.02,-132 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_178 at=-144,0.02,-120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_179 at=-144,0.02,-108 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_180 at=-144,0.02,-96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_181 at=-144,0.02,-84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_182 at=-144,0.02,-72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_183 at=-144,0.02,-60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_184 at=-144,0.02,-48 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_186 at=-144,0.02,-24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_187 at=-144,0.02,-12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_188 at=-144,0.02,0 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_189 at=-144,0.02,12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_190 at=-144,0.02,24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_191 at=-144,0.02,36 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_193 at=-144,0.02,60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_194 at=-144,0.02,72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_195 at=-144,0.02,84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_196 at=-144,0.02,96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_198 at=-144,0.02,120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_200 at=-144,0.02,144 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_201 at=-144,0.02,156 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_202 at=-144,0.02,168 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_204 at=72,0.02,-24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_205 at=72,0.02,-12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_206 at=72,0.02,0 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_207 at=72,0.02,12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_208 at=72,0.02,24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_209 at=72,0.02,36 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_211 at=72,0.02,60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_212 at=72,0.02,72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_213 at=72,0.02,84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_214 at=72,0.02,96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_216 at=72,0.02,120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_219 at=-72,0.02,-132 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_220 at=-72,0.02,-120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_221 at=-72,0.02,-108 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_222 at=-72,0.02,-96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_223 at=-72,0.02,-84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_224 at=-72,0.02,-72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_225 at=-72,0.02,-60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_226 at=-72,0.02,-48 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_228 at=-72,0.02,-24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_229 at=-72,0.02,-12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_230 at=-72,0.02,0 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_231 at=-72,0.02,12 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_232 at=-72,0.02,24 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_233 at=-72,0.02,36 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_235 at=-72,0.02,60 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_236 at=-72,0.02,72 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_237 at=-72,0.02,84 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_238 at=-72,0.02,96 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_240 at=-72,0.02,120 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-straight.glb
-  place on ground
-entity rd_242 at=0,0.03,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_243 at=0,0.03,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_244 at=0,0.03,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_245 at=0,0.03,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_246 at=144,0.03,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_247 at=144,0.03,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_248 at=144,0.03,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_249 at=144,0.03,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_250 at=-144,0.03,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_251 at=-144,0.03,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_252 at=-144,0.03,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_253 at=-144,0.03,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_254 at=72,0.03,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_255 at=72,0.03,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_256 at=72,0.03,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_257 at=-72,0.03,48 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_258 at=-72,0.03,-36 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_259 at=-72,0.03,-144 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_260 at=-72,0.03,132 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_261 at=0,0.03,108 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_262 at=72,0.03,108 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_263 at=-72,0.03,108 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_264 at=144,0.03,108 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity rd_265 at=-144,0.03,108 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-crossroad.glb
-  place on ground
-entity bridge_span at=-96,0.04,-168 yaw=90 scale=10 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/road-bridge.glb
-  place on ground
-entity bridge_barrier_a at=-90,0,-176 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb
-  place on ground
-entity bridge_barrier_b at=-102,0,-160 yaw=90 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb
-  place on ground
-entity bridge_cone_a at=-88,0,-162 scale=14 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/construction-cone.glb
-  place on ground
-entity bridge_cone_b at=-108,0,-174 scale=14 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/construction-cone.glb
-  place on ground
-entity bridge_fence at=-96,0,-180 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/construction-fence.glb
+// Road spines. E5: Kenney road tiles gone. city/road_pave.txt and city/road_cross.txt are 12 m at scale=1. NS yaw=90, EW yaw=0.
+// E5 road rule: road strips keep at= x/z, y=0.02, tags=ghost. Crossroads keep 0.03. Bridge span uses city/road_bridge.txt.
+entity rd_0 at=0,2.17,-168 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_1 at=0,0.26,-156 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_3 at=0,0,-132 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_4 at=0,0,-120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_5 at=0,0,-108 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_6 at=0,0,-96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_7 at=0,0,-84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_8 at=0,0,-72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_9 at=0,0,-60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_10 at=0,0,-48 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_12 at=0,0,-24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_13 at=0,0,-12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_14 at=0,0,0 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_15 at=0,0,12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_16 at=0,0,24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_17 at=0,0,36 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_19 at=0,0,60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_20 at=0,0,72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_21 at=0,0,84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_22 at=0,0,96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_24 at=0,0,120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_26 at=0,0,144 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_27 at=0,0.11,156 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_28 at=0,1.03,168 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_29 at=-168,2.66,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_30 at=-156,0.85,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_32 at=-132,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_33 at=-120,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_34 at=-108,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_35 at=-96,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_36 at=-84,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_38 at=-60,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_39 at=-48,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_40 at=-36,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_41 at=-24,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_42 at=-12,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_44 at=12,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_45 at=24,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_46 at=36,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_47 at=48,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_48 at=60,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_50 at=84,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_51 at=96,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_52 at=108,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_53 at=120,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_54 at=132,0,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_56 at=156,0.95,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_57 at=168,3.3,48 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_58 at=-168,1.71,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_59 at=-156,0.44,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_61 at=-132,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_62 at=-120,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_63 at=-108,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_64 at=-96,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_65 at=-84,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_67 at=-60,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_68 at=-48,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_69 at=-36,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_70 at=-24,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_71 at=-12,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_73 at=12,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_74 at=24,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_75 at=36,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_76 at=48,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_77 at=60,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_79 at=84,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_80 at=96,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_81 at=108,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_82 at=120,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_83 at=132,0,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_85 at=156,0.47,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_86 at=168,2.16,-36 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_87 at=-168,8.91,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_88 at=-156,7.4,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_90 at=-132,3.97,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_91 at=-120,2.86,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_92 at=-108,2.01,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_93 at=-96,1.42,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_94 at=-84,0.88,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_96 at=-60,0.13,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_97 at=-48,0.02,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_98 at=-36,0,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_99 at=-24,0,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_100 at=-12,0,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_102 at=12,0,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_103 at=24,0,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_104 at=36,0,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_105 at=48,0.02,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_106 at=60,0.2,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_108 at=84,1.35,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_109 at=96,2.41,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_110 at=108,3.59,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_111 at=120,4.54,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_112 at=132,5.76,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_114 at=156,8.62,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_115 at=168,9.2,-144 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_116 at=-168,6.1,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_117 at=-156,6.31,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_119 at=-132,5.29,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_120 at=-120,3.76,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_121 at=-108,2.16,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_122 at=-96,0.92,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_123 at=-84,0.23,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_125 at=-60,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_126 at=-48,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_127 at=-36,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_128 at=-24,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_129 at=-12,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_131 at=12,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_132 at=24,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_133 at=36,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_134 at=48,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_135 at=60,0,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_137 at=84,0.19,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_138 at=96,0.75,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_139 at=108,1.73,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_140 at=120,3.19,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_141 at=132,5.03,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_143 at=156,9.62,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_144 at=168,11.43,132 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_145 at=144,8.94,-168 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_146 at=144,8.34,-156 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_148 at=144,5.85,-132 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_149 at=144,4.29,-120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_150 at=144,3.12,-108 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_151 at=144,2,-96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_152 at=144,1.1,-84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_153 at=144,0.5,-72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_154 at=144,0.15,-60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_155 at=144,0.01,-48 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_157 at=144,0,-24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_158 at=144,0,-12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_159 at=144,0,0 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_160 at=144,0,12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_161 at=144,0,24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_162 at=144,0,36 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_164 at=144,0.18,60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_165 at=144,0.59,72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_166 at=144,1.33,84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_167 at=144,2.38,96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_169 at=144,5.41,120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_171 at=144,9.42,144 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_172 at=144,11.78,156 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_173 at=144,13.28,168 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_174 at=-144,7.67,-168 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_175 at=-144,6.68,-156 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_177 at=-144,4.64,-132 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_178 at=-144,3.74,-120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_179 at=-144,2.9,-108 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_180 at=-144,1.97,-96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_181 at=-144,1.09,-84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_182 at=-144,0.5,-72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_183 at=-144,0.16,-60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_184 at=-144,0.02,-48 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_186 at=-144,0,-24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_187 at=-144,0,-12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_188 at=-144,0,0 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_189 at=-144,0,12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_190 at=-144,0,24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_191 at=-144,0,36 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_193 at=-144,0.18,60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_194 at=-144,0.6,72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_195 at=-144,1.34,84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_196 at=-144,2.26,96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_198 at=-144,4.84,120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_200 at=-144,7.3,144 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_201 at=-144,7.96,156 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_202 at=-144,8.08,168 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_204 at=72,0,-24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_205 at=72,0,-12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_206 at=72,0,0 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_207 at=72,0,12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_208 at=72,0,24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_209 at=72,0,36 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_211 at=72,0,60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_212 at=72,0,72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_213 at=72,0,84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_214 at=72,0,96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_216 at=72,0,120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_219 at=-72,0,-132 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_220 at=-72,0,-120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_221 at=-72,0,-108 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_222 at=-72,0,-96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_223 at=-72,0,-84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_224 at=-72,0,-72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_225 at=-72,0,-60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_226 at=-72,0,-48 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_228 at=-72,0,-24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_229 at=-72,0,-12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_230 at=-72,0,0 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_231 at=-72,0,12 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_232 at=-72,0,24 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_233 at=-72,0,36 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_235 at=-72,0,60 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_236 at=-72,0,72 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_237 at=-72,0,84 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_238 at=-72,0,96 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_240 at=-72,0,120 yaw=90 tags=ghost
+  model file=city/road_pave.txt
+
+entity rd_242 at=0,0,48 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_243 at=0,0,-36 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_244 at=0,0,-144 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_245 at=0,0,132 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_246 at=144,0.02,48 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_247 at=144,0,-36 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_248 at=144,7.34,-144 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_249 at=144,7.25,132 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_250 at=-144,0.02,48 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_251 at=-144,0,-36 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_252 at=-144,5.38,-144 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_253 at=-144,6.21,132 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_254 at=72,0,48 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_255 at=72,0,-36 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_256 at=72,0,132 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_257 at=-72,0,48 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_258 at=-72,0,-36 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_259 at=-72,0.39,-144 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_260 at=-72,0,132 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_261 at=0,0,108 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_262 at=72,0,108 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_263 at=-72,0,108 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_264 at=144,3.74,108 tags=ghost
+  model file=city/road_cross.txt
+
+entity rd_265 at=-144,3.33,108 tags=ghost
+  model file=city/road_cross.txt
+
+entity bridge_span at=-96,4.688,-168 yaw=90 tags=ghost
+  model file=city/road_bridge.txt
+
+entity bridge_barrier_a at=-90,0,-176 scale=1.7 tags=ghost
+  model file=city/hires/concrete_road_barrier/concrete_road_barrier_2k.glb
+  place on ground
+entity bridge_barrier_b at=-102,0,-160 scale=1.7 tags=ghost
+  model file=city/hires/concrete_road_barrier/concrete_road_barrier_2k.glb
+  place on ground
+entity bridge_cone_a at=-88,0,-162 yaw=15 scale=1.2 tags=ghost
+  model file=city/road_cone.txt
+  place on ground
+entity bridge_cone_b at=-108,0,-174 yaw=200 scale=1.2 tags=ghost
+  model file=city/road_cone.txt
+  place on ground
+entity bridge_fence at=-96,0,-180 scale=1.15 tags=ghost
+  model file=city/hires/modular_chainlink_fence/modular_chainlink_fence_2k.glb
 
   place on ground
 
 // --- D0 灰港 spawn / 地下诊所 ---
-entity clinic_van at=16,0,64 yaw=200 scale=2.2 tags=ghost
-  model file=kenney/wasteland/car-kit/glb/ambulance.glb
+entity clinic_van at=16,0,64 yaw=200 scale=1.35 tags=ghost
+  model file=city/hires/covered_car/covered_car_2k.glb
   place on ground
-entity clinic_cot at=22,0,66 yaw=90 scale=4 tags=ghost
-  model file=kenney/wasteland/survival-kit/glb/bedroll.glb
+entity clinic_cot at=22,0,66 yaw=90 scale=0.8 tags=ghost
+  model file=city/postapo/couch.glb
   place on ground
-entity clinic_bottle at=14,0,66 scale=10 tags=ghost
-  model file=kenney/wasteland/survival-kit/glb/bottle-large.glb
+entity clinic_bottle at=14,0,66 scale=1.1 tags=ghost
+  model file=city/postapo/barrel.glb
   place on ground
 entity clinic_lamp at=18,2.6,62
   light point power=18 range=12 color=#b8d0c8
@@ -742,14 +747,14 @@ entity haven_neon at=-18,0,58 tags=ghost
   place on ground
 
 // --- D1 车站枢纽 / 中央车站 ---
-entity station_taxi at=-20,0,-142 yaw=90 scale=1.6 tags=ghost
-  model file=kenney/wasteland/car-kit/glb/taxi.glb
+entity station_taxi at=-20,0,-142 yaw=90 scale=1.05 tags=ghost
+  model file=city/vehicles/taxi.glb
   place on ground
-entity station_cone at=-8,0,-138 scale=14 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/construction-cone.glb
+entity station_cone at=-8,0,-138 yaw=40 scale=1.2 tags=ghost
+  model file=city/road_cone.txt
   place on ground
-entity station_barrier at=10,0,-138 scale=12 tags=ghost
-  model file=kenney/wasteland/city-kit-roads/glb/construction-barrier.glb
+entity station_barrier at=10,0,-138 scale=1.7 tags=ghost
+  model file=city/hires/concrete_road_barrier/concrete_road_barrier_2k.glb
   place on ground
 entity station_neon at=-16,0,-146 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#40c8ff"
@@ -759,14 +764,14 @@ entity station_neon at=-16,0,-146 tags=ghost
 // --- D2 商贸废墟 / 废弃商场 + 黑市巷 ---
 entity mall_neon at=150,5.232,-28 yaw=270 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=2.4 wide=3.2 lit=1 tint=#ff3fa4"
-entity alley_box at=118,0,108 yaw=45 scale=10
-  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity alley_box at=118,0,108 yaw=-45 scale=1.35
+  model file=city/postapo/container-red.glb
   place on ground
-entity alley_van at=108,0,118 yaw=225 scale=1.6 tags=ghost
-  model file=kenney/wasteland/car-kit/glb/van.glb
+entity alley_van at=108,0,118 yaw=225 scale=1.05 tags=ghost
+  model file=city/vehicles/suv.glb
   place on ground
-entity aly_9 at=96,0,88 scale=9
-  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity aly_9 at=96,0,88 yaw=-90 scale=1.2
+  model file=city/postapo/container-green.glb
   place on ground
 entity alley_neon at=118,5.625,108 yaw=45 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=2.8 wide=2 tint=#ff3fa4 lit=1"
@@ -775,34 +780,34 @@ entity alley_lamp at=118,3.625,108
 
 
 // --- D3 工业带 / 数据塔 + 净水站 ---
-entity tower_screen at=-146,0,-40 yaw=45 scale=6 tags=ghost
-  model file=kenney/wasteland/factory-kit/glb/screen-panel-wide.glb
+entity tower_screen at=-146,0,-40 yaw=45 scale=1.4 tags=ghost
+  model file=city/cyber/signs.glb
   place on ground
-entity tower_scanner at=-166,0,-38 yaw=20 scale=5 tags=ghost
-  model file=kenney/wasteland/factory-kit/glb/scanner-high.glb
+entity tower_scanner at=-166,0,-38 yaw=20 scale=2.67 tags=ghost
+  model file=city/cyber/tv-tower.glb
   place on ground
-entity dat_12 at=-176,0,-16 scale=6 tags=ghost
-  model file=kenney/wasteland/factory-kit/glb/screen-panel-wide.glb
+entity dat_12 at=-176,0,-16 scale=1.4 tags=ghost
+  model file=city/cyber/signs.glb
   place on ground
-entity dat_13 at=-128,0,-60 yaw=180 scale=6
-  model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
+entity dat_13 at=-128,0,-60 yaw=180 scale=7.2
+  model file=city/cyber/tank.glb
   place on ground
-entity tower_neon at=-148,3.055,-40 yaw=45 tags=ghost
+entity tower_neon at=-148,3.055,-40 yaw=45 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=2.6 lit=1 tint=#40c8ff"
-entity water_tower at=-132,0,148 scale=12
-  model file=kenney/wasteland/city-kit-industrial/glb/water-tower.glb
+entity water_tower at=-132,0,148 scale=2.74
+  model file=city/postapo/water-tower.glb
   place on ground
-entity water_tank at=-118,0,140 yaw=20 scale=6
-  model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
+entity water_tank at=-118,0,140 yaw=20 scale=7.2
+  model file=city/cyber/tank.glb
   place on ground
-entity water_valve at=-146,0,140 scale=5 tags=ghost
-  model file=kenney/wasteland/factory-kit/glb/pipe-large-valve.glb
+entity water_valve at=-146,0,140 scale=1.5 tags=ghost
+  model file=city/postapo/pipes.glb
   place on ground
-entity wtr_14 at=-160,0,118 scale=9
-  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity wtr_14 at=-160,0,118 yaw=-90 scale=1.2
+  model file=city/postapo/container-green.glb
   place on ground
-entity wtr_15 at=-110,0,160 yaw=15 scale=7
-  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity wtr_15 at=-110,0,160 yaw=15 scale=1.5
+  model file=city/solar_panel.txt
   place on ground
 entity water_fence at=-132,0,132 tags=ghost
   model file=wasteland/fence.txt with="long=10 lean=1"
@@ -810,40 +815,37 @@ entity water_fence at=-132,0,132 tags=ghost
   place on ground
 
 // --- D4 农垦台 / 屋顶农场 ---
-entity farm_solar at=160,0,-156 yaw=25 scale=5 tags=ghost
-  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity farm_solar at=160,0,-156 yaw=25 scale=1 tags=ghost
+  model file=city/solar_panel.txt
   place on ground
-entity farm_grass at=152,0,-154 yaw=90 scale=7 tags=ghost,sunk
-  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity farm_hoe at=172,0,-148 yaw=40 scale=0.9 tags=ghost
+  model file=city/hires/ladder_sectioned_01/ladder_sectioned_01_2k.glb
   place on ground
-entity farm_hoe at=172,0,-148 yaw=40 scale=8 tags=ghost
-  model file=kenney/wasteland/survival-kit/glb/tool-hoe.glb
+entity frm_17 at=178,0,-132 yaw=15 scale=1 tags=ghost
+  model file=city/solar_panel.txt
   place on ground
-entity frm_17 at=178,0,-132 yaw=15 scale=5 tags=ghost
-  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity frm_18 at=120,0,-120 yaw=180 scale=4.96
+  model file=city/cyber/tank.glb
   place on ground
-entity frm_18 at=120,0,-120 yaw=180 scale=8
-  model file=city/kenney/tank.glb
-  place on ground
-entity farm_anvil at=148,0,-132 scale=6 tags=ghost
-  model file=kenney/wasteland/survival-kit/glb/workbench-anvil.glb
+entity farm_anvil at=148,0,-132 scale=1.05 tags=ghost
+  model file=city/hires/worn_metal_rack/worn_metal_rack_2k.glb
   place on ground
 entity farm_neon at=150,12.994,-140 yaw=90 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=2 lit=1 tint=#80ff90"
 
 
 // --- D5 封锁高架 / 封锁桥 ---
-entity bridge_fence_fort at=-96,0,-188 scale=12 tags=ghost
-  model file=kenney/wasteland/survival-kit/glb/fence-fortified.glb
+entity bridge_fence_fort at=-96,0,-188 scale=2.1 tags=ghost
+  model file=city/clutter/metal-fence.glb
   place on ground
-entity bridge_police at=-84,0,-180 yaw=180 scale=1.6 tags=ghost
-  model file=kenney/wasteland/car-kit/glb/police.glb
+entity bridge_police at=-84,0,-180 yaw=180 scale=1.15 tags=ghost
+  model file=city/vehicles/police.glb
   place on ground
-entity bridge_cone_car at=-110,0,-186 scale=3 tags=ghost
-  model file=kenney/wasteland/car-kit/glb/cone.glb
+entity bridge_cone_car at=-110,0,-186 yaw=60 scale=1.1 tags=ghost
+  model file=city/road_cone.txt
   place on ground
-entity brk_20 at=-128,0,-188 yaw=90 scale=9
-  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity brk_20 at=-128,0,-188 yaw=0 scale=1.2
+  model file=city/postapo/container-red.glb
   place on ground
 entity bridge_rubble at=-90,0,-190 tags=ghost
   model file=wasteland/rubble.txt with="seed=6"
@@ -851,11 +853,11 @@ entity bridge_rubble at=-90,0,-190 tags=ghost
   place on ground
 
 // --- filler blocks along streets ---
-entity blk_39 at=-88,0,148 yaw=180 scale=6
-  model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
+entity blk_39 at=-88,0,148 yaw=180 scale=7.2
+  model file=city/cyber/tank.glb
   place on ground
-entity blk_45 at=-168,0,96 yaw=90 scale=9
-  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity blk_45 at=-168,0,96 yaw=0 scale=1.2
+  model file=city/postapo/container-green.glb
   place on ground
 // --- outskirts dressing ---
 entity out_rubble_n at=0,0,-210 tags=ghost
@@ -876,11 +878,11 @@ entity out_drum_e at=200,0,40 tags=ghost
 entity out_fence_s at=-40,0,200 tags=ghost
   model file=wasteland/fence.txt with="long=12 lean=1"
   place on ground
-entity out_container at=214,0,-80 yaw=30 scale=10
-  model file=kenney/wasteland/city-kit-industrial/glb/shipping-container-a.glb
+entity out_container at=214,0,-80 yaw=-60 scale=1.35
+  model file=city/postapo/container-red.glb
   place on ground
-entity out_van at=-190,0,70 yaw=90 scale=1.6 tags=ghost
-  model file=kenney/wasteland/car-kit/glb/van.glb
+entity out_van at=-190,0,70 yaw=90 scale=1.05 tags=ghost
+  model file=city/vehicles/suv.glb
 
   place on ground
 
@@ -912,8 +914,8 @@ entity d0_bags at=32,0,78 yaw=15 scale=1.509 tags=ghost
 entity d1_bus_sign at=14,0,-136 yaw=180 scale=0.448 tags=ghost
   model file=city/postapo/town-sign.glb
   place on ground
-entity d1_sedan at=-20,0,-132 yaw=90 scale=1.231 tags=ghost
-  model file=city/kenney/sedan.glb
+entity d1_sedan at=-20,0,-132 yaw=90 scale=1.05 tags=ghost
+  model file=city/vehicles/car.glb
   place on ground
 entity d1_suv at=22,0,-132 yaw=-90 scale=1.113 tags=ghost
   model file=city/vehicles/suv.glb
@@ -945,8 +947,8 @@ entity d2_cont_r at=104,0,120 yaw=20 scale=1.075
 entity d2_cont_g at=132.15,0,121.16 yaw=-20 scale=1.075
   model file=city/postapo/container-green.glb
   place on ground
-entity d2_cont_b at=96,0,100 yaw=90 scale=8.044
-  model file=city/kenney/container-b.glb
+entity d2_cont_b at=96,0,100 yaw=0 scale=1.15
+  model file=city/postapo/container-green.glb
   place on ground
 entity d2_barrel at=112,0,114 scale=0.961 tags=ghost
   model file=city/postapo/barrel.glb
@@ -999,8 +1001,8 @@ entity d3_platform at=-138,0,-60 yaw=90 scale=0.319 tags=ghost
 entity d3_turret at=-170,0,-36 yaw=45 scale=2.726 tags=ghost
   model file=city/cyber/turret.glb
   place on ground
-entity d3_screen at=-148,0,-32 yaw=90 scale=5.063 tags=ghost
-  model file=city/kenney/screen-hang.glb
+entity d3_screen at=-148,0,-32 yaw=90 scale=0.9 tags=ghost
+  model file=city/cyber/signs.glb
   place on ground
 entity d3_pillar at=-132,0,-48 scale=0.61 tags=ghost
   model file=city/cyber/scifi-pillar.glb
@@ -1008,20 +1010,20 @@ entity d3_pillar at=-132,0,-48 scale=0.61 tags=ghost
 entity d3_wtower2 at=-156,0,164 scale=1.919
   model file=city/postapo/water-tower.glb
   place on ground
-entity d3_machine at=-154.28,0,121.13 yaw=180 scale=2.962
-  model file=city/kenney/machine.glb
+entity d3_machine at=-154.28,0,121.13 yaw=180 scale=4.8
+  model file=city/cyber/tank.glb
   place on ground
-entity d3_pipe at=-124,0,136 yaw=90 scale=1.6 tags=ghost
-  model file=city/kenney/pipe-long.glb
+entity d3_pipe at=-124,0,136 yaw=0 scale=1 tags=ghost
+  model file=city/postapo/pipes.glb
   place on ground
 entity d3_pipes at=-140,0,152 scale=2.681 tags=ghost
   model file=city/postapo/pipes.glb
   place on ground
-entity d3_crane at=-176,0,156 yaw=30 scale=4.503
-  model file=city/kenney/crane.glb
+entity d3_crane at=-176,0,156 yaw=30 scale=1
+  model file=city/hires/overhead_crane/overhead_crane_2k.glb
   place on ground
-entity d3_catwalk at=-132,0,160 yaw=90 scale=1.995 tags=ghost
-  model file=city/kenney/catwalk.glb
+entity d3_catwalk at=-132,0,160 yaw=90 scale=0.45 tags=ghost
+  model file=city/cyber/platform.glb
   place on ground
 entity d4_crate at=150,0,-144 yaw=20 scale=0.275 tags=ghost
   model file=city/cyber/scifi-crate.glb
@@ -1032,8 +1034,8 @@ entity d4_barrel at=156,0,-140 scale=0.462 tags=ghost
 entity d4_fence at=168,0,-168 scale=1.528 tags=ghost
   model file=city/clutter/fence-long.glb
   place on ground
-entity d4_truck at=140,0,-160 yaw=90 scale=1.333 tags=ghost
-  model file=city/kenney/delivery.glb
+entity d4_truck at=140,0,-160 yaw=90 scale=1 tags=ghost
+  model file=city/vehicles/mil-truck.glb
   place on ground
 entity d5_jeep at=-76,0,-172 yaw=180 scale=0.773 tags=ghost
   model file=city/vehicles/jeep.glb
@@ -1056,14 +1058,14 @@ entity d5_wall at=-72,0,-188 scale=6.486
 entity d5_metal at=-120,0,-188 scale=0.696 tags=ghost
   model file=city/clutter/metal-fence.glb
   place on ground
-entity d5_rocks at=-132,0,-200 yaw=20 scale=2.416 tags=ghost
-  model file=city/kenney/rocks-large.glb
+entity d5_rocks at=-132,0,-200 yaw=20 scale=1.3 tags=ghost
+  model file=wasteland/rubble.txt with="seed=13"
   place on ground
-entity d5_pillar at=-80,0,-200 scale=5.714
-  model file=city/kenney/pillar-long.glb
+entity d5_pillar at=-80,0,-200 scale=0.73
+  model file=city/cyber/scifi-pillar.glb
   place on ground
-entity d5_roadwall at=-96,0,-204 scale=3.815 tags=ghost
-  model file=city/kenney/road-wall.glb
+entity d5_roadwall at=-96,0,-204 scale=2.4 tags=ghost
+  model file=city/hires/concrete_road_barrier/concrete_road_barrier_2k.glb
   place on ground
 entity d5_wreck at=-90,0,-198 yaw=15 tags=ghost
   model file=city/ruins/wreckage-3-types.fbx
@@ -1170,14 +1172,14 @@ entity cl_32 at=86,0,-28 yaw=90 scale=1.592 tags=ghost
 entity cl_33 at=-86,0,-28 yaw=90 scale=1.371 tags=ghost
   model file=city/postapo/traffic-barrier.glb
   place on ground
-entity cl_34 at=14,0,100 yaw=30 scale=1.167 tags=ghost
-  model file=city/kenney/debris-tire.glb
+entity cl_34 at=14,0,100 yaw=30 scale=1.2 tags=ghost
+  model file=city/hires/old_tyre/old_tyre_2k.glb
   place on ground
-entity cl_35 at=-14,0,96 yaw=70 scale=1.111 tags=ghost
-  model file=city/kenney/debris-door.glb
+entity cl_35 at=-14,0,96 yaw=70 scale=0.6 tags=ghost
+  model file=city/hires/old_military_crate/old_military_crate_2k.glb
   place on ground
-entity cl_36 at=86,0,100 scale=1.5 tags=ghost
-  model file=city/kenney/debris-bumper.glb
+entity cl_36 at=86,0,100 scale=1 tags=ghost
+  model file=city/clutter/barrier.glb
   place on ground
 entity cl_37 at=-86,0,100 scale=0.45 tags=ghost
   model file=city/clutter/propane.glb
@@ -1188,26 +1190,26 @@ entity cl_38 at=132,0,20 scale=1.509 tags=ghost
 entity cl_39 at=-132,0,20 yaw=40 scale=0.515 tags=ghost
   model file=city/clutter/boxes.glb
   place on ground
-entity vh_56 at=10,0,-20 scale=1.231 tags=ghost
-  model file=city/kenney/sedan.glb
+entity vh_56 at=10,0,-20 scale=1.05 tags=ghost
+  model file=city/vehicles/car.glb
   place on ground
 entity vh_57 at=-10,0,28 yaw=180 scale=1.113 tags=ghost
   model file=city/vehicles/suv.glb
   place on ground
-entity vh_58 at=10,0,-80 scale=1.846 tags=ghost
-  model file=city/kenney/truck.glb
+entity vh_58 at=10,0,-80 scale=1.2 tags=ghost
+  model file=city/vehicles/mil-truck.glb
   place on ground
-entity vh_59 at=134,0,60 yaw=90 scale=1.625 tags=ghost
-  model file=city/kenney/garbage-truck.glb
+entity vh_59 at=134,0,60 yaw=90 scale=1.25 tags=ghost
+  model file=city/vehicles/mil-truck.glb
   place on ground
-entity vh_60 at=-134,0,-20 yaw=90 scale=1.529 tags=ghost
-  model file=city/kenney/firetruck.glb
+entity vh_60 at=-134,0,-20 yaw=90 scale=1 tags=ghost
+  model file=city/vehicles/pickup.glb
   place on ground
 entity vh_61 at=10,0,-120 scale=1.292 tags=ghost
   model file=city/vehicles/police.glb
   place on ground
-entity vh_62 at=-10,0,-140 yaw=180 scale=1.308 tags=ghost
-  model file=city/kenney/suv.glb
+entity vh_62 at=-10,0,-140 yaw=180 scale=1 tags=ghost
+  model file=city/vehicles/suv.glb
   place on ground
 entity vh_63 at=134,0,-80 yaw=90 scale=0.974 tags=ghost
   model file=city/vehicles/pickup.glb
@@ -1215,8 +1217,8 @@ entity vh_63 at=134,0,-80 yaw=90 scale=0.974 tags=ghost
   place on ground
 
 // outskirts ruins
-entity out_rocks at=210,0,-40 scale=2.416 tags=ghost
-  model file=city/kenney/rocks-large.glb
+entity out_rocks at=210,0,-40 scale=1.3 tags=ghost
+  model file=wasteland/rubble.txt with="seed=17"
   place on ground
 entity out_tires at=-200,0,40 yaw=20 scale=0.736 tags=ghost
   model file=city/clutter/tires.glb
@@ -1224,32 +1226,32 @@ entity out_tires at=-200,0,40 yaw=20 scale=0.736 tags=ghost
   place on ground
 
 // --- densify pass: street walls, ruins, vehicles, barriers ---
-entity dn_33 at=92,0,-108 yaw=-90 scale=8
-  model file=city/kenney/tank.glb
+entity dn_33 at=92,0,-108 yaw=-90 scale=4.96
+  model file=city/cyber/tank.glb
   place on ground
-entity dn_42 at=52,0,12 yaw=90 scale=7
-  model file=city/kenney/tank.glb
+entity dn_42 at=52,0,12 yaw=90 scale=4.34
+  model file=city/cyber/tank.glb
   place on ground
-entity dn_89 at=-50,0,-108 yaw=-90 scale=8
-  model file=city/kenney/tank.glb
+entity dn_89 at=-50,0,-108 yaw=-90 scale=4.96
+  model file=city/cyber/tank.glb
   place on ground
-entity dn_106 at=-96,0,108 yaw=90 scale=8
-  model file=city/kenney/tank.glb
+entity dn_106 at=-96,0,108 yaw=90 scale=4.96
+  model file=city/cyber/tank.glb
   place on ground
-entity dn_234 at=-16,0,120 yaw=180 scale=5
-  model file=city/kenney/tank.glb
+entity dn_234 at=-16,0,120 yaw=180 scale=3.1
+  model file=city/cyber/tank.glb
   place on ground
-entity dn_243 at=92,0,150 yaw=0 scale=8
-  model file=city/kenney/tank.glb
+entity dn_243 at=92,0,150 yaw=0 scale=4.96
+  model file=city/cyber/tank.glb
   place on ground
-entity dn_262 at=10,0,20 scale=1.364 tags=ghost
-  model file=city/kenney/hatchback.glb
+entity dn_262 at=10,0,20 scale=0.95 tags=ghost
+  model file=city/vehicles/sports.glb
   place on ground
-entity dn_263 at=-10,0,-8 yaw=180 scale=1.333 tags=ghost
-  model file=city/kenney/van.glb
+entity dn_263 at=-10,0,-8 yaw=180 scale=0.95 tags=ghost
+  model file=city/vehicles/suv.glb
   place on ground
-entity dn_264 at=10,0,-48 tags=ghost
-  model file=city/kenney/taxi.glb
+entity dn_264 at=10,0,-48 scale=1 tags=ghost
+  model file=city/vehicles/taxi.glb
   place on ground
 entity dn_265 at=82,0,48 yaw=90 scale=1.145 tags=ghost
   model file=city/vehicles/taxi.glb
@@ -1260,14 +1262,14 @@ entity dn_266 at=-82,0,48 yaw=-90 scale=1.212 tags=ghost
 entity dn_267 at=154,0,20 yaw=90 scale=1.275 tags=ghost
   model file=city/vehicles/car.glb
   place on ground
-entity dn_268 at=-154,0,20 yaw=90 scale=1.231 tags=ghost
-  model file=city/kenney/suv.glb
+entity dn_268 at=-154,0,20 yaw=90 scale=0.95 tags=ghost
+  model file=city/vehicles/suv.glb
   place on ground
 entity dn_269 at=82,0,-144 yaw=90 scale=0.92 tags=ghost
   model file=city/vehicles/pickup.glb
   place on ground
-entity dn_270 at=-82,0,132 yaw=90 scale=1.692 tags=ghost
-  model file=city/kenney/truck.glb
+entity dn_270 at=-82,0,132 yaw=90 scale=1.1 tags=ghost
+  model file=city/vehicles/mil-truck.glb
   place on ground
 entity dn_271 at=10,0,120 scale=0.773 tags=ghost
   model file=city/vehicles/jeep.glb
@@ -1296,8 +1298,8 @@ entity dn_278 at=-9,0,-36 yaw=150 scale=2.142 tags=ghost
 entity dn_279 at=9,0,-18 yaw=175 scale=3.215 tags=ghost
   model file=city/clutter/planks.glb
   place on ground
-entity dn_280 at=-9,0,0 yaw=200 scale=3 tags=ghost
-  model file=city/kenney/debris-plate.glb
+entity dn_280 at=-9,0,0 yaw=200 scale=0.35 tags=ghost
+  model file=city/postapo/street-crack.glb
   place on ground
 entity dn_281 at=9,0,18 yaw=225 scale=2.939 tags=ghost
   model file=city/postapo/wheel.glb
@@ -1341,8 +1343,8 @@ entity dn_293 at=63,0,-54 yaw=190 scale=2.142 tags=ghost
 entity dn_294 at=81,0,-36 yaw=215 scale=3.215 tags=ghost
   model file=city/clutter/planks.glb
   place on ground
-entity dn_295 at=63,0,-18 yaw=240 scale=3 tags=ghost
-  model file=city/kenney/debris-plate.glb
+entity dn_295 at=63,0,-18 yaw=240 scale=0.35 tags=ghost
+  model file=city/postapo/street-crack.glb
   place on ground
 entity dn_296 at=81,0,0 yaw=265 scale=2.939 tags=ghost
   model file=city/postapo/wheel.glb
@@ -1356,8 +1358,8 @@ entity dn_298 at=81,0,36 yaw=315 scale=0.39 tags=ghost
 entity dn_299 at=63,0,54 yaw=340 scale=0.94 tags=ghost
   model file=city/cyber/ac-b.glb
   place on ground
-entity dn_300 at=81,0,72 yaw=5 scale=2.182 tags=ghost
-  model file=city/kenney/box-large.glb
+entity dn_300 at=81,0,72 yaw=5 scale=1.35 tags=ghost
+  model file=city/clutter/boxes.glb
   place on ground
 entity dn_301 at=63,0,90 yaw=30 scale=2.199 tags=ghost
   model file=city/postapo/cinder-block.glb
@@ -1389,8 +1391,8 @@ entity dn_309 at=135,0,-72 yaw=230 scale=2.142 tags=ghost
 entity dn_310 at=153,0,-54 yaw=255 scale=3.215 tags=ghost
   model file=city/clutter/planks.glb
   place on ground
-entity dn_311 at=135,0,-36 yaw=280 scale=3 tags=ghost
-  model file=city/kenney/debris-plate.glb
+entity dn_311 at=135,0,-36 yaw=280 scale=0.35 tags=ghost
+  model file=city/postapo/street-crack.glb
   place on ground
 entity dn_312 at=153,0,-18 yaw=305 scale=2.939 tags=ghost
   model file=city/postapo/wheel.glb
@@ -1404,8 +1406,8 @@ entity dn_314 at=153,0,18 yaw=355 scale=0.39 tags=ghost
 entity dn_315 at=135,0,36 yaw=20 scale=0.94 tags=ghost
   model file=city/cyber/ac-b.glb
   place on ground
-entity dn_316 at=153,0,54 yaw=45 scale=2.182 tags=ghost
-  model file=city/kenney/box-large.glb
+entity dn_316 at=153,0,54 yaw=45 scale=1.35 tags=ghost
+  model file=city/clutter/boxes.glb
   place on ground
 entity dn_317 at=135,0,72 yaw=70 scale=2.199 tags=ghost
   model file=city/postapo/cinder-block.glb
@@ -1437,8 +1439,8 @@ entity dn_325 at=-81,0,-90 yaw=270 scale=2.142 tags=ghost
 entity dn_326 at=-63,0,-72 yaw=295 scale=3.215 tags=ghost
   model file=city/clutter/planks.glb
   place on ground
-entity dn_327 at=-81,0,-54 yaw=320 scale=3 tags=ghost
-  model file=city/kenney/debris-plate.glb
+entity dn_327 at=-81,0,-54 yaw=320 scale=0.35 tags=ghost
+  model file=city/postapo/street-crack.glb
   place on ground
 entity dn_328 at=-63,0,-36 yaw=345 scale=2.939 tags=ghost
   model file=city/postapo/wheel.glb
@@ -1452,8 +1454,8 @@ entity dn_330 at=-63,0,0 yaw=35 scale=0.39 tags=ghost
 entity dn_331 at=-81,0,18 yaw=60 scale=0.94 tags=ghost
   model file=city/cyber/ac-b.glb
   place on ground
-entity dn_332 at=-63,0,36 yaw=85 scale=2.182 tags=ghost
-  model file=city/kenney/box-large.glb
+entity dn_332 at=-63,0,36 yaw=85 scale=1.35 tags=ghost
+  model file=city/clutter/boxes.glb
   place on ground
 entity dn_333 at=-81,0,54 yaw=110 scale=2.199 tags=ghost
   model file=city/postapo/cinder-block.glb
@@ -1485,8 +1487,8 @@ entity dn_341 at=-153,0,-108 yaw=310 scale=2.142 tags=ghost
 entity dn_342 at=-135,0,-90 yaw=335 scale=3.215 tags=ghost
   model file=city/clutter/planks.glb
   place on ground
-entity dn_343 at=-153,0,-72 scale=3 tags=ghost
-  model file=city/kenney/debris-plate.glb
+entity dn_343 at=-153,0,-72 scale=0.35 tags=ghost
+  model file=city/postapo/street-crack.glb
   place on ground
 entity dn_344 at=-135,0,-54 yaw=25 scale=2.939 tags=ghost
   model file=city/postapo/wheel.glb
@@ -1497,8 +1499,8 @@ entity dn_345 at=-135,0,-18 yaw=75 scale=0.39 tags=ghost
 entity dn_346 at=-153,0,0 yaw=100 scale=0.94 tags=ghost
   model file=city/cyber/ac-b.glb
   place on ground
-entity dn_347 at=-135,0,18 yaw=125 scale=2.182 tags=ghost
-  model file=city/kenney/box-large.glb
+entity dn_347 at=-135,0,18 yaw=125 scale=1.35 tags=ghost
+  model file=city/clutter/boxes.glb
   place on ground
 entity dn_348 at=-153,0,36 yaw=150 scale=2.199 tags=ghost
   model file=city/postapo/cinder-block.glb
@@ -1581,8 +1583,8 @@ entity dn_373 at=-140,0,-36 yaw=90 scale=1.371 tags=ghost
 entity dn_374 at=-140,0,-48 yaw=90 scale=1.592 tags=ghost
   model file=city/clutter/barrier.glb
   place on ground
-entity dn_375 at=-136,0,-42 yaw=90 scale=0.774 tags=ghost
-  model file=city/kenney/warning.glb
+entity dn_375 at=-136,0,-42 yaw=90 scale=1.6 tags=ghost
+  model file=city/hires/WetFloorSign_01/WetFloorSign_01_2k.glb
   place on ground
 entity dn_376 at=16,0,80 yaw=0 tags=ghost
   model file=wasteland/neon_sign.txt with="lit=1 tint=#3dffd0 high=3.4"
@@ -1605,23 +1607,23 @@ entity dn_381 at=160,0,40 yaw=90 tags=ghost
   place on ground
 
 // --- station combat yard: open plaza, solid cover for circling ---
-entity stn_yard_p1 at=-12,0,-146 scale=3.6
-  model file=city/kenney/pillar-long.glb
+entity stn_yard_p1 at=-12,0,-146 scale=0.46
+  model file=city/cyber/scifi-pillar.glb
   place on ground
-entity stn_yard_p2 at=12,0,-146 scale=3.6
-  model file=city/kenney/pillar-long.glb
+entity stn_yard_p2 at=12,0,-146 scale=0.46
+  model file=city/cyber/scifi-pillar.glb
   place on ground
-entity stn_yard_p3 at=-12,0,-160 scale=3.6
-  model file=city/kenney/pillar-long.glb
+entity stn_yard_p3 at=-12,0,-160 scale=0.46
+  model file=city/cyber/scifi-pillar.glb
   place on ground
-entity stn_yard_p4 at=12,0,-160 scale=3.6
-  model file=city/kenney/pillar-long.glb
+entity stn_yard_p4 at=12,0,-160 scale=0.46
+  model file=city/cyber/scifi-pillar.glb
   place on ground
 entity stn_yard_wreck at=32.99,0,-163.9 yaw=20
   model file=city/ruins/wreckage-3-types.fbx
   place on ground
-entity stn_yard_box at=-9,0,-154 yaw=15 scale=1.4
-  model file=city/kenney/container-b.glb
+entity stn_yard_box at=-9,0,-154 yaw=15 scale=0.8
+  model file=city/clutter/boxes.glb
   place on ground
 entity stn_yard_barrel at=16,0,-142 tags=ghost
   model file=city/postapo/barrel.glb
@@ -1632,29 +1634,23 @@ entity stn_yard_bags at=-16,0,-140 yaw=30 tags=ghost
   place on ground
 
 // E4 district silhouettes. Landmark pins stay. Roads stay 12 m.
-entity e4_farm_solar_b at=174,0,-150 yaw=70 scale=5 tags=ghost
-  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity e4_farm_solar_b at=174,0,-150 yaw=70 scale=1 tags=ghost
+  model file=city/solar_panel.txt
   place on ground
-entity e4_farm_solar_c at=158,0,-168 yaw=0 scale=5 tags=ghost
-  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
+entity e4_farm_solar_c at=158,0,-168 yaw=0 scale=1 tags=ghost
+  model file=city/solar_panel.txt
   place on ground
-entity e4_farm_grass_b at=152,0,-156 yaw=90 scale=6 tags=ghost,sunk
-  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity e4_bridge_p1 at=-90,0,-168 scale=1.79
+  model file=city/cyber/scifi-pillar.glb
   place on ground
-entity e4_farm_grass_c at=170,0,-166 yaw=20 scale=6 tags=ghost,sunk
-  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity e4_bridge_p2 at=-102,0,-168 scale=1.79
+  model file=city/cyber/scifi-pillar.glb
   place on ground
-entity e4_bridge_p1 at=-90,0,-168 scale=14
-  model file=city/kenney/pillar-long.glb
+entity e4_bridge_p3 at=-90,0,-176 scale=1.79
+  model file=city/cyber/scifi-pillar.glb
   place on ground
-entity e4_bridge_p2 at=-102,0,-168 scale=14
-  model file=city/kenney/pillar-long.glb
-  place on ground
-entity e4_bridge_p3 at=-90,0,-176 scale=14
-  model file=city/kenney/pillar-long.glb
-  place on ground
-entity e4_bridge_p4 at=-102,0,-176 scale=14
-  model file=city/kenney/pillar-long.glb
+entity e4_bridge_p4 at=-102,0,-176 scale=1.79
+  model file=city/cyber/scifi-pillar.glb
   place on ground
 entity e4_haven_tent at=-10,0,80 yaw=200 scale=0.32 tags=ghost
   model file=city/clutter/tent.glb
@@ -1665,8 +1661,8 @@ entity e4_haven_fire at=-8,0,76 scale=0.7 tags=ghost
   place on ground
 
 // E5 mixed near-road masses. Different silhouettes, still off the 12 m road.
-entity e5_mix_n1 at=72,0,68 yaw=12 scale=8
-  model file=city/kenney/tank.glb
+entity e5_mix_n1 at=72,0,68 yaw=12 scale=4.96
+  model file=city/cyber/tank.glb
   place on ground
 // E4/E5 leftover dressing. Landmark pins stay. Majadroid FBX keep native scale.
 entity gap_mall_board_a at=154,0,-8 yaw=270 scale=1.6 tags=ghost
@@ -1677,8 +1673,8 @@ entity gap_mall_board_b at=154,2.679,-48 yaw=270 scale=1.4 tags=ghost
 entity gap_mall_wreck at=198,0,8 yaw=20
   model file=city/ruins/wreckage-3-types.fbx
   place on ground
-entity gap_mall_screen at=154,0,-48 yaw=270 scale=6 tags=ghost
-  model file=kenney/wasteland/factory-kit/glb/screen-panel-wide.glb
+entity gap_mall_screen at=154,0,-48 yaw=270 scale=1.4 tags=ghost
+  model file=city/cyber/signs.glb
   place on ground
 entity gap_mall_sign at=152,0,-8 yaw=250 scale=1.3 tags=ghost
   model file=city/cyber/signs.glb
@@ -1691,23 +1687,17 @@ entity gap_mall_barrier at=151,0,-24 yaw=90 scale=1.4 tags=ghost
   place on ground
 entity gap_mall_neon at=154,6.411,-28 yaw=270 tags=ghost,floats
   model file=wasteland/neon_sign.txt with="high=3.2 wide=4.2 lit=1 tint=#ff3fa4"
-entity gap_farm_wtower at=200,0,-166 scale=11
-  model file=kenney/wasteland/city-kit-industrial/glb/water-tower.glb
+entity gap_farm_wtower at=200,0,-166 scale=2.52
+  model file=city/postapo/water-tower.glb
   place on ground
-entity gap_farm_tank_a at=186,0,-164 yaw=20 scale=7
-  model file=kenney/wasteland/city-kit-industrial/glb/detail-tank-large.glb
+entity gap_farm_tank_a at=186,0,-164 yaw=20 scale=8.4
+  model file=city/cyber/tank.glb
   place on ground
-entity gap_farm_tank_b at=186,0,-176 yaw=-15 scale=7
-  model file=city/kenney/tank.glb
+entity gap_farm_tank_b at=186,0,-176 yaw=-15 scale=4.34
+  model file=city/cyber/tank.glb
   place on ground
-entity gap_farm_solar_d at=160,0,-160 yaw=40 scale=4.5 tags=ghost
-  model file=kenney/wasteland/city-kit-industrial/glb/solar-panel-landscape-group.glb
-  place on ground
-entity gap_farm_grass_d at=154,0,-162 yaw=15 scale=6 tags=ghost,sunk
-  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
-  place on ground
-entity gap_farm_grass_e at=166,0,-152 yaw=80 scale=6 tags=ghost,sunk
-  model file=kenney/wasteland/survival-kit/glb/patch-grass-large.glb
+entity gap_farm_solar_d at=160,0,-160 yaw=40 scale=0.9 tags=ghost
+  model file=city/solar_panel.txt
   place on ground
 entity gap_farm_fence at=152,0,-168 yaw=90 scale=1.6 tags=ghost
   model file=city/clutter/fence-long.glb

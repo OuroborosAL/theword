@@ -1,0 +1,17 @@
+# Crossroad tile: 12 m x 12 m, four-fold so yaw does not matter.
+# E5: replaces the Kenney city-kit-roads crossroad tile (1 m GLB, was scale=12).
+# Worn tarmac with four faded zebra crossings and one repair patch.
+model road_cross ground=yes
+style mat=concrete soft=0.35 color=#26262a old
+material tarmac = concrete color=#26262a cracks=0.4 scale_tex=3.2
+material paint = concrete color=#8f8a7c wear=1
+slab: box (12,0.2,12) at=(0,0.1,0) mat=tarmac
+repeat i 7
+  zebra_n: box (0.5,0.03,2.0) at=(-3+i,0.212,4.3) mat=paint
+repeat i 7
+  zebra_s: box (0.5,0.03,2.0) at=(-3+i,0.212,-4.3) mat=paint
+repeat i 7
+  zebra_e: box (2.0,0.03,0.5) at=(4.3,0.212,-3+i) mat=paint
+repeat i 7
+  zebra_w: box (2.0,0.03,0.5) at=(-4.3,0.212,-3+i) mat=paint
+patch_a: box (3.0,0.014,1.8) at=(-1.2,0.204,1.1) rot=(0,24,0) mat=tarmac new

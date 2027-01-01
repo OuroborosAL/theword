@@ -1,0 +1,8 @@
+# Traffic cone: 0.75 m tall. Real metres; scene scale=1.
+# E5: replaces the Kenney city-kit-roads construction-cone (scale=14) and car-kit cone (scale=3).
+model road_cone ground=yes
+style mat=rubber soft=0.5 old
+base: box (0.44,0.05,0.44) at=(0,0.025,0) rubber color=#232326
+body: cone 0.2 0.7 at=(0,0.4,0) paint color=#a8492a wear=1
+band: tube 0.15 0.12 0.12 at=(0,0.3,0) paint color=#cfc8b8
+band2: tube 0.105 0.075 0.1 at=(0,0.52,0) paint color=#cfc8b8

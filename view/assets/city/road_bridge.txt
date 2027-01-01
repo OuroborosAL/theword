@@ -1,0 +1,19 @@
+# Bridge deck: 10 m along x (travel), 12 m across z. Real metres; scene scale=1.
+# E5: replaces the Kenney city-kit-roads road-bridge tile (1 m GLB, was scale=10).
+# Tarmac deck, concrete kerbs, iron guard rails both sides.
+model road_bridge ground=yes
+style mat=concrete soft=0.35 color=#8a8379 old
+material deck = concrete color=#26262a cracks=0.45 scale_tex=3.2
+material kerb = concrete color=#8a8379 cracks=0.2 scale_tex=0.8
+material rail = iron color=#4e463c wear=1
+deck: box (10,0.22,12) at=(0,0.11,0) mat=deck
+kerb_l: box (9.9,0.2,0.38) at=(0,0.2,5.8) mat=kerb
+kerb_r: box (9.9,0.2,0.38) at=(0,0.2,-5.8) mat=kerb
+repeat i 6
+  post_l: box (0.15,1.05,0.15) at=(-4.5+i*1.8,0.72,5.8) mat=rail
+repeat i 6
+  post_r: box (0.15,1.05,0.15) at=(-4.5+i*1.8,0.72,-5.8) mat=rail
+rail_l1: box (9.9,0.1,0.1) at=(0,1.2,5.8) mat=rail
+rail_r1: box (9.9,0.1,0.1) at=(0,1.2,-5.8) mat=rail
+rail_l2: box (9.9,0.08,0.08) at=(0,0.83,5.8) mat=rail
+rail_r2: box (9.9,0.08,0.08) at=(0,0.83,-5.8) mat=rail
