@@ -1,4 +1,5 @@
-/// Pad-first third-person play in the cyberpunk urban wasteland. The pawn is a new person, not one of the eight residents.
+/// Pad-first third-person play in a dark fantasy wasteland after a high-tech civilisation fell: soulslike, ARPG.
+/// The pawn is a new person, not one of the eight residents.
 /// Walking to a place only updates the HUD. This game never writes a run directory and never calls move_agent.
 ///
 /// Pad (default):
@@ -19,7 +20,8 @@
 ///   D-pad Up       jump
 ///   D-pad Left     unequip
 ///   D-pad Right    equip
-/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest, Ctrl block, V jump, 4 unequip, 5 equip, 1 vigor, 2 endurance, 3 strength
+///   D-pad Down     interact (chest / bonfire prompt)
+/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest, Ctrl block, V jump, 4 unequip, 5 equip, 1 vigor, 2 endurance, 3 strength, G interact
 namespace theword_walk
 
 const PLACE_REACH: f32 = 24.0
@@ -154,6 +156,7 @@ const BTN_LT: u32 = 2048
 const BTN_UP: u32 = 4096
 const BTN_LEFT: u32 = 8192
 const BTN_RIGHT: u32 = 16384
+const BTN_DOWN: u32 = 32768
 /// kit keeps PAD_R3 private; bind uses the same Bones index.
 const PAD_R3: u32 = 8
 const PAD_GUIDE: u32 = 5
@@ -161,6 +164,22 @@ const PAD_GUIDE: u32 = 5
 const PAD_UP: u32 = 11
 const PAD_LEFT: u32 = 13
 const PAD_RIGHT: u32 = 14
+/// D-pad Down is unused by combat; kit does not export PAD_DOWN. Interact is G / D-pad Down.
+const PAD_DOWN: u32 = 12
+const INTERACT_REACH: f32 = 2.4
+const CHEST_TALL: f32 = 0.62
+
+/// One thing the player can walk up to and use with the interact key: a chest, the bonfire.
+/// `action` picks what happens: "chest" (slot is the dungeon chest number) or "bonfire".
+struct Interactable {
+    pos: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
+    radius: f32 = INTERACT_REACH
+    label: str = ""
+    action: str = ""
+    slot: u64 = 0
+    yaw: f32 = 0.0
+    opened: bool = false
+}
 
 pub struct Game {
     k: kit.Kit
@@ -264,6 +283,18 @@ pub struct Game {
     maze_logged: bool = false
     maze_gate: math.Vec3 = math.Vec3.new(28.0, 0.0, 56.0)
     maze_lamps: Vec<dungeon.Lamp> = []
+    qmap: str = ""
+    /// Creature extras added by load_creatures (werewolf, forest monster, giant rat): foes[FOE_N..FOE_N+creature_n].
+    creature_n: u64 = 0
+    /// The dungeon's two foes live after the creatures; keep their indices and their recipe homes.
+    maze_foes: Vec<u64> = []
+    maze_foe_home: Vec<math.Vec3> = []
+    interactables: Vec<Interactable> = []
+    spot_i: i64 = -1
+    chest_mesh: u32 = 0
+    chest_open_mesh: u32 = 0
+    chest_total: u64 = 0
+    chest_opened: u64 = 0
 }
 
 fn place_count() -> u64 { 8 }
@@ -411,6 +442,7 @@ fn Game.log_pad_use(mut g: Game) needs { plat.Plat } {
     g.note_btn(pad_btn(g.k, PAD_UP), BTN_UP, "walk: pad Up jump")
     g.note_btn(pad_btn(g.k, PAD_LEFT), BTN_LEFT, "walk: pad Left unequip")
     g.note_btn(pad_btn(g.k, PAD_RIGHT), BTN_RIGHT, "walk: pad Right equip")
+    g.note_btn(pad_btn(g.k, PAD_DOWN), BTN_DOWN, "walk: pad Down interact")
 }
 
 fn foe_home(i: u64) -> math.Vec3 {
@@ -703,6 +735,8 @@ fn Game.load_creatures(mut g: Game) needs { rhi.Host, plat.Plat } {
     g.load_mapped_monster("creatures/Werewolf.glb", "creatures/Werewolf.map", "werewolf", 2.05, math.Vec3.new(-9.0, 0.0, 80.0))
     g.load_mapped_monster("creatures/ForestMonster.glb", "creatures/ForestMonster.map", "forest-monster", 1.75, math.Vec3.new(8.5, 0.0, -148.0))
     g.load_giant_rat()
+    // Only these extras (werewolf, forest monster, giant rat) belong to spawn_creatures; the maze foes come later.
+    g.creature_n = g.foes.len() - FOE_N
     if !manifest && g.animal_mesh.len() == 0 && !g.monster_on && g.giant_mesh == 0 {
         app.log("walk: creatures absent, continue")
     }
@@ -784,7 +818,7 @@ fn monster_home(i: u64) -> math.Vec3 {
 }
 
 fn Game.spawn_creatures(mut g: Game) needs { plat.Plat } {
-    let extra = g.foes.len() - FOE_N
+    let extra = g.creature_n
     for n in 0..extra {
         let i = FOE_N + n
         let home = monster_home(n)
@@ -857,9 +891,27 @@ fn Game.reset_boss(mut g: Game) {
 }
 
 fn Game.foe_cap(g: Game, i: u64) -> u32 {
-    if i < FOE_N { ENEMY_HP }
+    if g.is_maze_foe(i) { ENEMY_HP }
+    else if i < FOE_N { ENEMY_HP }
     else if i == g.giant_i { ENEMY_HP + 1 }
     else { ENEMY_HP + 2 }
+}
+
+fn Game.maze_foe_slot(g: Game, i: u64) -> i64 {
+    for n in 0..g.maze_foes.len() {
+        if g.maze_foes[n] == i { return n.to_i64() }
+    }
+    -1i64
+}
+
+fn Game.is_maze_foe(g: Game, i: u64) -> bool {
+    g.maze_foe_slot(i) >= 0
+}
+
+/// A foe on another floor than the player: the land and the undercroft share x and z,
+/// so aggro, lock-on, blows and hits must not pass through the floor between them.
+fn Game.other_floor(g: Game, i: u64) -> bool {
+    (g.foes[i].body.pos.y - g.hero.body.pos.y).abs() > 2.5
 }
 
 fn Game.boss_windup(g: Game) -> f32 {
@@ -954,6 +1006,8 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     k.bind("jump", "跳跃", app.KEY_V, PAD_UP)
     k.bind("unequip", "卸下", app.KEY_4, PAD_LEFT)
     k.bind("equip", "装备", app.KEY_5, PAD_RIGHT)
+    // Interact is G / D-pad Down: the only inputs nothing else uses.
+    k.bind("interact", "交互", app.KEY_G, PAD_DOWN)
     k.hits("")
     k.ready()
     k.frame.lamps_yield = true
@@ -1011,8 +1065,12 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     let bone_blade = load_blade(mut k, "souls-cast/Skeleton_Blade.gltf")
     let shield = load_blade(mut k, "souls-cast/KiteShield.glb")
     if shield == 0 { app.log("walk: KiteShield missing, block has no shield") } else { app.log("walk: loaded souls-cast/KiteShield.glb") }
-    let g = Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, foe_recover, foe_swinging, blade, axe, bone_blade, shield, blade_seated, axe_seated }
+    let g = Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, foe_recover, foe_swinging, blade, axe, bone_blade, shield, blade_seated, axe_seated, qmap }
     g.load_creatures()
+    g.add_bonfire_spot()
+    // Chest bodies: a plain crate while shut, a lower darker one once opened.
+    g.chest_mesh = g.k.batch.add_mesh(geo.box(math.Vec3.new(0.95, CHEST_TALL, 0.68)), geo.Material { albedo: math.Vec3.new(0.46, 0.30, 0.14), rough: 0.78 })
+    g.chest_open_mesh = g.k.batch.add_mesh(geo.box(math.Vec3.new(0.95, CHEST_TALL * 0.45, 0.68)), geo.Material { albedo: math.Vec3.new(0.16, 0.12, 0.09), rough: 0.9 })
     g
 }
 
@@ -1043,6 +1101,8 @@ pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.level.reset()
     g.spawn_foes()
     g.spawn_creatures()
+    g.reset_maze()
+    g.spot_i = -1
     g.stride = 0.0
     g.here = WILD
     g.rolled = 9.0
@@ -1220,6 +1280,7 @@ fn Game.nearest_living(g: Game, from: math.Vec3, reach: f32) -> Option<u64> {
     let gap = reach
     for i in 0..g.foes.len() {
         if g.foe_hp[i] == 0 { continue }
+        if g.other_floor(i) { continue }
         let d = flat_gap(from, g.foes[i].body.pos)
         if d < gap {
             gap = d
@@ -1281,19 +1342,26 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     }
     if g.k.actions.pressed("rest") {
         if !g.at_fire() { app.log("walk: rest needs bonfire x=${g.hero.body.pos.x} z=${g.hero.body.pos.z}") }
-        else {
-            g.rested = true
-            g.hp = g.max_hp()
-            g.stamina = g.max_stam()
-            g.stam_logged = g.stamina
-            let flasks_had = g.bag.count(ITEM_FLASK)
-            if flasks_had < FLASK_MAX { let _ = g.bag_add(ITEM_FLASK, FLASK_MAX - flasks_had) }
-            g.bag_sync()
-            g.poise = g.max_poise()
-            g.spawn_foes()
-            g.spawn_creatures()
-            app.log("walk: rested at bonfire souls=${g.souls} rank=${g.rank} hp=${g.hp} stam=${g.stamina} flasks=${g.flasks}")
-            g.bag_tell("rest")
+        else { g.rest_now("rest") }
+    }
+    // Generic interact: nearest thing underfoot, then the interact key (G / D-pad Down).
+    let spot = g.nearest_spot()
+    if spot != g.spot_i {
+        g.spot_i = spot
+        if spot >= 0 {
+            let s = spot.to_u64()
+            let label = g.interactables[s].label.clone()
+            let action = g.interactables[s].action.clone()
+            app.log("walk: interact nearby=$s label=$label action=$action at x=${g.interactables[s].pos.x} y=${g.interactables[s].pos.y} z=${g.interactables[s].pos.z}")
+        } else {
+            app.log("walk: interact nearby=none x=${g.hero.body.pos.x} z=${g.hero.body.pos.z}")
+        }
+    }
+    if g.k.actions.pressed("interact") {
+        if g.spot_i >= 0 {
+            g.use_spot(g.spot_i.to_u64())
+        } else {
+            app.log("walk: interact nothing near x=${g.hero.body.pos.x} z=${g.hero.body.pos.z}")
         }
     }
     let want_level = g.k.actions.pressed("level_vigor") || g.k.actions.pressed("level_strength") || (g.k.actions.pressed("level_endurance") && (g.at_fire() || !g.k.actions.held("block")))
@@ -1356,11 +1424,17 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     if g.k.actions.pressed("lock") {
         if g.nearest_living(g.hero.body.pos, LOCK_REACH) is .Some(i) {
             if g.locked && g.lock_i == i { g.locked = false; app.log("walk: lock off") }
-            else { g.locked = true; g.lock_i = i; app.log("walk: lock on $i") }
+            else {
+                g.locked = true
+                g.lock_i = i
+                app.log("walk: lock on $i")
+                app.log("walk: lock pick $i at x=${g.foes[i].body.pos.x} y=${g.foes[i].body.pos.y} z=${g.foes[i].body.pos.z} gap=${flat_gap(g.hero.body.pos, g.foes[i].body.pos)}")
+                if g.is_maze_foe(i) { app.log("walk: lock on maze foe $i slot=${g.maze_foe_slot(i)}") }
+            }
         } else { g.locked = false }
     }
     if g.locked {
-        if g.lock_i >= g.foes.len() || g.foe_hp[g.lock_i] == 0 || flat_gap(g.hero.body.pos, g.foes[g.lock_i].body.pos) > LOCK_REACH + 2.0 {
+        if g.lock_i >= g.foes.len() || g.foe_hp[g.lock_i] == 0 || g.other_floor(g.lock_i) || flat_gap(g.hero.body.pos, g.foes[g.lock_i].body.pos) > LOCK_REACH + 2.0 {
             g.locked = false
         }
     }
@@ -1541,7 +1615,10 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         g.stride = 0.0
         g.k.hear_at("step", feet)
     }
-    let (name, which) = nearest_place(feet)
+    let (name0, which0) = nearest_place(feet)
+    // Underground the HUD keeps reading 地下诊所, wherever in the undercroft the player stands.
+    let name = if feet.y < -0.4 { "地下诊所".clone() } else { name0 }
+    let which = if feet.y < -0.4 { 2u64 } else { which0 }
     if name != g.here {
         g.here = name.clone()
         app.log("walk: 你在：$name  x=${feet.x} z=${feet.z}")
@@ -1559,6 +1636,9 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         let fx = if near is .Some(i) { g.foes[i].body.pos.x } else { 0.0 }
         let fz = if near is .Some(i) { g.foes[i].body.pos.z } else { 0.0 }
         app.log("walk: tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} foe=$fx $fz here=${g.here} hp=${g.hp} stam=${g.stamina} souls=${g.souls} poise=${g.poise} flasks=${g.flasks} living=${g.living_foes()} pad=${pad_on(g.k)} lock=${g.locked} block=${g.blocking} combo=${g.combo}")
+    }
+    if g.k.ticks == 1 || g.k.ticks % 30 == 0 {
+        app.log("walk: camlog tick=${g.k.ticks} x=${feet.x} y=${feet.y} z=${feet.z} cam=${g.k.rig.heading()} lock=${g.locked} lock_i=${g.lock_i}")
     }
     if !g.maze_logged && feet.y < -1.0 {
         g.maze_logged = true
@@ -1582,6 +1662,10 @@ fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
         return
     }
     if g.foe_safe[i] > 0.0 { return }
+    if g.other_floor(i) {
+        app.log("walk: $kind missed other floor foe=$i")
+        return
+    }
     g.foe_hp[i] = if g.foe_hp[i] > dmg { g.foe_hp[i] - dmg } else { 0 }
     g.foe_safe[i] = 0.35
     let dir = g.foes[i].body.pos.sub(g.hero.body.pos)
@@ -1605,7 +1689,7 @@ fn Game.step_foes(mut g: Game) needs { plat.Plat } {
 }
 
 fn Game.foe_strike_player(mut g: Game, i: u64, dmg: u32, reach: f32) needs { plat.Plat } {
-    if g.hp > 0 && g.safe == 0.0 && flat_gap(g.foes[i].body.pos, g.hero.body.pos) < reach {
+    if g.hp > 0 && g.safe == 0.0 && !g.other_floor(i) && flat_gap(g.foes[i].body.pos, g.hero.body.pos) < reach {
         let frontal = g.facing_at(g.foes[i].body.pos)
         let parried = frontal && g.parry_foe == i && g.parry.caught()
         if parried && g.parry.said == .Perfect {
@@ -1672,7 +1756,7 @@ fn Game.step_boss(mut g: Game, i: u64) needs { plat.Plat } {
     let hero = g.hero.body.pos
     let at = g.foes[i].body.pos
     let gap = flat_gap(at, hero)
-    let awake = gap < FOE_AGGRO
+    let awake = gap < FOE_AGGRO && !g.other_floor(i)
     let recovering = i < g.foe_recover.len() && g.foe_recover[i] > 0.0
     let busy = g.boss_stage > 0 || recovering || g.foes[i].doing() == "hurt" || g.foes[i].doing() == "dead"
     let reach = g.boss_reach()
@@ -1733,7 +1817,7 @@ fn Game.step_one_foe(mut g: Game, i: u64) needs { plat.Plat } {
     let hero = g.hero.body.pos
     let at = g.foes[i].body.pos
     let gap = flat_gap(at, hero)
-    let awake = gap < FOE_AGGRO
+    let awake = gap < FOE_AGGRO && !g.other_floor(i)
     let near = gap < FOE_REACH
     let recovering = i < g.foe_recover.len() && g.foe_recover[i] > 0.0
     let swinging = g.foes[i].doing() == "light"
@@ -1819,9 +1903,13 @@ fn Game.hud(mut g: Game) {
     let parry_on = g.parry.on
     let riposte_on = g.riposte > 0.0
     let parry_flash = g.parry_hud > 0.0
+    let inter_key = g.k.keys("interact")
+    let spot_label = if g.spot_i >= 0 && g.spot_i.to_u64() < g.interactables.len() { g.interactables[g.spot_i.to_u64()].label.clone() } else { "" }
+    let chest_open_n = g.chest_opened
+    let chest_all_n = g.chest_total
     let u = g.k.ui
     u.open("here", ui.Area { anchor: .TopLeft, dx: 22.0, dy: 18.0, gap: 6.0 })
-    u.scene_text("赛博朋克都市废土", 20.0)
+    u.scene_text("黑暗奇幻 · 废土末日 · 类魂", 20.0)
     u.scene_text("你在：$here", 24.0)
     u.bar("生命", hp.to_f32() / max_hp.to_f32(), .Heart, .Danger, "生命 $hp / $max_hp", 220.0)
     u.bar("耐力", stam / max_stam, .Bolt, .Good, "耐力 $stam / $max_stam", 220.0)
@@ -1838,6 +1926,8 @@ fn Game.hud(mut g: Game) {
     if combo >= 2 { u.scene_text("连段 2", 16.0) }
     if g.running_now { u.scene_text("奔跑", 16.0) }
     if drop_on { u.scene_text("掉落的魂在附近，走过去捡回", 15.0) }
+    if !spot_label.is_empty() { u.scene_text("按 $inter_key $spot_label", 18.0) }
+    if chest_all_n > 0 { u.scene_text("迷宫箱子 $chest_open_n / $chest_all_n", 15.0) }
     if at_fire {
         u.scene_text("篝火：$rest 休息，${vigor_key} 加生命，${endu_key} 加耐力，${str_key} 加力量，升级需 $cost 魂", 15.0)
     }
@@ -1845,17 +1935,179 @@ fn Game.hud(mut g: Game) {
     if hp == 0 { u.scene_text("你倒下了，魂留在原地，即将回到篝火", 18.0) }
     u.close()
     u.open("hint", ui.Area { anchor: .Bottom, dy: 22.0, gap: 3.0 })
-    u.scene_text("左杆行走 推满奔跑  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LT格挡  LB锁定  RB药瓶  Back休息  十字上跳  十字左卸下  十字右装备  篝火R3生命 LT耐力", 16.0)
-    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${block_key} 格挡，${lock} 锁定，${flask} 药瓶，${rest} 休息，${jump_key} 跳跃，${unequip_key} 卸下，${equip_key} 装备，1 生命，2 耐力，3 力量。收招后再轻击是连段", 13.0)
+    u.scene_text("左杆行走 推满奔跑  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LT格挡  LB锁定  RB药瓶  Back休息  十字上跳  十字左卸下  十字右装备  十字下交互  篝火R3生命 LT耐力", 16.0)
+    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${block_key} 格挡，${lock} 锁定，${flask} 药瓶，${rest} 休息，${jump_key} 跳跃，${unequip_key} 卸下，${equip_key} 装备，${inter_key} 交互，1 生命，2 耐力，3 力量。收招后再轻击是连段", 13.0)
     u.close()
     g.k.ui = u
 }
 
 fn Game.foe_weapon(g: Game, i: u64) -> (u32, f32, f32, f32) {
-    if i >= FOE_N { (0, AXE_TALL, AXE_WANT, AXE_THICK) }
+    if i >= FOE_N && !g.is_maze_foe(i) { (0, AXE_TALL, AXE_WANT, AXE_THICK) }
     else if i == 0 { (g.axe, AXE_TALL, AXE_WANT, AXE_THICK) }
     else if i == 1 { (g.axe, AXE_TALL, AXE_WANT, AXE_THICK) }
     else { (g.axe, AXE_TALL, AXE_WANT, AXE_THICK) }
+}
+
+/// The bonfire is an interactable too: its action is the same rest as the rest key.
+fn Game.add_bonfire_spot(mut g: Game) {
+    g.interactables.push(Interactable { pos: math.Vec3.new(g.fire_x, 0.0, g.fire_z), radius: FIRE_REACH, label: "在篝火休息", action: "bonfire", slot: 0, yaw: 0.0 })
+}
+
+/// Nearest thing underfoot that the interact key can use. -1 when nothing is in reach.
+fn Game.nearest_spot(g: Game) -> i64 {
+    let feet = g.hero.body.pos
+    let best: i64 = -1
+    let gap = 1.0e6
+    for s in 0..g.interactables.len() {
+        if g.interactables[s].opened { continue }
+        let dy = (feet.y - g.interactables[s].pos.y).abs()
+        if dy > 2.4 { continue }
+        let d = flat_gap(feet, g.interactables[s].pos)
+        if d <= g.interactables[s].radius && d < gap {
+            gap = d
+            best = s.to_i64()
+        }
+    }
+    best
+}
+
+/// Dungeon chests: 0 souls, 1 flask, 2 souls, 3 a spare Heavy Sword for the bag.
+fn chest_reward(slot: u64) -> (str, u32) {
+    if slot == 0 { ("souls", 60u32) }
+    else if slot == 1 { ("flask", 1u32) }
+    else if slot == 2 { ("souls", 80u32) }
+    else { ("sword", 1u32) }
+}
+
+fn Game.open_chest(mut g: Game, s: u64) needs { plat.Plat } {
+    if s >= g.interactables.len() || g.interactables[s].action != "chest" { return }
+    let slot = g.interactables[s].slot
+    if g.interactables[s].opened {
+        app.log("walk: chest empty i=$slot")
+        return
+    }
+    g.bag_sync()
+    let before_souls = g.souls
+    let before_flasks = g.flasks
+    let (kind, n) = chest_reward(slot)
+    let word = kind.clone()
+    if kind == "souls" {
+        let _ = g.bag_add(ITEM_SOULS, n)
+    } else if kind == "flask" {
+        if !g.bag_add(ITEM_FLASK, n) {
+            let _ = g.bag_add(ITEM_SOULS, 40u32)
+            word = "souls+40"
+        }
+    } else {
+        if !g.bag_add(ITEM_SWORD, 1u32) {
+            let _ = g.bag_add(ITEM_SOULS, 100u32)
+            word = "souls+100"
+        }
+    }
+    g.bag_sync()
+    g.interactables[s].opened = true
+    g.chest_opened += 1
+    app.log("walk: chest open i=$slot reward=$word souls=$before_souls->${g.souls} flasks=$before_flasks->${g.flasks} opened=${g.chest_opened}/${g.chest_total}")
+    g.bag_tell("chest")
+}
+
+fn Game.use_spot(mut g: Game, s: u64) needs { plat.Plat } {
+    if s >= g.interactables.len() { return }
+    let label = g.interactables[s].label.clone()
+    let action = g.interactables[s].action.clone()
+    if action == "chest" {
+        app.log("walk: interact use=$s action=chest label=$label")
+        g.open_chest(s)
+    } else if action == "bonfire" {
+        app.log("walk: interact use=$s action=bonfire label=$label")
+        g.rest_now("interact")
+    } else {
+        app.log("walk: interact use=$s action=$action unknown")
+    }
+}
+
+/// Rest at the bonfire: heal, refill flasks, put every foe back and reset the dungeon's foes and chests.
+fn Game.rest_now(mut g: Game, why: str) needs { plat.Plat } {
+    g.rested = true
+    g.hp = g.max_hp()
+    g.stamina = g.max_stam()
+    g.stam_logged = g.stamina
+    let flasks_had = g.bag.count(ITEM_FLASK)
+    if flasks_had < FLASK_MAX { let _ = g.bag_add(ITEM_FLASK, FLASK_MAX - flasks_had) }
+    g.bag_sync()
+    g.poise = g.max_poise()
+    g.spawn_foes()
+    g.spawn_creatures()
+    g.reset_maze()
+    app.log("walk: rested at bonfire by=$why souls=${g.souls} rank=${g.rank} hp=${g.hp} stam=${g.stamina} flasks=${g.flasks}")
+    g.bag_tell("rest")
+}
+
+/// Put the dungeon's foes back at their recipe spots with full health and shut its chests again.
+fn Game.reset_maze(mut g: Game) needs { plat.Plat } {
+    if g.maze_foes.len() == 0 && g.chest_total == 0 { return }
+    for n in 0..g.maze_foes.len() {
+        let i = g.maze_foes[n]
+        let home = g.maze_foe_home[n]
+        if i >= g.foes.len() { continue }
+        g.foes[i].stop()
+        g.foes[i].place(mut g.level.world, home, 3.14)
+        g.foe_hp[i] = ENEMY_HP
+        g.foe_rest[i] = 0.8
+        g.foe_safe[i] = 0.0
+        if i < g.foe_recover.len() { g.foe_recover[i] = 0.0 }
+        if i < g.foe_swinging.len() { g.foe_swinging[i] = 0.0 }
+        if g.locked && g.lock_i == i { g.locked = false }
+        app.log("walk: maze foe $n back index=$i hp=${g.foe_hp[i]} at x=${home.x} y=${home.y} z=${home.z}")
+    }
+    let was_open: u64 = 0
+    for s in 0..g.interactables.len() {
+        if g.interactables[s].action == "chest" && g.interactables[s].opened {
+            g.interactables[s].opened = false
+            was_open += 1
+        }
+    }
+    g.chest_opened = 0
+    app.log("walk: maze reset foes=${g.maze_foes.len()} chests=${g.chest_total} reopened=$was_open")
+}
+
+/// Read the dungeon recipe's chests and foes into the world: chests become interactables, foes join the roster.
+fn Game.build_maze_spots(mut g: Game, d: dungeon.Dungeon, at: math.Mat4, rest: f32) needs { rhi.Host, plat.Plat } {
+    g.interactables = []
+    g.add_bonfire_spot()
+    g.chest_total = d.chests.len()
+    g.chest_opened = 0
+    for n in 0..d.chests.len() {
+        let p = at.transform_point3(d.chests[n].pos)
+        let yaw = d.chests[n].yaw + rest
+        g.interactables.push(Interactable { pos: p, radius: INTERACT_REACH, label: "打开箱子", action: "chest", slot: n, yaw, opened: false })
+        app.log("walk: chest $n at x=${p.x} y=${p.y} z=${p.z} yaw=$yaw")
+    }
+    let map = g.qmap.clone()
+    for n in 0..d.foes.len() {
+        let p = at.transform_point3(d.foes[n].pos)
+        let yaw = d.foes[n].yaw + rest
+        if n < g.maze_foes.len() {
+            let i = g.maze_foes[n]
+            g.maze_foe_home[n] = p
+            g.foes[i].stop()
+            g.foes[i].place(mut g.level.world, p, yaw)
+            g.foe_hp[i] = ENEMY_HP
+            app.log("walk: maze foe $n re-placed index=$i at x=${p.x} y=${p.y} z=${p.z}")
+        } else {
+            let foe = make_foe(mut g.k, mut g.level.world, n % FOE_N, map.clone())
+            foe.who = 20u32 + n.to_u32()
+            foe.place(mut g.level.world, p, yaw)
+            g.foes.push(foe)
+            g.foe_hp.push(ENEMY_HP)
+            g.foe_rest.push(0.8)
+            g.foe_safe.push(0.0)
+            g.push_foe_track()
+            g.maze_foes.push(g.foes.len() - 1)
+            g.maze_foe_home.push(p)
+            app.log("walk: maze foe $n at x=${p.x} y=${p.y} z=${p.z} index=${g.maze_foes[n]} model=${foe_label(n % FOE_N)} hp=$ENEMY_HP")
+        }
+    }
 }
 
 fn maze_extent(d: dungeon.Dungeon) -> (math.Vec3, math.Vec3) {
@@ -1940,6 +2192,7 @@ fn Game.bury_maze(mut g: Game) needs { rhi.Host, plat.Plat } {
         let p = at.transform_point3(lamp.pos)
         g.maze_lamps.push(dungeon.Lamp { pos: p, color: lamp.color.scale(3.2), range: lamp.range.max(8.0), flicker: lamp.flicker, area: lamp.area })
     }
+    g.build_maze_spots(d, at, mouth.rest)
     g.maze_on = true
     let start = at.transform_point3(d.start.pos)
     app.log("walk: maze buried gate=${gate.x} ${gate.y} ${gate.z} floor=${at.w_axis.y} rooms=6 style=sewer")
@@ -1969,13 +2222,16 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
     g.hero.film(mut g.k, g.level.world)
     g.keep_shot()
     if g.hero.body.pos.y < -0.4 {
+        // Underground keeps a tighter chase eye, but it still follows the rig: right stick / mouse turn
+        // the view here as on the street, and movement goes by the camera the player sees.
         let feet = g.hero.body.pos
         let chest = feet.add(math.Vec3.new(0.0, 1.35, 0.0))
-        let back = seq.heading(g.hero.yaw + std.f32.PI, 0.0)
+        let cam_yaw = g.k.rig.heading()
+        let back = seq.heading(cam_yaw + std.f32.PI, 0.0)
         let want = chest.add(back.scale(5.2)).add(math.Vec3.new(0.0, 0.95, 0.0))
         let pulled = g.cam_pull(chest, want)
         let eye = if pulled.sub(chest).length() < 2.6 { math.Vec3.new(want.x, feet.y + 2.45, want.z) } else { pulled }
-        let look = chest.add(seq.heading(g.hero.yaw, 0.0).scale(2.4))
+        let look = chest.add(seq.heading(cam_yaw, 0.0).scale(2.4))
         let fov = g.k.view.fov * 1.28
         g.k.view = seq.View.look(eye, look, fov)
     }
@@ -2005,6 +2261,14 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
         }
     }
     g.draw_creatures()
+    for s in 0..g.interactables.len() {
+        if g.interactables[s].action != "chest" { continue }
+        let mesh = if g.interactables[s].opened { g.chest_open_mesh } else { g.chest_mesh }
+        if mesh == 0 { continue }
+        let at = g.interactables[s].pos.add(math.Vec3.new(0.0, CHEST_TALL * 0.5, 0.0))
+        let pose = math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(g.interactables[s].yaw), at)
+        g.k.batch.push(mesh, pose)
+    }
     g.level.draw(mut g.k)
     if g.k.playing() && !g.k.agent.recording() { g.hud() }
     g.k.speak()
