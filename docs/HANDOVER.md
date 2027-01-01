@@ -1,22 +1,31 @@
-> ⚡ **新代理第一动作（读到本文件第一行就执行）**：立即加载 **Bones 引擎技能**——技能列表有 `bones` 就激活；没有就直接读 `C:\World\theword-git\.cursor\skills\bones\SKILL.md`（按需读其 `references/`），有 `mcp__bones__*` 工具优先用 MCP（58 个），否则用 CLI `node C:\World\bones-games-engine\tools\bones ...`。**先 `guide/api/check`，不要先翻引擎 `engine/`、`library/` 源码。** 加载完再读本文件第 1 节。
+> ⚡ **新代理第一动作（读到本文件第一行就执行）**：立即加载 **Bones 引擎技能**——技能列表有 `bones` 就激活；没有就直接读 `C:\World\theword-git\.cursor\skills\bones\SKILL.md`（按需读其 `references/`），有 `mcp__bones__*` 工具优先用 MCP（58 个），否则用 CLI `node C:\World\bones-games-engine\tools\bones ...`。**先 `guide/api/check`，不要先翻引擎 `engine/`、`library/` 源码。** 加载完再读本文件第 1 节，然后读已批准的执行计划 `docs\reports\20270101\EXECUTION-PLAN-APPROVED.md`（仓库内可读副本；Command Code 计划原文在 `C:\Users\12257\.commandcode\plans\theword-roadmap-execution.md`），从阶段 0 开始逐阶段执行。
 
 # 交接书 · theword（新会话作战手册）
 
 - 重构：**2027-01-01 20:50（UTC+8）**，按用户要求完整结构化重写。读者：**新开会话的主会话代理**（本会话装的 bones 技能/MCP 需新会话才进入工具表）。
-- 本文件是唯一入口。规则细节以 [`GOLDEN_RULES.md`](GOLDEN_RULES.md) 为准，模块边界以 [`MODULES.md`](MODULES.md) 为准，派工名册以 [`AGENTS.md`](AGENTS.md) 为准，阶段计划以 [`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md) 为准。
+- 增补：**2027-01-01 晚**追加“新会话直接开工”交接（第 0 节已批准决策 + 执行计划路径 + MCP 加载原因说明）；本文件已被 git 跟踪（提交 `3d78357`）。
+- 本文件是唯一入口。规则细节以 [`GOLDEN_RULES.md`](GOLDEN_RULES.md) 为准，模块边界以 [`MODULES.md`](MODULES.md) 为准，派工名册以 [`AGENTS.md`](AGENTS.md) 为准，阶段计划以 [`reports/20270101/PROJECT-AUDIT-ROADMAP.md`](reports/20270101/PROJECT-AUDIT-ROADMAP.md) 为准；**当前执行计划（已批准）在 [`reports/20270101/EXECUTION-PLAN-APPROVED.md`](reports/20270101/EXECUTION-PLAN-APPROVED.md)**（Command Code 计划原文在 `C:\Users\12257\.commandcode\plans\theword-roadmap-execution.md`）。
 - 结论均有当天磁盘/命令/截图日志支撑；旧文档与本文件冲突时，**以本文件 + 当天 `git`/磁盘为准**，并顺手修正旧文档。
 
 ---
 
-## 0. 给用户的“新会话转交话术”（复制这段发给新会话）
+## 0. 新会话开工指令（已获用户批准，直接按计划执行）
 
 ```text
 读 C:\World\theword-git\docs\HANDOVER.md，严格按第 0 行先加载 bones 技能，
-再按第 2 节“主会话派单协议”继续。先复述当前目标、模块边界和验收证据，
-再派子代理；不要直接大改玩法/场景代码。
+再读执行计划 C:\World\theword-git\docs\reports\20270101\EXECUTION-PLAN-APPROVED.md。
+用户已批准：按推荐顺序从阶段 0 开始逐阶段执行，不再等待逐项确认。
+先复述当前目标、模块边界和验收证据，再按第 2 节派子代理。
 ```
 
-新会话先确认：`/skills` 能看到 `bones`、`/mcp` 里 `bones` 为 connected（58 工具）。任一缺失：技能用上面的 SKILL.md 兜底，MCP 用第 3.4 节 CLI 兜底，不阻塞开工。
+用户 2027-01-01 晚已确认的 4 条决策（新会话直接遵守，不再追问）：
+
+1. **逐阶段顺序**：阶段 0 文档收口 → 1 脚本回归+清 decal/悬空警告 → 3 交互系统+迷宫敌人箱子 → 6.1 外壳/死亡重生 → 6.3 存档 → 2 城市换装 → 4 室内 → 5 落地/跳砍/握持 → 6.2 音频 → 7 内容与打包。**每阶段完成定义达到并验收通过后才进下一阶段**；细则、文件边界、参照目录与验收标准见执行计划。
+2. **提交与推送**：允许本会话本地提交到 `main` 并推送。每阶段从最新 `main` 拉 `mod/<编号>-<短名>`，验收通过后合并回 `main` 再提交（明确路径暂存，绝不 `git add -A`；提交信息末尾加 `Co-authored-by: CommandCodeBot <noreply@commandcode.ai>`）。瘦身后本地与远端历史无共同祖先，普通 `git push` 会被拒时，先把 branch/commit/diff 列给用户确认，再 `git push --force-with-lease origin main`；**`backup/assets-ab1964a` 永不推送**。
+3. **子代理模型**：统一用配置默认 `deepseek/deepseek-v4.1-flash`（`feature-model:subagents`），不覆盖 `model` 参数。
+4. **子代理持久规则（永久遵守）**：每一个子代理专门负责一类任务；当要开启新的一类任务时才启用新的子代理或实现模型，否则**持久复用同一个子代理**（同一文件同一时刻只给一路）。这是用户 2027-01-01 指定的永久规则，不得违反。
+
+新会话先确认：`/skills` 能看到 `bones`、`/mcp` 里 `bones` 为 connected（58 工具、`mcp__bones__*`）。任一缺失：技能用上面的 SKILL.md 兜底，MCP 用第 3.4 节 CLI 兜底，**不阻塞开工**（原因与重注册命令见第 1.4 节）。
 
 ---
 
@@ -45,13 +54,13 @@
 
 ### 1.3 Git 历史瘦身结果（避免新会话误判）
 
-- 2027-01-01 晚按用户明确指令完成**本地历史瘦身**：旧 11 个分支与全部历史压缩为**单一根提交 `8c6d342`**（`slim: single-commit snapshot ...`）；本交接书重构会在其后再产生一个普通提交，最新哈希以 `git log --oneline` 为准。
+- 2027-01-01 晚按用户明确指令完成**本地历史瘦身**：旧 11 个分支与全部历史压缩为**单一根提交 `8c6d342`**（`slim: single-commit snapshot ...`）；随后普通提交 `3d78357 docs: restructure HANDOVER as the new-session handoff and record history slim` 把本交接书重构纳入跟踪，当前 `main` 停在 `3d78357`（无 upstream 跟踪）。最新哈希以 `git log --oneline` 为准。
 - 瘦身後 **`.git` 仅约 0.09 GB**（pack 91 MB / 2130 对象；瘦身前 3.94 GB，其中 3.54 GiB 是松散资产对象）。
 - **旧全历史完整备份**：`C:\World\theword-full-history-20270101.bundle`（**3.07 GB，16 个 ref，`git bundle verify` 通过**），含 main、所有 `mod/*`、`upload/*`、本地独有的 `backup/assets-ab1964a` 资产分支、远端跟踪与 HEAD。
   - 恢复整段：`git clone C:\World\theword-full-history-20270101.bundle theword-restored`；或在本仓 `git fetch <bundle> 'refs/heads/*:refs/heads/old/*'`。
 - 当前本地分支**只有 `main`**；三个 remote 配置保留（`origin`、`github-ssh`、`github-ssh-443`，均指向 `OuroborosAL/theword`），远端跟踪引用已在 gc 前清除（下次 fetch 重建）；`main` 暂无 upstream 跟踪。
 - **本地 main 与 GitHub 旧历史无共同祖先，没有 force-push。** 推送红线见 5.4。
-- 工作区：**被跟踪文件 0 改动**；约 50 个未跟踪项全是本地大资产与 `.cursor/mcp.json`（本就不该提交，见 5.2）。
+- 工作区：**被跟踪文件 0 改动**（2027-01-01 晚交接书增补与 `docs/reports/20270101/EXECUTION-PLAN-APPROVED.md` 已提交为 `27de07f`）；约 50 个未跟踪项全是本地大资产与 `.cursor/mcp.json`（本就不该提交，见 5.2）。
 - 本仓 git 身份已设为仓库局部 `OuroborosAL <26377331+OuroborosAL@users.noreply.github.com>`（未动全局）。
 
 ### 1.4 技能与 MCP 安装事实
@@ -60,12 +69,16 @@
 - Command Code 用户级技能：`C:\Users\12257\.commandcode\skills\bones\`（从仓库版复制，33 文件），`cmdc skills list` 可见全局 `bones`。
 - Command Code 用户级 MCP：`C:\Users\12257\.commandcode\mcp.json` 注册 `bones`（stdio / user，命令 `node C:\World\bones-games-engine\tools\bones mcp`，环境变量与 `.cursor/mcp.json` 一致）；握手返回 `bones 0.11.0`、**58 个工具**，任意 cwd 可启动。
 - **旧会话工具表启动时已固定，看不到新装的 bones；新会话才生效。** 不生效时：读仓库 SKILL.md + 用第 3.4 节 CLI，等价完成。
+- **为什么旧会话里没有 `mcp__bones__*`（2027-01-01 晚已查明）**：bones MCP 确实存在（引擎 README 的 “Use it with your agent” 写明 `tools/bones mcp`，本地 `tools/bones` 第 2 行注释也写明；`.cursor/mcp.json` 与用户级 `~/.commandcode/mcp.json` 都有定义）。Command Code 只在**会话启动时**连接 MCP 并固定工具表，且只读 user scope `~/.commandcode/mcp.json`、project scope `<root>/.mcp.json`、local scope `~/.commandcode/projects/<slug>/mcp.json`，**不读 `.cursor/mcp.json`**；旧会话启动早于加载。新会话启动后应直接可用；缺失时先 `cmdc mcp list` / `cmdc mcp get bones` 核对，会话内 `/mcp` 看连接状态，重注册命令：`cmd mcp add bones -- node C:\World\bones-games-engine\tools\bones mcp`（可加 `--scope user`）。
+- **工具注意**：准备会话里 `grep` 工具对确实存在的字符串（如 `namespace`、`bury_maze`）也返回 0 匹配，是工具缺陷。不要仅凭 grep “无匹配”下“不存在”的结论；改用 `read_file` 或 PowerShell `Select-String` 复核。
 
 ---
 
 ## 2. 主会话工作模式：只派单 · 集成 · 验收（玩法/场景实现交子代理）
 
 > 用户明确要求：**主会话的实现任务派给子代理**。主会话自己只做：读现状、拆模块、写派单、同步、编译、**亲自验收证据**、更新文档、在用户授权时提交。
+
+> **永久规则（用户 2027-01-01 指定）**：每一个子代理专门负责一类任务。当要开启新的一类任务时才启用新的子代理或实现模型；否则**持久使用那同一个子代理**（`agent` 工具 `run_in_background: true` 启动，后续续派消息复用同一子代理，不重开新代理）。同一文件同一时刻只给一路。默认子代理模型 `deepseek/deepseek-v4.1-flash`，不覆盖 `model` 参数。具体派单分工（文档 / 步行 Blood / 城市场景 / 资产）见执行计划第 1 节。
 
 ### 2.1 派单四要素（缺一不派）
 
@@ -184,9 +197,11 @@ $env:BONES_SHOT="C:\World\bones-games-engine\build\shot.png"
 7. **动作收尾**：跳跃落地（源码 L1510 已有 `walk: jump land` 日志分支，但在 19:05 首次构建前从未编译验证；且无 `Hero.landing()` 硬直）、跳砍、握持终轮（先量包围盒/柄心，两轮无新证据就停）。
 8. 内容深度（迷宫怪、新武器/招式、Boss 招表、NPC/商人/对话）与发布工程（CI、打包）。
 
-### 4.3 建议阶段顺序（待用户批准；批准后才动功能代码）
+### 4.3 已批准阶段顺序（2027-01-01 用户确认，直接执行）
 
 **阶段 0 文档收口 → 1 脚本化回归 + 清 decal/悬空警告 → 3 交互系统 + 迷宫敌人箱子 → 6.1/6.3 死亡重生 + 存档 → 2 城市换装 → 4 室内 → 5 落地/跳砍/握持 → 6.2 音频 → 7 内容与打包。** 旧 `settings/NEXT.md`、`CONTINUE.md`、`PLAN.md` 里的提交 `4196f04` 是 `mod/gaps-hires-assets` 分支尖、不是 main，exe 时间停在 03:17；阶段 0 统一它们，此前以本文件和路线图为准。
+
+每阶段的详细文件边界、子代理分工、参照目录与验收标准在已批准执行计划 [`reports/20270101/EXECUTION-PLAN-APPROVED.md`](reports/20270101/EXECUTION-PLAN-APPROVED.md)。
 
 ### 4.4 冻结线（不要主动碰）
 
@@ -277,16 +292,16 @@ Co-authored-by: CommandCodeBot <noreply@commandcode.ai>
 
 ---
 
-## 9. 新会话转交检查清单
+## 9. 新会话开工检查清单
 
-**用户**：① 新开会话（让 bones 技能/MCP 进入工具表）；② 粘贴第 0 节转交话术；③ 要继续做功能时明确“按路线图阶段 X 做”，并说明是否授权提交/推送。
+**用户**：① 新开会话（让 bones 技能/MCP 进入工具表）；② 粘贴第 0 节开工指令即可。用户已批准：按执行计划从阶段 0 逐阶段执行，允许本地提交并推送。
 
 **新会话主代理**：
 
-1. 第一行动作：加载 bones 技能（本文件第 0 行），确认 MCP/CLI 可用。
-2. 读本文件 → `MODULES.md` → `AGENTS.md` → 路线图对应阶段；用 `git log --oneline`、`git status`、`Test-Path` 核对当天磁盘（不要只信本文字）。
-3. 向用户复述：目标动词、模块编号、文件边界、验收证据；有歧义先问一个聚焦问题，否则按路线图推进。
-4. 实现按第 2 节派固定子代理；主会话做同步、编译、亲自验收、更新文档。
-5. 每轮结束写清：改了哪些路径、跑了什么命令、证据在哪、还剩什么、核对时刻；提交/推送严格按第 5 节。
+1. 第一行动作：加载 bones 技能（本文件第 0 行），确认 `mcp__bones__*` 或 CLI 可用。
+2. 读本文件 → 执行计划 `docs\reports\20270101\EXECUTION-PLAN-APPROVED.md` → `MODULES.md` → `AGENTS.md` → 路线图对应阶段；用 `git log --oneline`、`git status`、`Test-Path` 核对当天磁盘（不要只信本文字）。
+3. 向用户复述：当前阶段、目标动词、模块编号、文件边界、验收证据；**复述后直接开始阶段 0**，不再等待逐项确认（已批准决策见第 0 节）。
+4. 实现按第 2 节派固定子代理（遵守永久规则：一类任务一个持久子代理）；主会话做同步、编译、亲自验收、更新文档、合并、提交推送。
+5. 每阶段结束写清：改了哪些路径、跑了什么命令、证据在哪、还剩什么、核对时刻；提交/推送严格按第 5 节。
 
 > 本交接书由 2027-01-01 晚的整理、历史瘦身、一键脚本与提交工作产生。旧版完整“参照专题目录全列表”在瘦身前历史（bundle / GitHub）的 `docs/HANDOVER.md` 第 7 节可查。
