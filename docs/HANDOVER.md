@@ -50,7 +50,7 @@
 
 | 工具 | 版本 / 路径 |
 | --- | --- |
-| Blood | **0.0.28**，`C:\Users\12257\.blood\toolchains\v0.0.28\bin\blood.exe`（也在 PATH）；`workspace.blood` 钉版，与引擎配套，**不要擅自升** |
+| Blood | **0.0.30**，`C:\Users\12257\AppData\Local\Blood\toolchains\v0.0.30\bin\blood.exe`（用户 PATH 已指向；`BLOOD_TOOLCHAIN=0.0.30`、`BLOOD_STD_STORE` 指向 v0.0.30 std-store）。2027-01-02 由 0.0.28 升级；`workspace.blood` 钉版已同步为 0.0.30，`package.lock` 5 个依赖已 `blood pkg update` 到 `refs/tags/v0.0.30` |
 | Bones 引擎 | 0.11.0 / `06a0471`，`C:\World\bones-games-engine` |
 | Node | v26.15.1（MCP 用 `node tools/bones mcp`） |
 | Rust | cargo/rustc 1.101.0（Rust 线冻结，仅回归用） |

@@ -42,7 +42,7 @@
 3. 只同步本模块用到的文件。整树覆盖 `view/assets` 会踩到别人的资产。
 4. 编译环境以工具链文档为准。新开的 shell 先确认 `BLOOD_CC`、`BLOOD_STD_STORE`、`INCLUDE`、`LIB`。缺了会报成像源码错误。
 5. `SDL3.dll` 必须在 exe 旁边。
-6. PATH 上的 `blood` 启动器若报工具链未安装，改用工具链文档里的 `C:\Users\12257\.blood\toolchains\v0.0.28\bin\blood.exe`。不要先改源码。
+6. PATH 上的 `blood` 启动器若报工具链未安装，改用工具链文档里的 `C:\Users\12257\AppData\Local\Blood\toolchains\v0.0.30\bin\blood.exe`。不要先改源码。
 
 步行同步的最小集合：
 

@@ -44,7 +44,7 @@
 
 | 编号 | 模块 | 文件边界 | 现状 | 完成定义 |
 | --- | --- | --- | --- | --- |
-| B1 | Windows 编译环境 | `docs/BONES_WINDOWS_TOOLCHAIN.md` | Bones 0.11.0 git 检出，Blood 0.0.28，MSYS2 Clang 23.1.8 | `blood build` 能出 exe；引擎更新走 `git pull` |
+| B1 | Windows 编译环境 | `docs/BONES_WINDOWS_TOOLCHAIN.md` | Bones 0.11.0 git 检出，Blood 0.0.30（2027-01-02 由 0.0.28 升级），MSYS2 Clang 23.1.8 | `blood build` 能出 exe；引擎更新走 `git pull` |
 | B2 | 官方 LLVM 替换 | 同上 | 等待官方 x64 包 | 验证 `starter.exe` 与游戏 exe 后再换 |
 | B3 | 原生验收链 | 构建脚本与 PLAY | 已用 exe + 截图 | 用 Windows exe 的截图或日志验收 |
 
