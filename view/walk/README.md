@@ -20,7 +20,7 @@
 8. X / RT / J 轻击。Y / K 重击。轻击走 `kit.SLASH`。重击走更慢、幅度更大的 `HEAVY_SWING` 配方。每次挥砍按 `acting()` 分成 buildup / strike / recover，日志写 `walk: swing light buildup` 这类行。出手帧仍结算伤害。轻击收招结束后短时间内再轻击，进入第二段连击。
 9. 非篝火时 LT / 手柄 L2 或键盘 Ctrl 举剑格挡。按下后有一段弹反窗：窗内正面来击可普通弹反或完美弹反。完美弹反让敌人短硬直，并开一小段反击窗，窗内轻击算反击。早按、不按或窗外仍可能受伤；连按不能弹反。按住仍能普通格挡，正面来伤挡住并耗耐力。侧面来击挡不住。耐力空了格挡失败。
 10. RB 或 F 喝药瓶。Back 或 E 在篝火休息。篝火旁 R3 或 1 加生命，L2 / LT 或 2 加耐力，Guide 或 3 加力量。篝火旁 LT 仍是加耐力，不举剑。
-11. 十字键上或键盘 V 跳跃。只在着地、且没有翻滚、挥砍、硬直时起跳。Bones 默认跳高约 1.1 m，能过低路缘或台阶，上不了公寓或厂房屋顶。A 和 Space 仍是翻滚。
+11. 十字键上或键盘 V 跳跃。只在着地、且没有翻滚、挥砍、硬直时起跳。Bones 默认跳高约 1.1 m，能过低路缘或台阶，上不了公寓或厂房屋顶。A 和 Space 仍是翻滚。落地有落地反馈（`walk: land ...`），整跳这种大落地给 0.12 s 短硬直（`walk: land heavy ...`），小落地不给。在空中按轻击（J / `PAD_X` / RT）是跳砍：耐力只扣一次，出手帧仍在空中，落地后 0.26 s 内不能再砍。详见「落地反馈、大落地短硬直与跳砍（阶段 5）」。
 12. 十字键右或键盘 5 装备。十字键左或键盘 4 卸下。开局右手已装备 Heavy Sword，左手空着，Kite Shield 在背包里。装备先补右手剑，再装左手盾。卸下先收右手剑，再收左手盾。右手空手时挥砍不造成持剑伤害。左手无盾时格挡不挂盾。
 13. 不反转左右或上下轴。
 14. 贴墙时镜头可以暂时让开。离开墙或不再拥挤后，必须把镜头交还跟随距离，不能停在拉近的位置。
@@ -56,6 +56,52 @@
 - 室内点位在 `interactables` 里排在篝火（索引 0）与地下箱子（1..4）之后，所以箱子的 `slot`、`chest_bits`、`apply_save` 判定不受影响；室内点位用 `action` 区分，`reset_maze` 只复位 `chest`，`slot` 只对箱子有意义。
 - 验收脚本与日志在引擎 `build\` 下：`theword_walk_stage4.script`（走到 `haven_inn_e1` taproom 室内篝火按 `G` 休息，最后把镜头摆到篝火一侧）→ `theword_walk_stage4.log` / `theword_walk_stage4.png`；`theword_walk_stage4_pickup.script`（先 `F` 喝一瓶，再从北侧绕到 `indoor_haven_pickup` 按 `G` 拾取）；`theword_walk_stage4_smith.script`（灰港出生点直奔铁匠铺 forge，`indoor_smith_fire` 休息，`walk: indoor rest spot=smith`）。
 
+
+## 落地反馈、大落地短硬直与跳砍（阶段 5）
+
+### 落地（`Game.step` 里 `g.hero.step` 之后）
+
+`phys.Character.landed` 只在落地那一 tick 非 0，值是落地速度（m/s）。这一块每 tick 最多写一行 `walk: land ...`。
+
+| 条件 | 做什么 | 日志 |
+| --- | --- | --- |
+| `landed > LAND_SEEN_SPEED`（0.2） | 记一次落地 | `walk: land peak=<跳跃峰值> drop=<峰值−落地 y> landed=<落地速度> y=<落地 y>` |
+| `landed > LAND_HIT_SPEED`（3.0） | `g.k.hit("land", g.hero.landing())`：引擎内置 land 命中，脚边尘土、声音、镜头推、手柄震 | 同上（`Kit.hit` 不写日志） |
+| `drop >= LAND_HEAVY_DROP`（0.9）或 `landed >= LAND_HEAVY_SPEED`（5.0） | 大落地：`g.recover = g.recover.max(LAND_RECOVER)`（0.12 s） | `walk: land heavy drop=.. landed=.. recover=0.12` |
+| 正处在跳砍中（`g.air_swing`） | 落地收招：`g.recover = g.recover.max(LIGHT_RECOVER)`（0.26 s），出手帧已过时再补 `walk: swing light recover` | `walk: jump attack land recover=0.26` |
+
+要点：
+
+- 硬直走 `g.recover`，**不用 `g.stun`**。`ready_act()` 与 `recovering` 已经读 `recover`，所以 0.12 s 内只挡翻滚与挥砍，人还能走、能转身，不会像 `stun` 那样完全不能动。
+- 普通小落地下不硬直：从 0.3 m 路缘走下来 `landed≈2.7`、不算跳跃时 `drop` 为 0，不写 `land heavy`，也不加 `recover`。
+- 一整个默认跳（跳高 1.1 m）峰值 1.0967、落地 y 0.0352，`drop≈1.06`、`landed≈4.51`，所以每次整跳都算大落地，写 `walk: land heavy ... recover=0.12`。
+- 落地后把 `jump_peak` / `jump_from` 归到落地 y，下一次非跳跃落地 `drop` 算 0，只看 `landed`。
+- 原有 `walk: jump land peak=.. from=.. y=..` 与 `walk: jump / jump air` 一行未改，新增行都是加法。
+
+### 跳砍（`Game.step` 攻击输入处）
+
+- 条件：`g.jumping && !g.hero.body.grounded`（空中）且按轻击（J / 鼠标左键 / `PAD_X` / RT），再要 `ready_act()`、翻滚与后撤冷却已过、`spend_stam(STAM_LIGHT)` 成功。耐力只扣一次（14.0）。地面轻击的条件与分支没改，只是被 `else if` 落到后面。
+- 动作：`g.hero.act("light")`、`g.light_armed = true`、`g.swing_phase = 1`、`g.combo = 1`、`g.last_swing_heavy = false`，新字段 `g.air_swing = true`（`restart()` 里复位）。日志 `walk: jump attack y=.. from=.. cost=14.0` + `walk: swing light buildup`。
+- 出手帧沿用原逻辑：`acting() >= LIGHT_LANDS`（0.22 s）写 `walk: swing light strike` 并 `try_hit(g.light_dmg(), "light")`；命中写 `walk: hit foe N hp=.. dmg=1 combo=1 kind=light`，打空写 `walk: light missed`。整跳的空中时间约 53 tick（0.88 s），起跳后 12 tick 按 J，出手帧仍在空中（约 y=1.09 处）。
+- 落地收招：落脚那一 tick `g.air_swing` 还开着就给 `LIGHT_RECOVER`（0.26 s），写 `walk: jump attack land recover=0.26`。落地 0.26 s 内再按轻击不会出第二刀；之后恢复成普通地面轻击（`walk: light swing combo=1`）。
+
+### 握持终轮（阶段 5 复核，未改代码）
+
+- 重新量的 `view/assets/souls-cast/HeavySword-grip.glb`：`bones assets info` 报 0.3566 × 2.1000 × 0.0924 m（X 护手宽、Y 沿刃全长、Z 薄轴）；GLB 的 `POSITION` 包围盒是 X −0.1775..+0.1791、Y −0.1469..+1.9531、Z −0.0469..+0.0455，节点没有位移，所以原点确实在柄上（距柄尾 0.147 m），刃从原点沿 +Y 出 1.953 m。`seated_pose()` 只做 `Hero.grip(alpha)` 再绕物件 +Y 转 90°（`BLADE_FACE`），不需要再补平移或缩放，`HEAVY_GRIP_*` 只给旧 `HeavySword.glb` 用。
+- 新拍两张：`theword_walk_stage5_grip_side.png`（鼠标绕镜头 −650 ≈ 1.625 rad 到玩家右侧，侧视）与 `theword_walk_stage5_grip_back.png`（默认跟随镜头的背视）。侧视里护手卡在手边、剑面整片朝镜头、刃朝前；背视剑从右手侧伸出。**结论：握持不需要再改，这一轮停手**（GOLDEN_RULES §12.8：同一问题两轮没有新证据就停）。
+
+### 阶段 5 证据（引擎 `build\` 下）
+
+| 文件 | 跑的是什么 | 关键行 |
+| --- | --- | --- |
+| `theword_walk_stage5.script` / `.log` / `.png` | 主脚本 700 帧：整跳落地 → 空中跳砍 → 落地收招挡住第二刀 → 地面轻击 → 再跳砍（末帧在空中出手） | `walk: jump land ..`、`walk: land peak=.. drop=1.06 landed=4.51 ..`、`walk: land heavy .. recover=0.12`、`walk: jump attack y=.. cost=14.0`、`walk: swing light buildup/strike/recover`、`walk: jump attack land recover=0.26` |
+| `theword_walk_stage5_land.script` / `.log` / `.png` | 481 帧，停在落地那一 tick | `walk: land peak=1.0966638 drop=1.0614638 landed=4.5103583`、脚边有 `land` 命中尘土 |
+| `theword_walk_stage5_jump_attack.script` / `.log` / `.png` | 533 帧，停在空中出手帧 | `walk: jump attack`、`walk: swing light strike`（人离地、剑甩出、护手可见） |
+| `theword_walk_stage5_foehit.script` / `.log` / `.png` | 锁定 `foe 3` 后追近跳砍 | `walk: lock on 3`、`walk: jump attack`、`walk: swing light strike`、`walk: hit foe 3 hp=5 dmg=1 combo=1 kind=light` |
+| `theword_walk_stage5_grip_side` / `_grip_back` | 握持侧视 / 背视 | — |
+| `theword_walk_stage5_regress_stage1.log` / `_stage3.log` | 用 `theword_walk_stage1_regress.script`（900 帧）与 `theword_walk_stage3.script`（6400 帧）回归，各用新的 `BONES_SAVE` | 与阶段 4 基线逐行计数一致：`walk: roll start` 1/1、`walk: light swing combo=1` 1/6、`walk: heavy swing cost=24.0` 1/1、`walk: jump land` 1/2、`walk: maze foe 0 at` 1/1、`walk: lock on maze foe 6` 0/1、`walk: chest open` 0/2、`walk: maze reset` 1/6、`walk: rested at bonfire` 0/5，`mistake:`/`walk: missing` 0 |
+
+## 同步与编译
 
 源码在本目录。场景与资产真源是 `C:\World\theword-git\view\assets\`。编之前同步到 Bones 检出：
 

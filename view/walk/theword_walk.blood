@@ -40,6 +40,15 @@ const LIGHT_RECOVER: f32 = 0.26
 const HEAVY_RECOVER: f32 = 0.40
 const HIT_STUN: f32 = 0.32
 const POISE_STUN: f32 = 0.62
+/// Stage 5 landing: `phys.Character.landed` is the speed of the landing in the tick the feet touch
+/// down, else 0. Over `LAND_HIT_SPEED` the engine's "land" hit plays (effect, sound, shake).
+/// A drop of `LAND_HEAVY_DROP` from the jump's peak, or a fall that lands faster than
+/// `LAND_HEAVY_SPEED`, is a heavy landing and costs `LAND_RECOVER` of recovery (never `stun`).
+const LAND_RECOVER: f32 = 0.12
+const LAND_HEAVY_DROP: f32 = 0.9
+const LAND_HIT_SPEED: f32 = 3.0
+const LAND_HEAVY_SPEED: f32 = 5.0
+const LAND_SEEN_SPEED: f32 = 0.2
 const POISE_MAX: f32 = 100.0
 const POISE_HIT: f32 = 50.0
 const POISE_REGEN: f32 = 22.0
@@ -328,6 +337,8 @@ pub struct Game {
     jumping: bool = false
     jump_from: f32 = 0.0
     jump_peak: f32 = 0.0
+    /// Stage 5: a light cut begun in the air (walk: jump attack) is open until the feet are down again.
+    air_swing: bool = false
     poise: f32 = POISE_MAX
     poise_wait: f32 = 0.0
     stam_rate: f32 = 0.0
@@ -1215,6 +1226,7 @@ pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.jumping = false
     g.jump_from = 0.0
     g.jump_peak = 0.0
+    g.air_swing = false
     g.poise = g.max_poise()
     g.poise_wait = 0.0
     g.stam_rate = 0.0
@@ -1838,7 +1850,24 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     // Read the heavy cost once, before spend_stam takes it: heavy_cost() reads the live stamina,
     // so calling it again after the spend logged 34.0 when only 24.0 was charged (stage 1 regression).
     let hcost = g.heavy_cost()
-    if light && !busy && roll_ready && back_ready && g.spend_stam(STAM_LIGHT) {
+    // Stage 5 jump cut: off the ground, a light press (J / PAD_X) is one stroke in the air instead
+    // of the ground first cut. Same 0.22 s strike frame (`LIGHT_LANDS`), one cost of `STAM_LIGHT`,
+    // and the landing takes the recover (see the landing block below).
+    let in_air = g.jumping && !g.hero.body.grounded
+    if light && in_air && g.ready_act() && roll_ready && back_ready && g.spend_stam(STAM_LIGHT) {
+        if g.locked { g.face_lock() }
+        g.combo = 1
+        g.combo_window = 0.0
+        g.hero.act("light")
+        g.light_armed = true
+        g.heavy_armed = false
+        g.last_swing_heavy = false
+        g.swing_phase = 1
+        g.air_swing = true
+        g.k.hear_at("swing", g.hero.body.pos)
+        app.log("walk: jump attack y=${g.hero.body.pos.y} from=${g.jump_from} cost=${STAM_LIGHT}")
+        app.log("walk: swing light buildup")
+    } else if light && !busy && roll_ready && back_ready && g.spend_stam(STAM_LIGHT) {
         if g.locked { g.face_lock() }
         if g.combo_window > 0.0 && g.combo == 1 { g.combo = 2 } else { g.combo = 1 }
         g.combo_window = 0.0
@@ -1925,6 +1954,30 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
             app.log("walk: jump land peak=${g.jump_peak} from=${g.jump_from} y=${g.hero.body.pos.y}")
             g.jumping = false
         }
+    }
+    // Stage 5 landing: body.landed is the speed of the landing in the tick the feet touch down and
+    // 0 on every other tick, so this runs once per landing — from a jump or off a ledge.
+    let landing = g.hero.body.landed
+    if landing > LAND_SEEN_SPEED {
+        let landed_at = g.hero.body.pos.y
+        let drop = if g.jump_peak > landed_at { g.jump_peak - landed_at } else { 0.0 }
+        app.log("walk: land peak=${g.jump_peak} drop=${drop} landed=${landing} y=${landed_at}")
+        if landing > LAND_HIT_SPEED { let _ = g.k.hit("land", g.hero.landing()) }
+        if drop >= LAND_HEAVY_DROP || landing >= LAND_HEAVY_SPEED {
+            g.recover = g.recover.max(LAND_RECOVER)
+            app.log("walk: land heavy drop=${drop} landed=${landing} recover=${g.recover}")
+        }
+        if g.air_swing {
+            g.air_swing = false
+            if g.swing_phase >= 2 && g.swing_phase < 3 {
+                g.swing_phase = 3
+                app.log("walk: swing light recover")
+            }
+            g.recover = g.recover.max(LIGHT_RECOVER)
+            app.log("walk: jump attack land recover=${g.recover}")
+        }
+        g.jump_peak = landed_at
+        g.jump_from = landed_at
     }
     if g.locked { g.face_lock() }
     let swung = g.hero.acting()
