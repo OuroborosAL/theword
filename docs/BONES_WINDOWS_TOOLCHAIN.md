@@ -15,7 +15,7 @@ git pull
 blood pkg fetch
 ```
 
-当前检出：`06a0471`，Bones 0.11.0，Blood 0.0.28。`games/theword_walk` 和 `games/theword_view` 是本项目的未跟踪副本，更新引擎时留着。
+当前检出：`06a0471`，Bones 0.11.0，Blood 0.0.30。`games/theword_walk` 和 `games/theword_view` 是本项目的未跟踪副本，更新引擎时留着。
 
 Bones 技能和 MCP 的加速用法见 [`GOLDEN_RULES.md`](GOLDEN_RULES.md) 第 2.1 节。MCP 必须带上 `BLOOD_STD_STORE`、`INCLUDE`、`LIB`、`ProgramFiles(x86)`、`CHROME`。
 
@@ -32,8 +32,8 @@ Bones 技能和 MCP 的加速用法见 [`GOLDEN_RULES.md`](GOLDEN_RULES.md) 第 
 | 用途 | 当前工具 | 路径 |
 | --- | --- | --- |
 | Bones 引擎 | 0.11.0，`06a0471` | `C:\World\bones-games-engine` |
-| Blood 编译器 | 0.0.28 | `C:\Users\12257\.blood\toolchains\v0.0.28\bin\blood.exe` |
-| Blood 标准库 | std-store | `C:\Users\12257\.blood\toolchains\v0.0.28\share\blood\std-store` |
+| Blood 编译器 | 0.0.30 | `C:\Users\12257\AppData\Local\Blood\toolchains\v0.0.30\bin\blood.exe` |
+| Blood 标准库 | std-store | `C:\Users\12257\AppData\Local\Blood\toolchains\v0.0.30\share\blood\std-store` |
 | Clang / `lld-link` | MSYS2 UCRT64，23.1.8 | `C:\msys64\ucrt64\bin\` |
 | Windows 程序要的头文件和库 | VS 2022 Build Tools + Windows SDK 10.0.26100 | `INCLUDE`、`LIB` |
 
