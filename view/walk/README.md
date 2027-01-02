@@ -328,3 +328,59 @@ headless 下 mixer 仍运行（渲染/混音照常，只是不出声卡）：日
 未加任何调试用环境变量开关；无窗取证只用引擎自己的 `BONES_HEADLESS` / `BONES_FRAMES` / `BONES_SCRIPT` / `BONES_SHOT` / `BONES_SAVE` / `KIT_MENU`。
 
 路砖、车辆、霓虹和小型配景带 `tags=ghost`。地标楼和街区填充楼保持实体。
+
+---
+
+## 阶段 7：内容深度与发布（新武器 / 迷宫怪 / Boss 新招 / 商人 / 打包）
+
+### 新武器与切换（`cycle_weapon`）
+- `equip` 键（键 5 / 手柄十字键右）循环右手武器：**Heavy Sword → Short Sword → Claymore → Heavy Sword**；`loadout` 日志与 HUD「装备 右手 …」同步更新。
+- 数值（源码 `const`）：Heavy Sword 轻击耗 14 / 重击耗 24 / 轻击伤害 1 / 重击伤害 2；Short Sword 轻击耗 10 / 重击耗 16 / 轻击伤害 1 / 重击伤害 1 / 连击倍率 1.5；Claymore 轻击耗 16 / 重击耗 30 / 轻击伤害 2 / 重击伤害 3。HUD 额外显示「轻击 X 重击 Y 轻击耐力 Z」。
+- 模型：`souls-cast/HeavySword-grip.glb`（2.10 m）、`souls-cast/ShortSword-grip.glb`（0.75 m）、`souls-cast/Claymore-grip.glb`（1.40 m）。
+- 日志：`walk: loadout cycle right=Short Sword left=Kite Shield`、`walk: weapon cycle right=… mesh=… light_cost=… heavy_cost=… light_dmg=… heavy_dmg=… combo=…`。
+- 证据：`build\theword_walk_stage7_weapon.log`、`theword_walk_stage7_weapon_{heavy,short,claymore}.png`。
+
+### 迷宫专属怪
+- 在地下迷宫追加 2 只怪 + 1 个石像鬼（都在 `view/assets/creatures/` 已有）：
+  - `VampireBat.glb`（index=8，`walk: maze monster n=1 label=vampire-bat …`）
+  - `SwampLimule.glb`（index=9，`walk: maze monster n=2 label=swamp-limule …`）
+  - `Gargoyle.glb`（静态，`walk: maze gargoyle file=creatures/Gargoyle.glb … static`）
+- 它们休眠在房间侧壁（不在房间中心挡路），玩家靠近或攻击时唤醒：`walk: maze monster wake m=1 index=9 hp=3 gap=1.18`，可锁定（`walk: lock on maze foe 9 slot=3`）、可打倒（`walk: hit foe 9 …`），复用受击/死亡/掉魂。
+- 篝火休息复位时一并复位（`walk: maze reset …`）。
+- 证据：`build\theword_walk_stage7_maze.log` / `.png`。
+
+### Boss 新招 `sweep`
+- 狼人 Boss 从 2 招扩到 3 招：`slash`、`heavy`、**`sweep`**（横扫）。常量：`BOSS_SWEEP_WINDUP=0.44`、`BOSS_SWEEP_STRIKE=0.20`、`BOSS_SWEEP_RECOVER=0.60`、`BOSS_SWEEP_DMG=1`、`BOSS_SWEEP_REACH=2.85`；`BOSS_MOVES=3`（`BOSS_MOVE_SLASH/HEAVY/SWEEP` 轮转）。
+- 日志：`walk: boss move sweep windup` / `walk: boss move sweep shape windup=0.44 strike=0.2 recover=0.6 dmg=1 reach=2.85 rest=1.15 phase=1` / `walk: boss move sweep strike` / `walk: boss move sweep recover`。
+- 证据：`build\theword_walk_stage7_boss.log` / `.png`（挥扫出手帧）。
+
+### 商人 NPC 与对话
+- 灰港出生点西南 `(-3.8, 89.6)` 放一个 `witch` 施法者造型商人（`k.actor("witch", …)`），靠近提示「按 G 与商人交谈」（交互键 G / 十字键下）。
+- 每次按 G 轮换一句对话（`npc_line(n)`），并尝试出售：**短剑 20 魂 → 克莱莫 40 魂 → 药瓶 20 魂**（先到先卖，魂不够/已买过则 `sold=false`）。
+- 日志：`walk: npc at x=-3.8 y=0.0 z=89.6 yaw=-1.5707964 height=1.62 role=merchant name=witch`、`walk: talk npc=merchant line=1 slot=0 text=…`、`walk: shop npc=merchant item=short_sword price=20 sold=true souls=40->20 have=1`。
+- 证据：`build\theword_walk_stage7_npc.log` / `.png`、`theword_walk_stage7_shop.log`。
+
+### 发布脚本
+- `view\walk\build-verify.ps1`：一键 同步 → `blood check` → `blood build --release` → 无窗冒烟（默认 900 帧跑 stage1_regress；`-Frames 6400` 跑 stage3 全流程）→ 断言（exit 0、`mistake:` 0、`walk: missing` 0、关键日志行）。失败时退出码非 0。
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File view\walk\build-verify.ps1
+  ```
+  参数：`-Engine`、`-GameName`、`-Script`、`-Frames`、`-Tag`、`-SkipBuild`。
+- `view\walk\package-win.ps1`：调用引擎 `tools\pack-windows.mjs` 打包 Windows 版。
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File view\walk\package-win.ps1
+  ```
+  参数：`-Engine`、`-GameName`、`-Title`（默认 `TheWord`）、`-Version`、`-SkipSync`。
+  输出：`<Engine>\build\release\<Title>\`（exe + SDL3.dll + 资产内容平铺在同目录 + README.txt）与 `<Engine>\build\release\<Title>-windows-x64.zip`。
+  说明：引擎原生 `asset_path` 会把 `games/theword_walk/assets/FILE` 映射到 exe 旁的 `FILE`，所以资产内容必须平铺在 exe 同目录，不能放进 `assets\` 子目录。
+
+### 阶段 7 证据（引擎 `build\` 下）
+| 文件 | 内容 | 关键日志行 |
+| --- | --- | --- |
+| `theword_walk_stage7_weapon.log` | 三把武器切换 + 各砍敌一次 | `walk: loadout cycle right=Short Sword left=Kite Shield`、`walk: weapon cycle right=Claymore … light_cost=16.0 heavy_cost=30.0 light_dmg=2 heavy_dmg=3` |
+| `theword_walk_stage7_weapon_{heavy,short,claymore}.png` | 三把剑侧视截图（HUD 显示各数值） | — |
+| `theword_walk_stage7_maze.log/.png` | 地下迷宫遇到蝙蝠/蛞蝓/石像鬼并锁定命中 | `walk: maze monster n=1 label=vampire-bat …`、`walk: hit foe 9 hp=3 dmg=1 combo=1 kind=light` |
+| `theword_walk_stage7_boss.log/.png` | Boss sweep 出手帧 | `walk: boss move sweep shape windup=0.44 strike=0.2 recover=0.6 dmg=1 reach=2.85 rest=1.15 phase=1` |
+| `theword_walk_stage7_npc.log/.png` | 商人对话第 1 页 | `walk: talk npc=merchant line=1 slot=0 text=药瓶我这儿有，一瓶二十魂。穷人别碰，命换得起的人再来。` |
+| `theword_walk_stage7_shop.log` | 买短剑、买药瓶 | `walk: shop npc=merchant item=short_sword price=20 sold=true souls=40->20 have=1` |
+| `build-verify.ps1` 实跑输出 | BUILD-VERIFY PASS | `ok: walk: roll start (1)` … |

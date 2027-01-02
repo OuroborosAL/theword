@@ -19,10 +19,14 @@
 ///   Guide          level strength at the bonfire
 ///   D-pad Up       jump
 ///   D-pad Left     unequip
-///   D-pad Right    equip
-///   D-pad Down     interact (chest / bonfire / indoor fire / indoor pickup prompt)
+///   D-pad Right    equip (with both hands full it cycles Heavy Sword -> Short Sword -> Claymore)
+///   D-pad Down     interact (chest / bonfire / indoor fire / indoor pickup prompt / 灰港 merchant talk)
 ///   PAD_A          confirm on the death screen (back at the last bonfire)
-/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest, Ctrl block, V jump, 4 unequip, 5 equip, 1 vigor, 2 endurance, 3 strength, G interact
+/// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest, Ctrl block, V jump, 4 unequip,
+/// 5 equip/next weapon (Heavy Sword -> Short Sword -> Claymore), 1 vigor, 2 endurance, 3 strength, G interact
+/// Stage 7 content: two more right-hand weapons (Short Sword: light 10 stamina, heavy 16, 1 dmg, combo window
+/// x1.5; Claymore: light 16 stamina, heavy 30, light 2 dmg, heavy 3 dmg), the undercroft's own monsters
+/// (VampireBat, SwampLimule) and a Gargoyle, a werewolf sweep (its third move), and the 灰港 merchant.
 /// Death screen: Enter or Space (or PAD_A) respawns at the last bonfire.
 /// Shell: the kit's own title (Play / Continue with a save / Restart / 退出 / Settings), pause (Start or Escape) and
 /// settings page. 退出 on the title and 退出游戏 in the pause menu close the game; Escape on the title does too.
@@ -101,6 +105,26 @@ const BOSS_HEAVY_DMG: u32 = 2
 const BOSS_HEAVY_REACH: f32 = 2.25
 const BOSS_REST: f32 = 1.15
 const BOSS_REST_P2: f32 = 0.55
+/// Stage 7 sweep: the werewolf opens both arms wide and rakes a low arc across the whole front.
+/// Wider than the slash (2.85 m against 2.05) and a longer strike window (0.20 s against 0.12),
+/// but it only takes one point of health. Strike lands at 0.44 s.
+const BOSS_SWEEP: str = """
+    0 hips turn_r 8 lean 5 spine lean 3 arm_r out 66 up 44 back 22 elbow_r bend 20 hand_r grip 1 arm_l out 58 up 34 back 16 elbow_l bend 22
+    0.22 hips turn_r 26 spine turn_r 24 lean 11 arm_r out 86 up 30 back 36 elbow_r bend 10 hand_r grip 1 arm_l out 80 up 24 back 42
+    0.44 snap hips turn_l 34 spine turn_l 40 lean 16 arm_r out 42 forward 96 elbow_r bend 6 arm_l out 34 forward 42
+    0.66 hips turn_l 46 spine turn_l 56 lean 18 arm_r out 20 forward 104 in 30 elbow_r bend 24 arm_l back 34 out 40
+    1.06 idle hand_r grip 1
+"""
+const BOSS_SWEEP_WINDUP: f32 = 0.44
+const BOSS_SWEEP_STRIKE: f32 = 0.20
+const BOSS_SWEEP_RECOVER: f32 = 0.60
+const BOSS_SWEEP_DMG: u32 = 1
+const BOSS_SWEEP_REACH: f32 = 2.85
+/// Stage 7: how many moves the werewolf knows, and which numbers are which.
+const BOSS_MOVES: u32 = 3
+const BOSS_MOVE_SLASH: u32 = 0
+const BOSS_MOVE_HEAVY: u32 = 1
+const BOSS_MOVE_SWEEP: u32 = 2
 const STRIKE_REACH: f32 = 2.1
 const LOCK_REACH: f32 = 16.0
 const FOE_N: u64 = 3
@@ -123,6 +147,36 @@ const HEAVY_GRIP_Z: f32 = 0.008
 const AXE_GRIP_X: f32 = 0.000
 const AXE_GRIP_Y: f32 = -0.297
 const AXE_GRIP_Z: f32 = 0.000
+/// Stage 7 fallback swords (the `-grip.glb` files are used first and need none of this).
+/// Measured with `assets info` and the `*-SOURCE.txt` notes of each grip bake:
+///   ShortSword.glb  1.190 x 9.537 x 0.439 m, grip (0.044, -0.101, 0.000) after the bake scale 0.078637
+///   Claymore.glb    0.978 x 6.595 x 0.271 m, grip (0.000,  0.700, 0.000) after the bake scale 0.212296
+const SHORT_TALL: f32 = 9.537
+const SHORT_WANT: f32 = 0.75
+const SHORT_THICK: f32 = 1.0
+const SHORT_GRIP_X: f32 = 0.044
+const SHORT_GRIP_Y: f32 = -0.101
+const SHORT_GRIP_Z: f32 = 0.000
+const CLAY_TALL: f32 = 6.595
+const CLAY_WANT: f32 = 1.40
+const CLAY_THICK: f32 = 1.0
+const CLAY_GRIP_X: f32 = 0.000
+const CLAY_GRIP_Y: f32 = 0.700
+const CLAY_GRIP_Z: f32 = 0.000
+/// Stage 7 weapon balance. Heavy Sword keeps every stage 1 number (light 14 -> 1 dmg, heavy 24 -> 2 dmg)
+/// so the old logs and the old feel do not move; the two new weapons read their own costs and bases.
+///   Short Sword: light 10 stamina, heavy 16, light 1 dmg, heavy 1 dmg, combo window x1.5 (0.72 s).
+///   Claymore:    light 16 stamina, heavy 30, light 2 dmg (3 on the second cut), heavy 3 dmg.
+const STAM_LIGHT_SHORT: f32 = 10.0
+const STAM_HEAVY_SHORT: f32 = 16.0
+const STAM_LIGHT_CLAYMORE: f32 = 16.0
+const STAM_HEAVY_CLAYMORE: f32 = 30.0
+const SHORT_LIGHT_BONUS: u32 = 0
+const CLAYMORE_LIGHT_BONUS: u32 = 1
+const SHORT_HEAVY_BASE: u32 = 1
+const CLAYMORE_HEAVY_BASE: u32 = 3
+const HEAVY_HEAVY_BASE: u32 = 2
+const SHORT_COMBO_MUL: f32 = 1.5
 /// Grip GLB thin axis is Z, same as sword.txt. Turn the face around +Y so a back view still reads the blade.
 const BLADE_FACE: f32 = std.f32.HALF_PI
 /// KiteShield.glb rear grip in file space, then after gltf.turn which flips X and Z.
@@ -147,6 +201,9 @@ const ITEM_SWORD: str = "Heavy Sword"
 const ITEM_FLASK: str = "flask"
 const ITEM_SOULS: str = "souls"
 const ITEM_SHIELD: str = "Kite Shield"
+/// Stage 7: two more right-hand weapons. The equip key cycles Heavy Sword -> Short Sword -> Claymore.
+const ITEM_SHORT: str = "Short Sword"
+const ITEM_CLAYMORE: str = "Claymore"
 const STACK_SOULS: u32 = 9999
 const FIRE_REACH: f32 = 4.2
 const DROP_REACH: f32 = 2.6
@@ -204,6 +261,29 @@ const AMB_SETTLE: f32 = 0.35
 const FIRE_AMB_REACH: f32 = 14.0
 /// How close the chapel / church landmarks ring `church_bell` (once a round).
 const BELL_REACH: f32 = 12.0
+/// Stage 7 maze monsters. The three GLBs are shown as they are (their own skeletons), so each is
+/// scaled from its measured extent in `view/assets/creatures/MANIFEST.md` and lifted so its lowest
+/// point rests on the dungeon floor (`glbbounds` min Y):
+///   VampireBat.glb  span 10.32 m, min Y -0.693 -> 1.60 m wingspan, +0.55 m so the bat hovers
+///   SwampLimule.glb span 10.42 m, min Y -0.227 -> 2.20 m long
+///   Gargoyle.glb    height 1.025 m, min Y 0.000 -> 1.50 m tall, a static stone beast
+const MAZE_BAT_SCALE: f32 = 1.60 / 10.322
+const MAZE_BAT_LIFT: f32 = 0.55
+const MAZE_LIMULE_SCALE: f32 = 2.20 / 10.421
+const MAZE_LIMULE_LIFT: f32 = 0.227 * (2.20 / 10.421)
+const MAZE_GARGOYLE_SCALE: f32 = 1.50 / 1.025
+/// Stage 7 merchant: a cast figure on the 灰港 street, a few steps southwest of the spawn,
+/// outside the spawn's own interact reach so the street is quiet until the player walks over.
+const NPC_X: f32 = -3.8
+const NPC_Z: f32 = 89.6
+const NPC_TALL: f32 = 1.62
+const NPC_REACH: f32 = 3.0
+/// One line of the merchant stays on the HUD this long. His wares, in souls: the Short Sword 20,
+/// the Claymore 40, a flask 20. He sells one thing per talk, the first one the player can use.
+const NPC_TALK_READ: f32 = 9.0
+const SHOP_FLASK_PRICE: u32 = 20
+const SHOP_SHORT_PRICE: u32 = 20
+const SHOP_CLAYMORE_PRICE: u32 = 40
 
 /// One thing the player can walk up to and use with the interact key: a chest, a bonfire, an indoor spot.
 /// `action` picks what happens: "chest" (slot is the dungeon chest number), "bonfire" (the 灰港 street fire),
@@ -306,6 +386,19 @@ pub struct Game {
     shield: u32 = 0
     blade_seated: bool = false
     axe_seated: bool = false
+    /// Stage 7: the two right-hand weapons the equip key can switch to.
+    short_blade: u32 = 0
+    clay_blade: u32 = 0
+    short_seated: bool = false
+    clay_seated: bool = false
+    /// Stage 7: the merchant of 灰港 — a cast figure that stands still and talks with the interact key.
+    npc: kit.Actor
+    npc_at: math.Vec3 = math.Vec3.ZERO
+    npc_yaw: f32 = 0.0
+    npc_on: bool = false
+    npc_i: u32 = 0
+    npc_line: str = ""
+    npc_t: f32 = 0.0
     stamina: f32 = 100.0
     souls: u32 = 0
     flasks: u32 = FLASK_MAX
@@ -339,6 +432,21 @@ pub struct Game {
     giant_mesh: u32 = 0
     giant_scale: f32 = 0.062
     giant_i: u64 = 99
+    /// Stage 7 maze monsters: a GLB mesh, its foe index, its slot in `maze_foes`, its scale and its lift.
+    maze_mesh: Vec<u32> = []
+    maze_mesh_i: Vec<u64> = []
+    maze_mesh_slot: Vec<u64> = []
+    maze_mesh_scale: Vec<f32> = []
+    maze_mesh_lift: Vec<f32> = []
+    /// How many maze-only monsters were made (they are the last entries of `maze_foes`).
+    maze_monster_n: u64 = 0
+    /// A maze monster sleeps at its post until the player's blade wakes it: one flag per monster.
+    maze_awake: Vec<bool> = []
+    /// Stage 7: the gargoyle is a stone beast of the undercroft, drawn where it stands and never moved.
+    gargoyle_mesh: u32 = 0
+    gargoyle_on: bool = false
+    gargoyle_at: math.Vec3 = math.Vec3.ZERO
+    gargoyle_yaw: f32 = 0.0
     stun: f32 = 0.0
     jumping: bool = false
     jump_from: f32 = 0.0
@@ -365,10 +473,11 @@ pub struct Game {
     boss_i: u64 = 99
     boss_phase: u32 = 1
     boss_phase_logged: bool = false
-    boss_heavy: bool = false
+    /// Stage 7: the werewolf's move table is three moves now: 0 slash, 1 heavy, 2 sweep.
+    boss_move: u32 = BOSS_MOVE_SLASH
+    boss_next: u32 = BOSS_MOVE_SLASH
     boss_stage: u32 = 0
     boss_clock: f32 = 0.0
-    boss_next_heavy: bool = false
     maze_on: bool = false
     maze_logged: bool = false
     maze_gate: math.Vec3 = math.Vec3.new(28.0, 0.0, 56.0)
@@ -607,7 +716,25 @@ fn foe_fallback_height(i: u64) -> f32 {
 fn Game.max_hp(g: Game) -> u32 { 4 + g.vigor }
 
 fn bag_stack(item: str) -> u32 {
-    if item == ITEM_SWORD || item == ITEM_SHIELD { 1 } else if item == ITEM_FLASK { FLASK_MAX } else { STACK_SOULS }
+    if item == ITEM_SWORD || item == ITEM_SHIELD || item == ITEM_SHORT || item == ITEM_CLAYMORE { 1 } else if item == ITEM_FLASK { FLASK_MAX } else { STACK_SOULS }
+}
+
+/// Stage 7: which of the three weapons a right hand holds, or -1 for anything else.
+fn weapon_of(item: str) -> i64 {
+    if item == ITEM_SWORD { 0i64 } else if item == ITEM_SHORT { 1i64 } else if item == ITEM_CLAYMORE { 2i64 } else { -1i64 }
+}
+
+/// Anything that swings: a light cut and a heavy cut both work with any of the three blades.
+fn is_weapon(item: str) -> bool {
+    weapon_of(item) >= 0
+}
+
+/// The bag item that goes back when a hand is emptied.
+fn hand_item(hand: str) -> str {
+    if hand == ITEM_SHORT { ITEM_SHORT }
+    else if hand == ITEM_CLAYMORE { ITEM_CLAYMORE }
+    else if hand == ITEM_SHIELD { ITEM_SHIELD }
+    else { ITEM_SWORD }
 }
 
 fn hand_word(item: str, empty: str) -> str {
@@ -647,20 +774,70 @@ fn Game.try_equip(mut g: Game) needs { plat.Plat } {
         g.loadout_tell("equip")
         return
     }
+    // Stage 7: a short sword or a claymore put back into the bag comes out again on the equip key.
+    if g.right_hand.is_empty() && g.bag.count(ITEM_SHORT) > 0 && g.bag_sub(ITEM_SHORT, 1) {
+        g.right_hand = ITEM_SHORT
+        g.bag_tell("equip")
+        g.loadout_tell("equip")
+        return
+    }
+    if g.right_hand.is_empty() && g.bag.count(ITEM_CLAYMORE) > 0 && g.bag_sub(ITEM_CLAYMORE, 1) {
+        g.right_hand = ITEM_CLAYMORE
+        g.bag_tell("equip")
+        g.loadout_tell("equip")
+        return
+    }
     if g.left_hand.is_empty() && g.bag.count(ITEM_SHIELD) > 0 && g.bag_sub(ITEM_SHIELD, 1) {
         g.left_hand = ITEM_SHIELD
         g.bag_tell("equip")
         g.loadout_tell("equip")
         return
     }
+    // Stage 7: both hands full, so the same key cycles the right-hand weapon
+    // Heavy Sword -> Short Sword -> Claymore -> Heavy Sword. Nothing is added to or taken from the bag.
+    if !g.right_hand.is_empty() && !g.left_hand.is_empty() {
+        g.cycle_weapon()
+        return
+    }
     app.log("walk: loadout equip none")
 }
 
+/// Heavy Sword -> Short Sword -> Claymore -> Heavy Sword. An empty or odd right hand goes to the Heavy Sword.
+fn Game.weapon_next(g: Game) -> str {
+    if g.right_hand == ITEM_SWORD { ITEM_SHORT }
+    else if g.right_hand == ITEM_SHORT { ITEM_CLAYMORE }
+    else if g.right_hand == ITEM_CLAYMORE { ITEM_SWORD }
+    else { ITEM_SHORT }
+}
+
+fn Game.cycle_weapon(mut g: Game) needs { plat.Plat } {
+    g.right_hand = g.weapon_next()
+    // A new blade starts a fresh chain: the old combo does not carry over to the new weapon.
+    g.combo = 0
+    g.combo_window = 0.0
+    g.loadout_tell("cycle")
+    g.weapon_tell("cycle")
+    g.sfx("ui_tick", "weapon", 0.4, 1.1)
+}
+
+/// One line with what the weapon in the right hand does, so every balance number is in the log.
+fn Game.weapon_tell(mut g: Game, why: str) needs { plat.Plat } {
+    let right = hand_word(g.right_hand, "none")
+    let kind = weapon_of(g.right_hand)
+    let mesh = if kind == 1 && g.short_blade > 0 { "ShortSword-grip.glb" }
+        else if kind == 2 && g.clay_blade > 0 { "Claymore-grip.glb" }
+        else { "HeavySword-grip.glb" }
+    app.log("walk: weapon $why right=$right mesh=$mesh light_cost=${g.light_cost()} heavy_cost=${g.heavy_cost()} light_dmg=${g.light_dmg()} heavy_dmg=${g.heavy_dmg()} combo=${g.combo_len()}")
+}
+
 fn Game.try_unequip(mut g: Game) needs { plat.Plat } {
-    if !g.right_hand.is_empty() && g.bag_add(ITEM_SWORD, 1) {
+    let gone = hand_word(g.right_hand, "none")
+    let item = hand_item(g.right_hand.clone())
+    if !g.right_hand.is_empty() && g.bag_add(item, 1) {
         g.right_hand = ""
         g.bag_tell("unequip")
         g.loadout_tell("unequip")
+        app.log("walk: weapon unequip right=$gone")
         return
     }
     if !g.left_hand.is_empty() && g.bag_add(ITEM_SHIELD, 1) {
@@ -686,12 +863,32 @@ fn Game.max_stam(g: Game) -> f32 { 80.0 + g.endurance.to_f32() * 20.0 }
 
 fn Game.max_poise(g: Game) -> f32 { POISE_MAX }
 
-fn Game.light_dmg(g: Game) -> u32 {
-    let base = if g.combo >= 2 { 2u32 } else { 1u32 }
-    base + (g.strength - 1)
+/// Stage 7: the weapon in the right hand sends a fight the way it reads on the HUD.
+/// 0 = Heavy Sword (the stage 1 blade, every number unchanged), 1 = Short Sword, 2 = Claymore, -1 = empty hand.
+fn Game.weapon_kind(g: Game) -> i64 { weapon_of(g.right_hand) }
+
+fn Game.light_cost(g: Game) -> f32 {
+    let kind = g.weapon_kind()
+    if kind == 1 { STAM_LIGHT_SHORT } else if kind == 2 { STAM_LIGHT_CLAYMORE } else { STAM_LIGHT }
 }
 
-fn Game.heavy_dmg(g: Game) -> u32 { 2 + (g.strength - 1) }
+/// The window a second light cut stays open. The Short Sword holds it half again as long.
+fn Game.combo_len(g: Game) -> f32 {
+    if g.weapon_kind() == 1 { COMBO_WINDOW * SHORT_COMBO_MUL } else { COMBO_WINDOW }
+}
+
+fn Game.light_dmg(g: Game) -> u32 {
+    let base = if g.combo >= 2 { 2u32 } else { 1u32 }
+    let kind = g.weapon_kind()
+    let blade = if kind == 2 { CLAYMORE_LIGHT_BONUS } else if kind == 1 { SHORT_LIGHT_BONUS } else { 0u32 }
+    base + blade + (g.strength - 1)
+}
+
+fn Game.heavy_dmg(g: Game) -> u32 {
+    let kind = g.weapon_kind()
+    let base = if kind == 1 { SHORT_HEAVY_BASE } else if kind == 2 { CLAYMORE_HEAVY_BASE } else { HEAVY_HEAVY_BASE }
+    base + (g.strength - 1)
+}
 
 fn Game.facing_at(g: Game, at: math.Vec3) -> bool {
     let to = math.Vec3.new(at.x - g.hero.body.pos.x, 0.0, at.z - g.hero.body.pos.z).normalize_or_zero()
@@ -829,7 +1026,9 @@ fn animal_scale(i: u64) -> f32 {
 }
 
 fn Game.heavy_cost(g: Game) -> f32 {
-    if g.stamina < g.max_stam() * STAM_LOW { STAM_HEAVY + STAM_HEAVY_LOW } else { STAM_HEAVY }
+    let kind = g.weapon_kind()
+    let base = if kind == 1 { STAM_HEAVY_SHORT } else if kind == 2 { STAM_HEAVY_CLAYMORE } else { STAM_HEAVY }
+    if g.stamina < g.max_stam() * STAM_LOW { base + STAM_HEAVY_LOW } else { base }
 }
 
 fn Game.ready_act(g: Game) -> bool {
@@ -995,6 +1194,184 @@ fn Game.draw_creatures(mut g: Game) {
             .mul(math.Mat4.from_scale(math.Vec3.new(g.giant_scale, g.giant_scale, g.giant_scale)))
         g.k.batch.push(g.giant_mesh, pose)
     }
+    // Stage 7: the undercroft's own monsters, each one a GLB that keeps its own skeleton, drawn where
+    // its body stands until it is struck down.
+    for m in 0..g.maze_mesh.len() {
+        let i = g.maze_mesh_i[m]
+        if i >= g.foes.len() || g.foe_hp[i] == 0 { continue }
+        let scale = if m < g.maze_mesh_scale.len() { g.maze_mesh_scale[m] } else { 1.0 }
+        let lift = if m < g.maze_mesh_lift.len() { g.maze_mesh_lift[m] } else { 0.0 }
+        let at = g.foes[i].body.pos.add(math.Vec3.new(0.0, lift, 0.0))
+        let pose = math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(g.foes[i].yaw), at)
+            .mul(math.Mat4.from_scale(math.Vec3.new(scale, scale, scale)))
+        g.k.batch.push(g.maze_mesh[m], pose)
+    }
+    if g.gargoyle_on && g.gargoyle_mesh > 0 {
+        let pose = math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(g.gargoyle_yaw), g.gargoyle_at)
+            .mul(math.Mat4.from_scale(math.Vec3.new(MAZE_GARGOYLE_SCALE, MAZE_GARGOYLE_SCALE, MAZE_GARGOYLE_SCALE)))
+        g.k.batch.push(g.gargoyle_mesh, pose)
+    }
+}
+
+/// A post inside a room, away from its middle: `f` picks where across the room's x side it stands.
+/// A dungeon's walking line runs through room centres, so no monster ever stands at one.
+fn room_post(a: dungeon.Area, f: f32) -> math.Vec3 {
+    let w = (a.x1 - a.x0).to_f32()
+    let l = (a.z1 - a.z0).to_f32()
+    math.Vec3.new(a.x0.to_f32() + w * f, 0.0, a.z0.to_f32() + l * 0.5)
+}
+
+/// Stage 7: the posts of the undercroft's monsters, in the dungeon's own space. The deepest room
+/// takes the limule, the second deepest the gargoyle, and the goal room the bat on its far side.
+/// Returns (limule, gargoyle, bat, rooms) and every one of them is off the room's centre line.
+fn maze_room_guard(d: dungeon.Dungeon) -> (math.Vec3, math.Vec3, math.Vec3, u32) {
+    let from = d.start.pos
+    let deep = d.goal.pos
+    let second = d.goal.pos
+    let far1: f32 = -1.0
+    let far2: f32 = -1.0
+    let rooms: u32 = 0
+    for a in d.areas {
+        if a.kind is .Room {
+            rooms += 1
+            let c = math.Vec3.new((a.x0.to_f32() + a.x1.to_f32()) * 0.5, 0.0, (a.z0.to_f32() + a.z1.to_f32()) * 0.5)
+            let gap = flat_gap(c, from)
+            let post = room_post(a, 0.26)
+            if gap > far1 {
+                far2 = far1
+                second = deep
+                far1 = gap
+                deep = post
+            } else if gap > far2 {
+                far2 = gap
+                second = post
+            }
+        }
+    }
+    let gi = d.goal.area.to_u64()
+    let bat = if gi < d.areas.len() { room_post(d.areas[gi], 0.74) } else { d.goal.pos }
+    (deep, second, bat, rooms)
+}
+
+/// One maze-only monster: a foe body that the player can lock and cut down (it is in `maze_foes`, so it
+/// takes hits, drops souls and comes back on a bonfire rest) plus the GLB that is what the player sees.
+/// `tall` is the height of the hidden body (a small one: what is seen is the GLB, not the body),
+/// `scale` and `lift` place the GLB.
+fn Game.add_maze_monster(mut g: Game, file: str, label: str, tall: f32, scale: f32, lift: f32, home: math.Vec3, yaw: f32) needs { rhi.Host, plat.Plat } {
+    if !creature_present(g.k, file) {
+        app.log("walk: maze monster absent label=$label file=$file")
+        return
+    }
+    let mesh = load_blade(mut g.k, file)
+    if mesh == 0 {
+        app.log("walk: maze monster failed label=$label file=$file")
+        return
+    }
+    let foe = kit.Hero.cast(mut g.k, mut g.level.world, "knight", cast.Options { height: tall }, math.Vec3.ZERO, 3.14)
+    foe.who = 30u32 + g.maze_mesh.len().to_u32()
+    foe.walk = 2.1
+    foe.run = 3.6
+    foe.hidden = true
+    teach_foe(mut foe)
+    foe.place(mut g.level.world, math.Vec3.new(home.x, home.y, home.z), yaw)
+    g.foes.push(foe)
+    g.foe_hp.push(ENEMY_HP)
+    g.foe_rest.push(0.8)
+    g.foe_safe.push(0.0)
+    g.push_foe_track()
+    let i = g.foes.len() - 1
+    g.maze_foes.push(i)
+    g.maze_foe_home.push(home)
+    g.maze_mesh.push(mesh)
+    g.maze_mesh_i.push(i)
+    g.maze_mesh_slot.push(g.maze_foes.len() - 1)
+    g.maze_mesh_scale.push(scale)
+    g.maze_mesh_lift.push(lift)
+    g.maze_awake.push(false)
+    g.maze_monster_n += 1
+    app.log("walk: maze monster n=${g.maze_monster_n} label=$label file=$file index=$i slot=${g.maze_foes.len() - 1} hp=$ENEMY_HP shown as GLB")
+    app.log("walk: maze monster spot n=${g.maze_monster_n} x=${home.x} y=${home.y} z=${home.z} yaw=$yaw scale=$scale lift=$lift")
+}
+
+/// Stage 7: the stone beast of the undercroft. It never moves and it is not a foe: a landmark the
+/// player walks past, with its own three 2K maps.
+fn Game.add_maze_gargoyle(mut g: Game, home: math.Vec3, yaw: f32) needs { rhi.Host, plat.Plat } {
+    let file = "creatures/Gargoyle.glb"
+    g.gargoyle_at = home
+    g.gargoyle_yaw = yaw
+    g.gargoyle_on = false
+    g.gargoyle_mesh = 0
+    if !creature_present(g.k, file) {
+        app.log("walk: maze gargoyle absent file=$file")
+        return
+    }
+    let mesh = load_blade(mut g.k, file)
+    if mesh == 0 {
+        app.log("walk: maze gargoyle failed file=$file")
+        return
+    }
+    g.gargoyle_mesh = mesh
+    g.gargoyle_on = true
+    app.log("walk: maze gargoyle file=$file scale=$MAZE_GARGOYLE_SCALE at x=${home.x} y=${home.y} z=${home.z} yaw=$yaw static")
+}
+
+/// Stage 7: stands the undercroft's monsters at their posts. The first time it makes them; after a
+/// world rebuild it puts the same foes back (their indices never move, so the werewolf and the
+/// recipe's own foes keep theirs: 3, and 6 and 7 for the recipe).
+fn Game.place_maze_monsters(mut g: Game, d: dungeon.Dungeon, at: math.Mat4, rest: f32) needs { rhi.Host, plat.Plat } {
+    let (deep, second, bat, rooms) = maze_room_guard(d)
+    let limule_at = at.transform_point3(deep)
+    let bat_at = at.transform_point3(bat)
+    let stone_at = at.transform_point3(if rooms >= 3 { second } else { deep })
+    let bat_yaw = d.goal.yaw + rest
+    if g.maze_mesh.len() == 0 {
+        g.add_maze_monster("creatures/VampireBat.glb", "vampire-bat", 0.5, MAZE_BAT_SCALE, MAZE_BAT_LIFT, bat_at, bat_yaw)
+        g.add_maze_monster("creatures/SwampLimule.glb", "swamp-limule", 0.5, MAZE_LIMULE_SCALE, MAZE_LIMULE_LIFT, limule_at, rest)
+        g.add_maze_gargoyle(stone_at, rest)
+        return
+    }
+    for m in 0..g.maze_mesh.len() {
+        let i = g.maze_mesh_i[m]
+        if i >= g.foes.len() { continue }
+        let home = if m == 0 { bat_at } else if m == 1 { limule_at } else { stone_at }
+        let yaw = if m == 0 { bat_yaw } else { rest }
+        g.foes[i].stop()
+        g.foes[i].place(mut g.level.world, home, yaw)
+        g.foe_hp[i] = ENEMY_HP
+        g.foe_rest[i] = 0.8
+        g.foe_safe[i] = 0.0
+        if i < g.foe_recover.len() { g.foe_recover[i] = 0.0 }
+        if i < g.foe_swinging.len() { g.foe_swinging[i] = 0.0 }
+        if m < g.maze_mesh_slot.len() {
+            let slot = g.maze_mesh_slot[m]
+            if slot < g.maze_foe_home.len() { g.maze_foe_home[slot] = home }
+        }
+        if m < g.maze_awake.len() { g.maze_awake[m] = false }
+        if g.locked && g.lock_i == i { g.locked = false }
+        app.log("walk: maze monster $m back index=$i hp=${g.foe_hp[i]} at x=${home.x} y=${home.y} z=${home.z} asleep=true")
+    }
+    g.gargoyle_at = stone_at
+    g.gargoyle_yaw = rest
+    app.log("walk: maze gargoyle back at x=${stone_at.x} y=${stone_at.y} z=${stone_at.z} on=${g.gargoyle_on}")
+}
+
+/// Which maze-only monster a foe index is, or -1 for any other foe.
+fn Game.maze_monster_slot(g: Game, i: u64) -> i64 {
+    for m in 0..g.maze_mesh_i.len() {
+        if g.maze_mesh_i[m] == i { return m.to_i64() }
+    }
+    -1i64
+}
+
+/// Stage 7: a maze monster sleeps at its post until the player's blade finds it. The first blow
+/// wakes it (`walk: maze monster wake`) and from then on it fights like any other foe.
+fn Game.wake_maze_monster(mut g: Game, m: u64) needs { plat.Plat } {
+    if m >= g.maze_awake.len() || g.maze_awake[m] { return }
+    g.maze_awake[m] = true
+    let i = if m < g.maze_mesh_i.len() { g.maze_mesh_i[m] } else { 99u64 }
+    let hp_now = if i < g.foe_hp.len() { g.foe_hp[i] } else { 0u32 }
+    let gap_now = if i < g.foes.len() { flat_gap(g.hero.body.pos, g.foes[i].body.pos) } else { 0.0 }
+    app.log("walk: maze monster wake m=$m index=$i hp=$hp_now gap=$gap_now")
 }
 
 fn teach_hero(mut h: kit.Hero) needs { plat.Plat } {
@@ -1018,6 +1395,7 @@ fn teach_foe(mut h: kit.Hero) needs { plat.Plat } {
 fn teach_boss(mut h: kit.Hero) needs { plat.Plat } {
     h.learn_whole("slash", BOSS_SLASH, false)
     h.learn_whole("heavy", BOSS_HEAVY, false)
+    h.learn_whole("sweep", BOSS_SWEEP, false)
     h.learn_whole("hurt", "hit", false)
     h.learn_whole("dead", "death", true)
     h.look.behind = .Outline
@@ -1027,10 +1405,10 @@ fn teach_boss(mut h: kit.Hero) needs { plat.Plat } {
 fn Game.reset_boss(mut g: Game) {
     g.boss_phase = 1
     g.boss_phase_logged = false
-    g.boss_heavy = false
+    g.boss_move = BOSS_MOVE_SLASH
     g.boss_stage = 0
     g.boss_clock = 0.0
-    g.boss_next_heavy = false
+    g.boss_next = BOSS_MOVE_SLASH
 }
 
 fn Game.foe_cap(g: Game, i: u64) -> u32 {
@@ -1058,19 +1436,41 @@ fn Game.other_floor(g: Game, i: u64) -> bool {
 }
 
 fn Game.boss_windup(g: Game) -> f32 {
-    let base = if g.boss_heavy { BOSS_HEAVY_WINDUP } else { BOSS_SLASH_WINDUP }
+    let base = if g.boss_move == BOSS_MOVE_SWEEP { BOSS_SWEEP_WINDUP }
+        else if g.boss_move == BOSS_MOVE_HEAVY { BOSS_HEAVY_WINDUP }
+        else { BOSS_SLASH_WINDUP }
     if g.boss_phase >= 2 { base * 0.72 } else { base }
 }
 
-fn Game.boss_strike_len(g: Game) -> f32 { if g.boss_heavy { BOSS_HEAVY_STRIKE } else { BOSS_SLASH_STRIKE } }
+fn Game.boss_strike_len(g: Game) -> f32 {
+    if g.boss_move == BOSS_MOVE_SWEEP { BOSS_SWEEP_STRIKE }
+    else if g.boss_move == BOSS_MOVE_HEAVY { BOSS_HEAVY_STRIKE }
+    else { BOSS_SLASH_STRIKE }
+}
 
-fn Game.boss_recover_len(g: Game) -> f32 { if g.boss_heavy { BOSS_HEAVY_RECOVER } else { BOSS_SLASH_RECOVER } }
+fn Game.boss_recover_len(g: Game) -> f32 {
+    if g.boss_move == BOSS_MOVE_SWEEP { BOSS_SWEEP_RECOVER }
+    else if g.boss_move == BOSS_MOVE_HEAVY { BOSS_HEAVY_RECOVER }
+    else { BOSS_SLASH_RECOVER }
+}
 
-fn Game.boss_dmg(g: Game) -> u32 { if g.boss_heavy { BOSS_HEAVY_DMG } else { BOSS_SLASH_DMG } }
+fn Game.boss_dmg(g: Game) -> u32 {
+    if g.boss_move == BOSS_MOVE_SWEEP { BOSS_SWEEP_DMG }
+    else if g.boss_move == BOSS_MOVE_HEAVY { BOSS_HEAVY_DMG }
+    else { BOSS_SLASH_DMG }
+}
 
-fn Game.boss_reach(g: Game) -> f32 { if g.boss_heavy { BOSS_HEAVY_REACH } else { BOSS_SLASH_REACH } }
+fn Game.boss_reach(g: Game) -> f32 {
+    if g.boss_move == BOSS_MOVE_SWEEP { BOSS_SWEEP_REACH }
+    else if g.boss_move == BOSS_MOVE_HEAVY { BOSS_HEAVY_REACH }
+    else { BOSS_SLASH_REACH }
+}
 
-fn Game.boss_name(g: Game) -> str { if g.boss_heavy { "heavy" } else { "slash" } }
+fn Game.boss_name(g: Game) -> str {
+    if g.boss_move == BOSS_MOVE_SWEEP { "sweep" }
+    else if g.boss_move == BOSS_MOVE_HEAVY { "heavy" }
+    else { "slash" }
+}
 
 fn Game.note_boss_phase(mut g: Game, i: u64) needs { plat.Plat } {
     if i != g.boss_i || g.boss_phase_logged { return }
@@ -1095,6 +1495,25 @@ fn seated_pose(h: kit.Hero, alpha: f32) -> math.Mat4 {
     // Grip GLB already has the handle at the origin and +Y along the blade.
     // Same as start_top: Hero.grip after draw. Origin stays put. Rotate only around +Y to show the face.
     h.grip(alpha).mul(math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(BLADE_FACE), math.Vec3.ZERO))
+}
+
+/// Stage 7: which mesh the right hand swings, and whether it is a grip bake (drawn by Hero.grip alone).
+fn Game.weapon_mesh(g: Game) -> (u32, bool) {
+    let kind = g.weapon_kind()
+    if kind == 1 && g.short_blade > 0 { (g.short_blade, g.short_seated) }
+    else if kind == 2 && g.clay_blade > 0 { (g.clay_blade, g.clay_seated) }
+    else { (g.blade, g.blade_seated) }
+}
+
+/// Where the right-hand blade stands in the fist: a grip bake sits there as it is, an old mesh is
+/// scaled to its metre length and moved so its handle is the origin first.
+fn Game.weapon_pose(g: Game, h: kit.Hero, alpha: f32) -> math.Mat4 {
+    let (mesh, seated) = g.weapon_mesh()
+    let _ = mesh
+    if seated { seated_pose(h, alpha) }
+    else if g.weapon_kind() == 1 { blade_pose_at(h, alpha, SHORT_TALL, SHORT_WANT, SHORT_THICK, math.Vec3.new(SHORT_GRIP_X, SHORT_GRIP_Y, SHORT_GRIP_Z)) }
+    else if g.weapon_kind() == 2 { blade_pose_at(h, alpha, CLAY_TALL, CLAY_WANT, CLAY_THICK, math.Vec3.new(CLAY_GRIP_X, CLAY_GRIP_Y, CLAY_GRIP_Z)) }
+    else { blade_pose_at(h, alpha, HEAVY_TALL, HEAVY_WANT, HEAVY_THICK, math.Vec3.new(HEAVY_GRIP_X, HEAVY_GRIP_Y, HEAVY_GRIP_Z)) }
 }
 
 /// Left fist, Bones equivalent of Hero.grip: anim.HAND is the left hand.
@@ -1217,6 +1636,27 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
         app.log("walk: HeavySword-grip missing, fallback HeavySword.glb")
     } else { app.log("walk: loaded souls-cast/HeavySword-grip.glb") }
     if blade == 0 { app.log("walk: HeavySword missing, player has no blade") }
+    // Stage 7: the other two right-hand weapons. The grip bakes are drawn by Hero.grip alone
+    // (0.75 m and 1.40 m along +Y); the old meshes of the same swords are the fallback.
+    let short_seated = true
+    let short_blade = load_blade(mut k, "souls-cast/ShortSword-grip.glb")
+    if short_blade == 0 {
+        short_seated = false
+        short_blade = load_blade(mut k, "souls-cast/ShortSword.glb")
+        app.log("walk: ShortSword-grip missing, fallback ShortSword.glb")
+    } else { app.log("walk: loaded souls-cast/ShortSword-grip.glb") }
+    if short_blade == 0 { app.log("walk: ShortSword missing, the Short Sword shares the heavy blade") }
+    let clay_seated = true
+    let clay_blade = load_blade(mut k, "souls-cast/Claymore-grip.glb")
+    if clay_blade == 0 {
+        clay_seated = false
+        clay_blade = load_blade(mut k, "souls-cast/Claymore.glb")
+        app.log("walk: Claymore-grip missing, fallback Claymore.glb")
+    } else { app.log("walk: loaded souls-cast/Claymore-grip.glb") }
+    if clay_blade == 0 { app.log("walk: Claymore missing, the Claymore shares the heavy blade") }
+    // Stage 7: the merchant of 灰港. A cast figure, made once here and drawn standing where it is.
+    let npc = k.actor("witch", cast.Options { height: NPC_TALL })
+    app.log("walk: npc actor built name=witch height=${npc.height()}")
     let axe_seated = true
     let axe = load_blade(mut k, "souls-cast/Axe-grip.glb")
     if axe == 0 {
@@ -1227,8 +1667,14 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     let bone_blade = load_blade(mut k, "souls-cast/Skeleton_Blade.gltf")
     let shield = load_blade(mut k, "souls-cast/KiteShield.glb")
     if shield == 0 { app.log("walk: KiteShield missing, block has no shield") } else { app.log("walk: loaded souls-cast/KiteShield.glb") }
-    let g = Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, foe_recover, foe_swinging, blade, axe, bone_blade, shield, blade_seated, axe_seated, qmap }
+    let g = Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, foe_recover, foe_swinging, blade, axe, bone_blade, shield, blade_seated, axe_seated, short_blade, clay_blade, short_seated, clay_seated, npc, qmap }
     g.sfx_n = sfx_n
+    // Stage 7: where the merchant stands — on the ground of the 灰港 street, facing the spawn street.
+    let npc_y = g.level.height(NPC_X, NPC_Z)
+    g.npc_at = math.Vec3.new(NPC_X, npc_y, NPC_Z)
+    g.npc_yaw = seq.yaw_of(math.Vec3.new(1.0, 0.0, 0.0))
+    g.npc.settle(g.npc_at, g.npc_yaw)
+    app.log("walk: npc at x=${g.npc_at.x} y=${g.npc_at.y} z=${g.npc_at.z} yaw=${g.npc_yaw} height=${NPC_TALL} role=merchant name=witch")
     g.load_creatures()
     g.read_save()
     g.add_bonfire_spot()
@@ -1310,6 +1756,9 @@ pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.heavy_armed = false
     g.dead_wait = 0.0
     g.amb_reset()
+    // Stage 7: a new round takes the merchant's last line off the HUD.
+    g.npc_t = 0.0
+    g.npc_line = ""
 }
 
 /// A round that starts at tick 1: a new game, or the player back on their feet after dying at the last bonfire.
@@ -2061,6 +2510,11 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     g.riposte = (g.riposte - kit.TICK).max(0.0)
     g.parry_hud = (g.parry_hud - kit.TICK).max(0.0)
     g.safe = (g.safe - kit.TICK).max(0.0)
+    // Stage 7: the merchant's last line stays on the HUD for a few seconds.
+    if g.npc_t > 0.0 {
+        g.npc_t = (g.npc_t - kit.TICK).max(0.0)
+        if g.npc_t == 0.0 { g.npc_line = "" }
+    }
     let stun_was = g.stun
     g.stun = (g.stun - kit.TICK).max(0.0)
     if stun_was > 0.0 && g.stun == 0.0 && g.poise <= 0.0 { g.poise = g.max_poise() }
@@ -2069,7 +2523,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     let combo_window_was = g.combo_window
     g.combo_window = (g.combo_window - kit.TICK).max(0.0)
     if recover_was > 0.0 && g.recover == 0.0 && !g.last_swing_heavy && g.combo == 1 {
-        g.combo_window = COMBO_WINDOW
+        g.combo_window = g.combo_len()
         app.log("walk: combo window ${g.combo_window}")
     }
     if recover_was > 0.0 && g.recover == 0.0 && g.combo >= 2 { g.combo = 0 }
@@ -2162,11 +2616,13 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
     // Read the heavy cost once, before spend_stam takes it: heavy_cost() reads the live stamina,
     // so calling it again after the spend logged 34.0 when only 24.0 was charged (stage 1 regression).
     let hcost = g.heavy_cost()
+    // Stage 7: the light cut costs what the blade in the right hand asks (Heavy 14, Short 10, Claymore 16).
+    let lcost = g.light_cost()
     // Stage 5 jump cut: off the ground, a light press (J / PAD_X) is one stroke in the air instead
     // of the ground first cut. Same 0.22 s strike frame (`LIGHT_LANDS`), one cost of `STAM_LIGHT`,
     // and the landing takes the recover (see the landing block below).
     let in_air = g.jumping && !g.hero.body.grounded
-    if light && in_air && g.ready_act() && roll_ready && back_ready && g.spend_stam(STAM_LIGHT) {
+    if light && in_air && g.ready_act() && roll_ready && back_ready && g.spend_stam(lcost) {
         if g.locked { g.face_lock() }
         g.combo = 1
         g.combo_window = 0.0
@@ -2177,9 +2633,9 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         g.swing_phase = 1
         g.air_swing = true
         g.k.hear_at("swing", g.hero.body.pos)
-        app.log("walk: jump attack y=${g.hero.body.pos.y} from=${g.jump_from} cost=${STAM_LIGHT}")
+        app.log("walk: jump attack y=${g.hero.body.pos.y} from=${g.jump_from} cost=$lcost")
         app.log("walk: swing light buildup")
-    } else if light && !busy && roll_ready && back_ready && g.spend_stam(STAM_LIGHT) {
+    } else if light && !busy && roll_ready && back_ready && g.spend_stam(lcost) {
         if g.locked { g.face_lock() }
         if g.combo_window > 0.0 && g.combo == 1 { g.combo = 2 } else { g.combo = 1 }
         g.combo_window = 0.0
@@ -2353,7 +2809,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
 }
 
 fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
-    if g.right_hand != ITEM_SWORD {
+    if !is_weapon(g.right_hand) {
         app.log("walk: $kind missed unarmed")
         return
     }
@@ -2374,6 +2830,9 @@ fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
     }
     g.foe_hp[i] = if g.foe_hp[i] > dmg { g.foe_hp[i] - dmg } else { 0 }
     g.foe_safe[i] = 0.35
+    // Stage 7: a maze monster that was sleeping at its post is awake from this blow on.
+    let woke = g.maze_monster_slot(i)
+    if woke >= 0 { g.wake_maze_monster(woke.to_u64()) }
     let dir = g.foes[i].body.pos.sub(g.hero.body.pos)
     let still = g.k.hit(kind, kit.Hit { pos: g.foes[i].body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir, of: "flesh", who: g.foes[i].who })
     g.foes[i].still = still
@@ -2482,8 +2941,9 @@ fn Game.step_boss(mut g: Game, i: u64) needs { plat.Plat } {
         app.log("walk: foe $i chase gap=$gap x=${at.x} z=${at.z}")
     }
     if awake && near && !busy && g.foes[i].doing().is_empty() && g.foe_rest[i] == 0.0 {
-        g.boss_heavy = g.boss_next_heavy
-        g.boss_next_heavy = !g.boss_next_heavy
+        // Stage 7: three moves in turn — slash, heavy, sweep — and the round of them starts again.
+        g.boss_move = g.boss_next
+        g.boss_next = if g.boss_next + 1u32 >= BOSS_MOVES { 0u32 } else { g.boss_next + 1u32 }
         g.boss_stage = 1
         g.boss_clock = 0.0
         g.foes[i].yaw = seq.yaw_of(hero.sub(at))
@@ -2497,6 +2957,7 @@ fn Game.step_boss(mut g: Game, i: u64) needs { plat.Plat } {
         g.k.hear_at("swing", at)
         let move_name = g.boss_name()
         app.log("walk: boss move $move_name windup")
+        app.log("walk: boss move $move_name shape windup=${g.boss_windup()} strike=${g.boss_strike_len()} recover=${g.boss_recover_len()} dmg=${g.boss_dmg()} reach=${g.boss_reach()} rest=$rest phase=${g.boss_phase}")
     }
     let can_walk = g.boss_stage == 0 && !recovering && g.foes[i].doing() != "hurt"
     g.foes[i].step(mut g.level.world, if can_walk { go } else { math.Vec3.ZERO }, false, false, true)
@@ -2527,6 +2988,13 @@ fn Game.step_one_foe(mut g: Game, i: u64) needs { plat.Plat } {
     }
     if i == g.boss_i {
         g.step_boss(i)
+        return
+    }
+    // Stage 7: a maze monster sleeps at its post. It neither chases nor swings until the player's
+    // blade wakes it (try_hit), so the dungeon's own choreography is left alone.
+    let asleep = g.maze_monster_slot(i)
+    if asleep >= 0 && asleep.to_u64() < g.maze_awake.len() && !g.maze_awake[asleep.to_u64()] {
+        g.foes[i].step(mut g.level.world, math.Vec3.ZERO, false, false, true)
         return
     }
     let hero = g.hero.body.pos
@@ -2596,6 +3064,13 @@ fn Game.hud(mut g: Game) {
     let max_stam = g.max_stam()
     let bag_sword = g.bag.count(ITEM_SWORD)
     let bag_shield = g.bag.count(ITEM_SHIELD)
+    let bag_short = g.bag.count(ITEM_SHORT)
+    let bag_clay = g.bag.count(ITEM_CLAYMORE)
+    // Stage 7: what the blade in the right hand does, on the HUD as well as in the log.
+    let w_light = g.light_dmg()
+    let w_heavy = g.heavy_dmg()
+    let w_lcost = g.light_cost()
+    let npc_line_now = g.npc_line.clone()
     let souls = g.bag.count(ITEM_SOULS)
     let flasks = g.bag.count(ITEM_FLASK)
     let right_hud = hand_word(g.right_hand, "空手")
@@ -2635,8 +3110,8 @@ fn Game.hud(mut g: Game) {
     u.bar("生命", hp.to_f32() / max_hp.to_f32(), .Heart, .Danger, "生命 $hp / $max_hp", 220.0)
     u.bar("耐力", stam / max_stam, .Bolt, .Good, "耐力 $stam / $max_stam", 220.0)
     u.bar("架势", poise / max_poise, .Bolt, .Danger, "架势 $poise / $max_poise", 220.0)
-    u.scene_text("背包  [1] Heavy Sword x$bag_sword  [2] 药瓶 $flasks  [3] 魂 $souls  [4] Kite Shield x$bag_shield", 16.0)
-    u.scene_text("装备  右手 $right_hud  左手 $left_hud", 16.0)
+    u.scene_text("背包  [1] Heavy Sword x$bag_sword  [2] 药瓶 $flasks  [3] 魂 $souls  [4] Kite Shield x$bag_shield  短剑 x$bag_short  克雷莫尔 x$bag_clay", 16.0)
+    u.scene_text("装备  右手 $right_hud  左手 $left_hud  轻击 ${w_light} 重击 ${w_heavy} 轻击耐力 ${w_lcost}", 16.0)
     u.scene_text("等级 $rank   生命 $vigor  耐力 $endurance  力量 $strength", 16.0)
     u.scene_text(foe_line, 18.0)
     if locked { u.scene_text("锁定", 16.0) }
@@ -2648,6 +3123,7 @@ fn Game.hud(mut g: Game) {
     if g.running_now { u.scene_text("奔跑", 16.0) }
     if drop_on { u.scene_text("掉落的魂在附近，走过去捡回", 15.0) }
     if !spot_label.is_empty() { u.scene_text("按 $inter_key $spot_label", 18.0) }
+    if !npc_line_now.is_empty() { u.scene_text("商人：$npc_line_now", 17.0) }
     if chest_all_n > 0 { u.scene_text("迷宫箱子 $chest_open_n / $chest_all_n", 15.0) }
     if at_fire {
         u.scene_text("篝火：$rest 休息，${vigor_key} 加生命，${endu_key} 加耐力，${str_key} 加力量，升级需 $cost 魂", 15.0)
@@ -2656,7 +3132,7 @@ fn Game.hud(mut g: Game) {
     u.close()
     u.open("hint", ui.Area { anchor: .Bottom, dy: 22.0, gap: 3.0 })
     u.scene_text("左杆行走 推满奔跑  右杆镜头  L3奔跑  A翻滚  B后撤  X/RT轻击  Y重击  LT格挡  LB锁定  RB药瓶  Back休息  十字上跳  十字左卸下  十字右装备  十字下交互  篝火R3生命 LT耐力", 16.0)
-    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${block_key} 格挡，${lock} 锁定，${flask} 药瓶，${rest} 休息，${jump_key} 跳跃，${unequip_key} 卸下，${equip_key} 装备，${inter_key} 交互，1 生命，2 耐力，3 力量。收招后再轻击是连段", 13.0)
+    u.scene_text("键盘：WASD 行走，鼠标镜头，${run} 奔跑，${dodge} 翻滚，${back} 后撤，${light} 轻击，${heavy} 重击，${block_key} 格挡，${lock} 锁定，${flask} 药瓶，${rest} 休息，${jump_key} 跳跃，${unequip_key} 卸下，${equip_key} 装备/换武器，${inter_key} 交互，1 生命，2 耐力，3 力量。收招后再轻击是连段", 13.0)
     u.close()
     if hp == 0 {
         // Death settlement: the title, the souls left behind, and the confirm key that stands the player up at the last bonfire.
@@ -2726,6 +3202,78 @@ fn Game.add_indoor_spots(mut g: Game) needs { plat.Plat } {
 fn Game.reopen_pickups(mut g: Game) {
     for s in 0..g.interactables.len() {
         if g.interactables[s].action == "pickup_flask" { g.interactables[s].opened = false }
+    }
+}
+
+/// Stage 7: the merchant of 灰港 is an interactable too, with action "talk". It is added after the
+/// dungeon's chests and the indoor points, because `build_maze_spots` starts that list again.
+fn Game.add_npc_spot(mut g: Game) needs { plat.Plat } {
+    g.npc_on = true
+    g.interactables.push(Interactable { pos: g.npc_at, radius: NPC_REACH, label: "与商人交谈", action: "talk", slot: 0, yaw: 0.0, opened: false })
+    app.log("walk: npc spot total=${g.interactables.len()} action=talk slot=0 at x=${g.npc_at.x} y=${g.npc_at.y} z=${g.npc_at.z} radius=$NPC_REACH")
+}
+
+/// What the merchant says. A new line on every press, then round again.
+fn npc_line(n: u32) -> str {
+    let k = n % 5
+    if k == 0 { "灰港的夜越来越长。带够魂，别空手走进地下诊所。" }
+    else if k == 1 { "药瓶我这儿有，一瓶二十魂。穷人别碰，命换得起的人再来。" }
+    else if k == 2 { "教会的人每天敲钟，钟一响就有人没回来。" }
+    else if k == 3 { "短剑快，克雷莫尔重。重剑最稳，也最贵气力。" }
+    else { "狼人藏在灰港西边的废楼里，它半血之后更疯。" }
+}
+
+/// Stage 7: what the merchant would sell right now. 0 the Short Sword, 1 the Claymore, 2 a flask,
+/// 3 nothing the player can use (he does not sell a blade the player already has).
+fn Game.shop_pick(g: Game) -> u32 {
+    let souls = g.bag.count(ITEM_SOULS)
+    if souls >= SHOP_SHORT_PRICE && g.bag.count(ITEM_SHORT) == 0 && g.right_hand != ITEM_SHORT { 0u32 }
+    else if souls >= SHOP_CLAYMORE_PRICE && g.bag.count(ITEM_CLAYMORE) == 0 && g.right_hand != ITEM_CLAYMORE { 1u32 }
+    else if souls >= SHOP_FLASK_PRICE && g.bag.count(ITEM_FLASK) < FLASK_MAX { 2u32 }
+    else { 3u32 }
+}
+
+/// One sale: `walk: shop ... sold=true|false`. The souls go first, the ware second; a full bag gives
+/// the souls back so nothing is lost.
+fn Game.shop_sell(mut g: Game, id: str, item: str, price: u32) needs { plat.Plat } {
+    let have = g.bag.count(ITEM_SOULS)
+    if have < price {
+        app.log("walk: shop npc=merchant item=$id price=$price sold=false reason=souls_low souls=$have")
+        return
+    }
+    let _ = g.bag_sub(ITEM_SOULS, price)
+    if g.bag_add(item.clone(), 1) {
+        g.bag_sync()
+        app.log("walk: shop npc=merchant item=$id price=$price sold=true souls=$have->${g.souls} have=${g.bag.count(item)}")
+        g.bag_tell("shop")
+        g.sfx("ui_success", "shop", 0.4, 1.0)
+    } else {
+        let _ = g.bag_add(ITEM_SOULS, price)
+        g.bag_sync()
+        app.log("walk: shop npc=merchant item=$id price=$price sold=false reason=bag_full souls=${g.souls}")
+    }
+}
+
+/// Stage 7: one press of the interact key at the merchant. It always speaks (`walk: talk ...`) and
+/// then sells what `shop_pick` says he can (`walk: shop ...`).
+fn Game.talk_npc(mut g: Game, s: u64) needs { plat.Plat } {
+    let slot = g.interactables[s].slot
+    g.npc_i += 1
+    let line = npc_line(g.npc_i)
+    g.npc_line = line.clone()
+    g.npc_t = NPC_TALK_READ
+    app.log("walk: talk npc=merchant line=${g.npc_i} slot=$slot text=$line")
+    g.sfx("ui_tick", "talk", 0.35, 1.05)
+    let pick = g.shop_pick()
+    if pick == 0 { g.shop_sell("short_sword", ITEM_SHORT, SHOP_SHORT_PRICE) }
+    else if pick == 1 { g.shop_sell("claymore", ITEM_CLAYMORE, SHOP_CLAYMORE_PRICE) }
+    else if pick == 2 { g.shop_sell("flask", ITEM_FLASK, SHOP_FLASK_PRICE) }
+    else {
+        let souls = g.bag.count(ITEM_SOULS)
+        let flasks = g.bag.count(ITEM_FLASK)
+        let short = g.bag.count(ITEM_SHORT)
+        let clay = g.bag.count(ITEM_CLAYMORE)
+        app.log("walk: shop npc=merchant sold=false reason=nothing_wanted souls=$souls flasks=$flasks short=$short claymore=$clay")
     }
 }
 
@@ -2810,6 +3358,9 @@ fn Game.use_spot(mut g: Game, s: u64) needs { plat.Plat } {
     } else if action == "pickup_flask" {
         app.log("walk: interact use=$s action=pickup_flask label=$label")
         g.take_pickup(s)
+    } else if action == "talk" {
+        app.log("walk: interact use=$s action=talk label=$label")
+        g.talk_npc(s)
     } else {
         app.log("walk: interact use=$s action=$action unknown")
     }
@@ -2886,6 +3437,13 @@ fn Game.reset_maze(mut g: Game) needs { plat.Plat } {
             was_open += 1
         }
     }
+    // Stage 7: the maze monsters go back to sleep at their posts as well.
+    for m in 0..g.maze_awake.len() {
+        if g.maze_awake[m] {
+            g.maze_awake[m] = false
+            app.log("walk: maze monster sleep m=$m")
+        }
+    }
     g.chest_opened = 0
     app.log("walk: maze reset foes=${g.maze_foes.len()} chests=${g.chest_total} reopened=$was_open")
 }
@@ -2927,6 +3485,8 @@ fn Game.build_maze_spots(mut g: Game, d: dungeon.Dungeon, at: math.Mat4, rest: f
             app.log("walk: maze foe $n at x=${p.x} y=${p.y} z=${p.z} index=${g.maze_foes[n]} model=${foe_label(n % FOE_N)} hp=$ENEMY_HP")
         }
     }
+    // Stage 7: the undercroft's own monsters, appended after the recipe's foes.
+    g.place_maze_monsters(d, at, rest)
     // This list was just rebuilt from scratch, so the indoor points of the city scene must be read again.
     g.indoor_on = false
 }
@@ -3044,6 +3604,8 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
     // E6 stage 4: once the world stands (and the dungeon has put its own chests and the 灰港 fire in place),
     // read the scene's indoor_* entities into the same interactable list.
     if g.maze_on && !g.indoor_on { g.add_indoor_spots() }
+    // Stage 7: the 灰港 merchant stands on the street, so its talk spot goes in after the dungeon's own.
+    if g.maze_on && !g.npc_on { g.add_npc_spot() }
     // A save read at boot waits for the level and the dungeon, then goes into the round before its first tick.
     if g.save_pending && g.maze_on { g.apply_save() }
     if g.level.ready { while g.k.tick() { g.step() } }
@@ -3073,10 +3635,16 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
     }
     // Draw the adopted figures before the dense city so they keep a place in the batch.
     g.hero.draw(mut g.k)
-    if g.blade > 0 && g.right_hand == ITEM_SWORD {
-        let pose = if g.blade_seated { seated_pose(g.hero, g.k.alpha()) } else { blade_pose_at(g.hero, g.k.alpha(), HEAVY_TALL, HEAVY_WANT, HEAVY_THICK, math.Vec3.new(HEAVY_GRIP_X, HEAVY_GRIP_Y, HEAVY_GRIP_Z)) }
-        g.k.batch.push(g.blade, pose)
+    // Stage 7: whichever of the three blades the right hand holds — the Heavy Sword, the Short Sword
+    // or the Claymore — is drawn in the fist, grip bake as it is, old mesh scaled to its metre length.
+    let (wmesh, _wseated) = g.weapon_mesh()
+    if wmesh > 0 && is_weapon(g.right_hand) {
+        let pose = g.weapon_pose(g.hero, g.k.alpha())
+        g.k.batch.push(wmesh, pose)
     }
+    // Stage 7: the 灰港 merchant, a cast figure standing still where it was put.
+    let npc_pose = math.Mat4.from_rotation_translation(math.Quat.from_rotation_y(g.npc_yaw), g.npc_at)
+    g.npc.show(mut g.k, npc_pose)
     if g.blocking && g.shield > 0 && g.left_hand == ITEM_SHIELD {
         g.k.batch.push(g.shield, shield_pose(g.hero, g.k.alpha()))
     }
