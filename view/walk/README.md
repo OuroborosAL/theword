@@ -111,7 +111,7 @@ $game = 'C:\World\bones-games-engine\games\theword_walk'
 New-Item -ItemType Directory -Force -Path "$game\assets" | Out-Null
 Copy-Item C:\World\theword-git\view\walk\*.blood $game -Force
 Copy-Item "$src\world_wasteland_city.scene" "$game\assets\" -Force
-foreach ($d in 'city','souls-cast','kenney\wasteland','wasteland','fonts','creatures') {
+foreach ($d in 'city','souls-cast','kenney\wasteland','wasteland','fonts','creatures','sounds') {
   if (Test-Path "$src\$d") { robocopy "$src\$d" "$game\assets\$d" /E /R:1 /W:1 /NFL /NDL /NP }
 }
 ```
@@ -224,6 +224,106 @@ Bones 会先按手柄 Feel 做圆死区（默认 inner 0.15）。步行日志再
 - 有存档时标题出「继续」，`k.saved = true` 让 `Continue` 保持已装好的状态（`ticks` 不走 1）；`重开` 走新游戏（`walk: new game ...`）。
 
 无窗存档注意：`walk` 槽在篝火休息、重生和新开局时都会写，所以在同一个存档目录里重复跑同一条脚本会变成「继续上次的存档」。做回归请每次换一个新的 `BONES_SAVE` 目录，或者先清掉它（`walk-a.sav` / `walk-b.sav`）。
+
+## 音频接线（阶段 6.2）
+
+真源是 `view/assets/sounds/` 里的 11 个 `.sfx` 配方（只读，步行不改它们）。**不新增下载**。同步脚本 `sync-to-engine.ps1` 把 `sounds` 也 robocopy 到 `games/theword_walk/assets/sounds/`，步行用 `load_text(k, "sounds/<名字>.sfx")` 读文本、`mixer.Recipe.parse` 解析、`k.add_sound(名字, r)` 注册。
+
+### 启动时注册（`init`，`teach_sfx`）
+
+11 个名字与配方一一对应，绝不覆盖原有的 `step` / `jump` / `roll` / `swing` / `hurt` 五个 `k.sound(...)` 描述钩子：
+
+| 名字 | 文件 |
+| --- | --- |
+| `player_death` | `sounds/player_death.sfx` |
+| `ui_success` | `sounds/ui_success.sfx` |
+| `ui_tick` | `sounds/ui_tick.sfx` |
+| `door_creak` | `sounds/door_creak.sfx` |
+| `church_bell` | `sounds/church_bell.sfx` |
+| `campfire_loop` | `sounds/campfire_loop.sfx` |
+| `desert_wind_loop` | `sounds/desert_wind_loop.sfx` |
+| `howling_wind_loop` | `sounds/howling_wind_loop.sfx` |
+| `factory_loop` | `sounds/factory_loop.sfx` |
+| `electric_hum_loop` | `sounds/electric_hum_loop.sfx` |
+| `tavern_loop` | `sounds/tavern_loop.sfx` |
+
+每个写一行 `walk: sfx taught name=<名字> file=sounds/<文件>.sfx`，收尾 `walk: sfx taught total=11 of 11 from sounds/*.sfx`。文件缺失写 `walk: sfx absent name=… file=…`、解析失败写 `walk: sfx bad name=… file=… why=…`，都不挡开局。`Game.sfx_n` 记教了几个。
+
+### 第一批：事件短音（`Game.sfx(name, event, gain, pitch)`）
+
+`k.find_sound(name)` 取 `mixer.Sound` → `k.mix.play(s, mixer.Play { bus: mixer.EFFECTS, gain, pitch, most: 3, within: 0.5 })`：`most`/`within` 防连发叠音。每次触发写一行 `walk: sfx name=<名字> event=<事件> gain=.. pitch=.. playing=<true|false>`；没教过写 `walk: sfx name=… event=… missing=true`。
+
+| 声音 | 触发（代码处） | 日志 `event=` |
+| --- | --- | --- |
+| `player_death` | `Game.show_death()`（hp 到 0 的死亡结算，一局一次） | `death` |
+| `ui_success` | `bag_tell("level")` 三个分支（力量/生命/耐力升级） | `level` |
+| `ui_success` | `Game.open_chest()` 开箱成功 | `chest` |
+| `ui_success` | `Game.take_pickup()` 拾取药瓶成功 | `pickup` |
+| `ui_tick` | `shell_menu()` 菜单切换（标题/暂停/设置/死亡页） | `menu` |
+| `ui_tick` | 交互提示出现（`spot != spot_i` 且 `spot >= 0`） | `prompt` |
+| `ui_tick` | `Game.use_spot()` 按下交互键使用任何点位 | `use` |
+| `door_creak` | `amb_switch()`：跨进 `haven`/`station`/`road48` 旅馆或 `smith` 铁匠铺的室内脚印 | `enter house=<区>` |
+| `door_creak` | 同上，离开室内回到街面 | `leave house zone=<区>` |
+| `church_bell` | `step_bell()`：靠近 `clinic_chapel` (20, 74) 或教堂地标 (36, −80) 12 m 内，每轮只响一次 | `chapel` / `church` |
+
+教堂钟另写 `walk: bell ring at x=.. z=.. spot=clinic_chapel|church_landmark`。`restart()` 会复位 `bell_rung`。
+
+### 第二批：区域环境循环（两条通道，`Game.step_amb(feet)` 每 tick）
+
+`Game` 新增两个 `Option<mixer.Voice>` 字段：`amb_area`（区域）与 `amb_fire`（火堆）。`mixer.Voice` 是 `(slot, gen)` 纯值，`agent.rewind` 的快照复制安全。`restart()` 里 `amb_reset()` 停掉两条 voice 并清空区号（重生/新开局不会留下僵尸循环）。
+
+- **防抖**：区号/最近火堆必须先连续稳定 `AMB_SETTLE = 0.35 s` 才切换（`amb_zone_now` / `amb_fire_want`），站在边界不会抖。
+- **不叠音**：`amb_switch` 先 `amb_stop_area()`（`mix.stop(旧 voice, 0.35)` 淡出 + 记 `amb off`）再开新的；`amb_fire_switch` 对同一个火堆直接 return。同一区域反复触发不会新开 voice。
+- **距离衰减**：带位置的循环用 `mixer.Play { bus: mixer.AMBIENCE, looped: true, gain, fade_in: 0.5, place: Option.Some(mixer.Place { pos, near, far }) }`；不带位置的（整片室外风 / 地下）`place: None`。
+- 日志：`walk: amb on name=<名字> area=<区> gain=.. near=.. far=.. placed=<true|false> playing=<true|false> voices=<N> mixed=<M>`、`walk: amb off name=<名字> area=<区>`。
+
+区域判定 `amb_zone_of(feet)`（首个命中）：
+
+| 区 `area=` | 条件 | 循环音 | `place` / `near` / `far` / `gain` |
+| --- | --- | --- | --- |
+| `underground` | `feet.y < -0.4`（地下迷宫） | `electric_hum_loop` | 无位置 · 2 / 24 · 0.34 |
+| `inn:haven` | `haven_inn_e1` taproom 脚印 x −21.85..−14.15, z 80.8..88.0 | `tavern_loop` | (−16.2, 86.2) · 2 / 14 · 0.42 |
+| `inn:station` | `station_inn` taproom x 20.45..27.55, z −161.7..−154.86 | `tavern_loop` | (22.1, −158.3) · 2 / 14 · 0.42 |
+| `inn:road48` | `road48_inn_n` taproom x 34.15..41.17, z 60.35..67.65 | `tavern_loop` | (37.0, 62.1) · 2 / 14 · 0.42 |
+| `smith` | `haven_smith_e2` forge x 15..21, z 100..108 | `factory_loop` | (18.4, 102.6) · 2 / 14 · 0.32 |
+| `mouth` | 地下迷宫入口 (28, 56) 16 m 内 | `electric_hum_loop` | (28, 56) · 3 / 18 · 0.42 |
+| `bridge` | 封锁桥 `place_pos(7)` (−96, −168) 46 m 内 | `howling_wind_loop` | 封锁桥 · 6 / 55 · 0.5 |
+| `industry` | 数据塔 `place_pos(3)` (−156, −48) 60 m 内 | `factory_loop` | 数据塔 · 6 / 60 · 0.42 |
+| `outer` | `|x| > 90` 或 `z < −100`（东西外围、南缘/高处） | `howling_wind_loop` | 无位置 · 4 / 70 · 0.36 |
+| `outside` | 其余室外（灰港/主路开阔区） | `desert_wind_loop` | 无位置 · 4 / 80 · 0.42 |
+
+火堆通道 `amb_fire_pick(feet)`：五堆火（灰港街边 `street` (0, 88)、`haven`、`station`、`road48`、`smith` 四堆室内火）14 m（`FIRE_AMB_REACH`）内取最近的一堆 → `campfire_loop`，`place` 在火堆、`near 1.5` / `far 14` / `gain 0.45`；离开 14 m 或换堆写 `amb off name=campfire_loop area=fire:<名字>`。
+
+### 第三批：战斗音（`Game.sfx_at(name, event, gain, pitch, pos)` 带位置 `near 1.5 / far 30`）
+
+| 事件 | 声音 | pitch / gain | 日志 `event=` | 代码处 |
+| --- | --- | --- | --- | --- |
+| 命中敌人 | `ui_tick` | 0.62 / 0.5 | `hit` | `try_hit()`，`k.hit(...)` 之后（`at x=.. z=..` 是敌人位置） |
+| 击杀敌人 | `ui_success` | 0.85 / 0.4 | `kill` | `try_hit()` 的 `foe_hp == 0` 分支 |
+| 完美弹反 | `ui_success` | 1.3 / 0.5 | `parry_perfect` | `foe_strike_player()` 的 `parry perfect` |
+| 普通弹反 | `ui_tick` | 1.15 / 0.45 | `parry_good` | `foe_strike_player()` 的 `parry good` |
+| 格挡吸收 | `door_creak` | 1.35 / 0.35 | `block` | `foe_strike_player()` 的 `block absorb` |
+| 玩家受伤 | `ui_tick`（低音） | 0.45 / 0.4 | `hurt` | `foe_strike_player()` 受伤分支，引擎 `k.hear("hurt")` 保留 |
+| 玩家死亡 | `player_death` | 1.0 / 0.7 | `death` | `show_death()` |
+
+原有 `k.hear("roll")`（2 处）、`k.hear_at("swing", …)`（3 处 + Boss/敌人 2 处）、`k.hear("jump")`、`k.hear_at("step", …)`、`k.hear("hurt")` 全部保留原样，新音都是加法。
+
+### 无窗能证明什么
+
+headless 下 mixer 仍运行（渲染/混音照常，只是不出声卡）：日志里的 `playing=true` 是 `k.mix.playing(voice)` 的返回值，`voices=N mixed=M` 是 `k.mix.counts()`（正在响的 voice 数、上一块真正混进去的 voice 数，**无窗下 `mixed>0` 说明引擎确实在混这段循环**）。音频是否真的能听见仍需用户开窗确认（GOLDEN_RULES §4）。
+
+### 阶段 6.2 证据（引擎 `build\` 下，最终 exe 2027-01-02 12:27:13 重跑）
+
+| 文件 | 跑的是什么 | 关键行 |
+| --- | --- | --- |
+| `theword_walk_stage62.script` / `.log` / `.png` | 主脚本 2300 帧：`stage6_levelsave` 打怪/休息/升级 → 站着被砍倒下（按 Enter 重生）→ `stage4` 走位进 `haven_inn_e1` taproom，按 `G` 在室内篝火休息 | `walk: sfx taught total=11 of 11`、`walk: sfx name=ui_success event=level .. playing=true`、`walk: sfx name=player_death event=death .. playing=true`、`walk: amb on name=desert_wind_loop area=outside … voices=2 mixed=1`、`walk: amb off name=desert_wind_loop area=outside`、`walk: sfx name=door_creak event=enter house=inn:haven`、`walk: amb on name=tavern_loop area=inn:haven …`、`walk: amb on name=campfire_loop area=fire:haven …`、`walk: indoor rest spot=haven` |
+| `theword_walk_stage62_stage1.log` | `theword_walk_stage1_regress.script` 900 帧回归 | 与基线逐项一致：`roll start` 1、`light swing combo=1` 1、`heavy swing cost=24.0` 1、`jump land` 1、`maze foe 0 at` 1、`maze reset` 1；`mistake:`/`walk: missing` 0 |
+| `theword_walk_stage62_stage3.log` | `theword_walk_stage3.script` 6400 帧回归 | 与基线一致：`roll start` 1、`combo=1` 6、`heavy 24.0` 1、`jump land` 2、`chest open` 2、`maze reset` 6、`rested at bonfire` 5；另有 `walk: bell ring … spot=clinic_chapel` + `walk: sfx name=church_bell event=chapel playing=true`、`walk: amb on name=electric_hum_loop area=mouth/underground` |
+| `theword_walk_stage62_stage4.log` | `theword_walk_stage4.script` 1415 帧回归（进旅馆休息） | `walk: indoor rest spot=haven`、`amb off desert_wind_loop area=outside` → `amb on tavern_loop area=inn:haven` |
+| `theword_walk_stage62_smith.log` / `.png` | `theword_walk_stage4_smith.script` 620 帧（铁匠铺） | `walk: sfx name=door_creak event=enter house=smith`、`walk: amb on name=factory_loop area=smith … playing=true voices=6 mixed=4`、`walk: indoor rest spot=smith` |
+| `theword_walk_stage62_wind.script` / `.log` / `.png` | 主路向南跑到 z < −100（W + Shift，4500 帧） | `walk: amb off name=desert_wind_loop area=outside`、`walk: amb on name=howling_wind_loop area=outer gain=0.36 near=4.0 far=70.0 … playing=true voices=5 mixed=4` |
+
+11 个配方在最终日志里全部至少出现一次（短音看 `walk: sfx name=…`，循环看 `walk: amb on name=…`）。
 
 未加任何调试用环境变量开关；无窗取证只用引擎自己的 `BONES_HEADLESS` / `BONES_FRAMES` / `BONES_SCRIPT` / `BONES_SHOT` / `BONES_SAVE` / `KIT_MENU`。
 
