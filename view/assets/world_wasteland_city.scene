@@ -2304,3 +2304,44 @@ entity black_inn at=118,0,96 yaw=180
   place on ground
 
 // Underground remains unbuilt. Buried maze boxes were removed. Terrain has no hole.
+
+// --- E6 stage 4: indoor interaction points -------------------------------------------------------
+// Named ground-floor spots inside four enterable `building` houses. view/walk reads a place with
+// g.level.find("<name>") (kit.Level.find -> Option<Vec3>); every name starts with indoor_.
+// Each one stands on the house's own ground-floor room floor, inside the room's open floor: clear
+// of the town's own furniture, of the stairs and of every door, and it is tags=ghost so the player
+// can always walk right up to it. The y is the house's own base height (terrain under a `building`
+// placed on ground) plus 0.05 for a fire, so it sits on the board floor that meets it at 0.06:
+// 0.05 at 灰港 (-18,82), 48 号路 (40,64) and the smithy (18,104), 0.45 at the 中站 (24,-156), where
+// the land stands at 0.4. The flask pickup keeps 0.12 so it bobs clear of the floor. Room, door and
+// stair numbers (all world metres, read off town.House's own rooms/doors/stairs for each recipe,
+// so they stay true):
+//   haven_inn_e1   taproom x -21.85..-14.15, z 80.8..88.0 · street door x -14.11, z 82.15..83.75
+//                  stairs x -21.64..-20.39, z 82.9..86.8 (west wall) · fire 4.2 m clear of them
+//   station_inn    taproom x  20.45.. 27.55, z -161.7..-154.86 · street door x 20.41, z -157.81..-156.21
+//                  stairs x 26.09..27.34, z -160.5..-156.6 (east wall) · fire 4.0 m clear of them
+//   road48_inn_n   taproom x  34.15.. 41.17, z 60.35..67.65 · street door z 60.31, x 38.22..39.82
+//                  stairs x 35.35..39.25, z 66.19..67.44 (south wall) · fire 4.1 m clear of them
+//   haven_smith_e2 forge  x 15.00..21.00, z 100.0..108.0 · open bay on the west face · no stairs
+entity indoor_haven_fire at=-16.2,0.05,86.2 scale=0.42 tags=ghost
+  model file=city/clutter/bonfire.glb
+  light point power=24 range=8 color=#ffb060 offset=0,1.8,0
+  effect name=fire scale=0.5
+  script flicker amount=0.2
+entity indoor_haven_pickup at=-19.6,0.12,81.6 tags=ghost
+  pickup what=flask worth=1
+entity indoor_station_fire at=22.1,0.45,-158.3 scale=0.42 tags=ghost
+  model file=city/clutter/bonfire.glb
+  light point power=24 range=8 color=#ffb060 offset=0,1.8,0
+  effect name=fire scale=0.5
+  script flicker amount=0.2
+entity indoor_road48_fire at=37.0,0.05,62.1 scale=0.42 tags=ghost
+  model file=city/clutter/bonfire.glb
+  light point power=24 range=8 color=#ffb060 offset=0,1.8,0
+  effect name=fire scale=0.5
+  script flicker amount=0.2
+entity indoor_smith_fire at=18.4,0.05,102.6 scale=0.42 tags=ghost
+  model file=city/clutter/bonfire.glb
+  light point power=22 range=7 color=#ff9c50 offset=0,1.8,0
+  effect name=fire scale=0.45
+  script flicker amount=0.25

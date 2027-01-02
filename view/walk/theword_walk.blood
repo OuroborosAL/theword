@@ -20,7 +20,7 @@
 ///   D-pad Up       jump
 ///   D-pad Left     unequip
 ///   D-pad Right    equip
-///   D-pad Down     interact (chest / bonfire prompt)
+///   D-pad Down     interact (chest / bonfire / indoor fire / indoor pickup prompt)
 ///   PAD_A          confirm on the death screen (back at the last bonfire)
 /// Keyboard fallback: WASD, mouse, Shift, Space, C, J, K, Q, F flask, E rest, Ctrl block, V jump, 4 unequip, 5 equip, 1 vigor, 2 endurance, 3 strength, G interact
 /// Death screen: Enter or Space (or PAD_A) respawns at the last bonfire.
@@ -173,6 +173,11 @@ const PAD_RIGHT: u32 = 14
 /// D-pad Down is unused by combat; kit does not export PAD_DOWN. Interact is G / D-pad Down.
 const PAD_DOWN: u32 = 12
 const INTERACT_REACH: f32 = 2.4
+/// E6 stage 4: indoor interaction points. Small enough to stand beside a fire in a taproom,
+/// big enough that the prompt appears on the way in through the door.
+const INDOOR_REACH: f32 = 2.3
+/// How far the indoor flask pickup looks for the scene's `pickup` block when the player takes it.
+const PICKUP_REACH: f32 = 3.0
 const CHEST_TALL: f32 = 0.62
 /// Save envelope versions (`logic.save`). Raise one when the meaning of a field changes.
 const SAVE_VERSION: u32 = 1
@@ -185,8 +190,10 @@ const DEATH_READ: f32 = 0.45
 const MORE_QUIT: str = "退出"
 const MORE_PAUSE_QUIT: str = "退出游戏"
 
-/// One thing the player can walk up to and use with the interact key: a chest, the bonfire.
-/// `action` picks what happens: "chest" (slot is the dungeon chest number) or "bonfire".
+/// One thing the player can walk up to and use with the interact key: a chest, a bonfire, an indoor spot.
+/// `action` picks what happens: "chest" (slot is the dungeon chest number), "bonfire" (the 灰港 street fire),
+/// "indoor_bonfire" (slot is index 0..3 into `indoor_name`: the house fires the scene marks indoor_*) or
+/// "pickup_flask" (the 灰港 inn taproom flask, taken through kit.Level.take so its pickup block goes away).
 struct Interactable {
     pos: math.Vec3 = math.Vec3 { x: 0.0, y: 0.0, z: 0.0 }
     radius: f32 = INTERACT_REACH
@@ -357,6 +364,8 @@ pub struct Game {
     maze_foe_home: Vec<math.Vec3> = []
     interactables: Vec<Interactable> = []
     spot_i: i64 = -1
+    /// E6 stage 4: the scene's indoor_* spots were read into `interactables` for this world build.
+    indoor_on: bool = false
     chest_mesh: u32 = 0
     chest_open_mesh: u32 = 0
     chest_total: u64 = 0
@@ -1186,6 +1195,8 @@ pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.spawn_foes()
     g.spawn_creatures()
     g.reset_maze()
+    // Level.reset put the scene's pickups back, so the indoor flask is there to take again.
+    g.reopen_pickups()
     g.spot_i = -1
     g.stride = 0.0
     g.here = WILD
@@ -2302,6 +2313,47 @@ fn Game.add_bonfire_spot(mut g: Game) {
     g.interactables.push(Interactable { pos: math.Vec3.new(g.fire_x, 0.0, g.fire_z), radius: FIRE_REACH, label: "在篝火休息", action: "bonfire", slot: 0, yaw: 0.0 })
 }
 
+/// Which house an indoor fire stands in: the slot of an "indoor_bonfire" spot, as logged.
+fn indoor_name(slot: u64) -> str {
+    if slot == 0 { "haven" }
+    else if slot == 1 { "station" }
+    else if slot == 2 { "road48" }
+    else if slot == 3 { "smith" }
+    else { "indoor" }
+}
+
+/// E6 stage 4: one `indoor_*` entity of the city scene (world_wasteland_city.scene) became an interactable.
+/// The scene owns the place; this only reads it with kit.Level.find and never moves it.
+fn Game.add_indoor_spot(mut g: Game, entity: str, label: str, action: str, slot: u64, radius: f32) needs { plat.Plat } {
+    let .Some(p) = g.level.find(entity) else {
+        app.log("walk: indoor spot missing name=$entity action=$action slot=$slot")
+        return
+    }
+    g.interactables.push(Interactable { pos: p, radius, label: label.clone(), action: action.clone(), slot, yaw: 0.0, opened: false })
+    app.log("walk: indoor spot name=$entity action=$action slot=$slot label=$label at x=${p.x} y=${p.y} z=${p.z} radius=$radius")
+}
+
+/// Reads every indoor point the city scene marks with `indoor_`: four house fires and the inn's flask.
+/// Called once per world build, after the dungeon has put its own chests and the 灰港 fire in place.
+fn Game.add_indoor_spots(mut g: Game) needs { plat.Plat } {
+    g.indoor_on = true
+    // 灰港 inn taproom (haven_inn_e1): the stage 4 acceptance spot.
+    g.add_indoor_spot("indoor_haven_fire", "在室内篝火休息", "indoor_bonfire", 0, INDOOR_REACH)
+    g.add_indoor_spot("indoor_haven_pickup", "拾取药瓶", "pickup_flask", 0, INDOOR_REACH)
+    // The other three houses: 中站旅馆, 48 号路旅馆 and the 灰港 smithy forge.
+    g.add_indoor_spot("indoor_station_fire", "在中站旅馆篝火休息", "indoor_bonfire", 1, INDOOR_REACH)
+    g.add_indoor_spot("indoor_road48_fire", "在 48 号路旅馆篝火休息", "indoor_bonfire", 2, INDOOR_REACH)
+    g.add_indoor_spot("indoor_smith_fire", "在铁匠铺炉火旁休息", "indoor_bonfire", 3, INDOOR_REACH)
+    app.log("walk: indoor spots total=${g.interactables.len()} fires=4 pickups=1 actions=indoor_bonfire,pickup_flask")
+}
+
+/// A new round puts the scene's pickups back through Level.reset, so the indoor flask may be taken again.
+fn Game.reopen_pickups(mut g: Game) {
+    for s in 0..g.interactables.len() {
+        if g.interactables[s].action == "pickup_flask" { g.interactables[s].opened = false }
+    }
+}
+
 /// Nearest thing underfoot that the interact key can use. -1 when nothing is in reach.
 fn Game.nearest_spot(g: Game) -> i64 {
     let feet = g.hero.body.pos
@@ -2370,9 +2422,47 @@ fn Game.use_spot(mut g: Game, s: u64) needs { plat.Plat } {
     } else if action == "bonfire" {
         app.log("walk: interact use=$s action=bonfire label=$label")
         g.rest_now("interact")
+    } else if action == "indoor_bonfire" {
+        // A fire inside a house: the same rest as the street bonfire (hp, stamina, poise full, flasks refilled,
+        // foes and the dungeon put back) under its own action so the log names the house.
+        let slot = g.interactables[s].slot
+        let spot = indoor_name(slot)
+        app.log("walk: interact use=$s action=indoor_bonfire label=$label slot=$slot spot=$spot")
+        g.rest_now("indoor")
+        app.log("walk: indoor rest spot=$spot hp=${g.hp}/${g.max_hp()} stam=${g.stamina}/${g.max_stam()} poise=${g.poise} flasks=${g.flasks} label=$label")
+    } else if action == "pickup_flask" {
+        app.log("walk: interact use=$s action=pickup_flask label=$label")
+        g.take_pickup(s)
     } else {
         app.log("walk: interact use=$s action=$action unknown")
     }
+}
+
+/// The scene's `pickup what=flask worth=1` in the 灰港 inn taproom. kit.Level.take collects the pickup block
+/// within reach (so its prop goes away) and answers what it was; the bag gets the flask. A full flask stack
+/// turns into souls, the way a chest does. The spot is then opened and stops prompting.
+fn Game.take_pickup(mut g: Game, s: u64) needs { plat.Plat } {
+    if s >= g.interactables.len() || g.interactables[s].opened { return }
+    let slot = g.interactables[s].slot
+    let got = g.level.take(g.hero.body.pos, PICKUP_REACH)
+    g.bag_sync()
+    let souls_before = g.souls
+    let flasks_before = g.flasks
+    let flasks_got: u32 = 0
+    let souls_got: u32 = 0
+    for thing in got {
+        let what = thing.0
+        let worth = thing.1
+        app.log("walk: pickup took what=$what worth=$worth at x=${thing.2.x} y=${thing.2.y} z=${thing.2.z}")
+        if what == "flask" { flasks_got += worth }
+        else { souls_got += worth * 20u32 }
+    }
+    if flasks_got > 0 && !g.bag_add(ITEM_FLASK, flasks_got) { souls_got += 40u32 * flasks_got }
+    if souls_got > 0 { let _ = g.bag_add(ITEM_SOULS, souls_got) }
+    g.bag_sync()
+    g.interactables[s].opened = true
+    app.log("walk: pickup flask i=$slot got=$flasks_got left=${g.level.left()} souls=$souls_before->${g.souls} flasks=$flasks_before->${g.flasks} opened=${g.interactables[s].opened}")
+    g.bag_tell("pickup")
 }
 
 /// Rest at the bonfire: heal, refill flasks, put every foe back and reset the dungeon's foes and chests.
@@ -2459,6 +2549,8 @@ fn Game.build_maze_spots(mut g: Game, d: dungeon.Dungeon, at: math.Mat4, rest: f
             app.log("walk: maze foe $n at x=${p.x} y=${p.y} z=${p.z} index=${g.maze_foes[n]} model=${foe_label(n % FOE_N)} hp=$ENEMY_HP")
         }
     }
+    // This list was just rebuilt from scratch, so the indoor points of the city scene must be read again.
+    g.indoor_on = false
 }
 
 fn maze_extent(d: dungeon.Dungeon) -> (math.Vec3, math.Vec3) {
@@ -2571,6 +2663,9 @@ pub fn frame(mut g: Game) needs { rhi.Host, plat.Plat, std.tasks.Tasks } {
     g.log_pad_use()
     if g.level.follow(mut g.k) { g.maze_on = false; g.restart() }
     if g.level.ready && !g.maze_on { g.bury_maze() }
+    // E6 stage 4: once the world stands (and the dungeon has put its own chests and the 灰港 fire in place),
+    // read the scene's indoor_* entities into the same interactable list.
+    if g.maze_on && !g.indoor_on { g.add_indoor_spots() }
     // A save read at boot waits for the level and the dungeon, then goes into the round before its first tick.
     if g.save_pending && g.maze_on { g.apply_save() }
     if g.level.ready { while g.k.tick() { g.step() } }
