@@ -96,7 +96,7 @@ Bones 引擎本身不进本仓库。改引擎要另开任务，不和游戏模�
 | E3 | 其余地标可达 | 商场、诊所、数据塔、净水站、黑市、农场、桥 | 八个地标都已走到 HUD | 八个地标都能走到 HUD |
 | E4 | 街区辨识 | 六街区剪影 | 灰港、车站、工业、封锁桥、商场广告牌、农场水塔不看 HUD 也能认 | 不看 HUD 也能认出至少四个街区 |
 | E5 | 废墟替换 | `view/assets/city`、FBX 废墟 | **阶段 2 完成**：主路/横路/交叉口/桥全部换成程序化路面模型 `city/road_{pave,cross,bridge,cone}.txt`，街具与车辆换成 `city/hires` / `city/cyber` / `city/postapo` / `city/clutter` / `city/vehicles`；场景内 `kenney/` 与 `city/kenney/` 引用为 0；38 个未引用 Kenney 文件已删（2,742,309 字节）。scene check 0 errors / 12 warnings（全 overlap） | 主路和街具先换成高精度或引擎件，再删仍被引用的 Kenney 文件 |
-| E6 | 室内 | 场景 `building` 与步行进门验收 | 15 栋 Bones `building`。灰港 `haven_inn_e1` 已走到室内，桌椅、木桶、楼梯、窗可读。室内交互尚未接 | 至少一处可跨进门洞，并有室内截图 |
+| E6 | 室内 | 场景 `building` 与步行进门验收 | **阶段 4 完成**：15 栋 Bones `building` 可进；场景末尾新增 5 个 `indoor_*` 交互点位（`indoor_haven_fire`、`indoor_haven_pickup`、`indoor_station_fire`、`indoor_road48_fire`、`indoor_smith_fire`），步行代码用 `g.level.find()` 接入交互系统（G / 十字键下）：室内篝火休息（4 栋：灰港旅馆、中站旅馆、48 号路旅馆、铁匠铺）+ 灰港旅馆拾取药瓶。证据 `build\theword_walk_stage4*.png/.log` | 至少一处可跨进门洞，并有室内截图 |
 
 E 模块改场景后，必须重编 D 的 exe 再截图。场景和步行是两个模块，但验收要一起看。
 

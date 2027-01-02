@@ -35,6 +35,28 @@
 
 地下诊所（模组 D · 阶段 3）：地下进入 2.4 m 内会提示「按 G 打开箱子」，键盘按 `G` 或手柄十字键下就开箱，HUD 另起一行写「迷宫箱子 N / 4」。迷宫配方里的 4 只箱子按序给出 60 魂、1 瓶药、80 魂、备用 Heavy Sword；背包满时折成魂。抽到的箱子写 `walk: chest open i=… reward=… souls=…->… flasks=…->… opened=…/4`。地下还有 2 个迷宫敌人（索引 6、7，配方里的 `rocketbox-military-male-02` / `rocketbox-military-female-01`），套路跟街上的人形敌人一样：能锁定（`walk: lock on maze foe …`）、能打倒（`walk: foe 6 down souls=40`、`walk: foe 7 down souls=80`）。地面与地下共用 x、z，所以锁定、追击、挥砍、挨打都先看高度差：y 差超过 2.5 m 就当作另一层，互不干扰。篝火是同一套交互物件：走近写「按 G 在篝火休息」，按 `G` 或 `E`/`Back` 休息；休息回满状态、补药瓶，并把迷宫敌人与箱子复位（`walk: maze foe N back …`、`walk: maze reset foes=2 chests=4 reopened=…`，第一次休息后 `reopened` 会报出被关回去的箱子数）。地下时 HUD 地名固定写「你在：地下诊所」，出洞后随地面上近的钉恢复（如 `walk: 你在：灰港`）。
 
+## 室内玩法（模组 E6 · 阶段 4）
+
+城市场景 `world_wasteland_city.scene` 末尾有 5 个 `indoor_*` 实体（全部 `tags=ghost`，只读坐标，步行不搬动它们）。关卡与地下迷宫立起来之后（`frame()` 里 `g.bury_maze()` 之后、`g.apply_save()` 之前），步行用 `kit.Level.find` 逐个读出坐标，塞进和地下箱子同一套 `g.interactables`（`Game.add_indoor_spots`，每个世界构建只做一次，`build_maze_spots` 清表后 `indoor_on` 复位会再读一遍）：
+
+| 实体 | 坐标 | 建筑 | `action` / `label` | 日志里的名字 |
+| --- | --- | --- | --- | --- |
+| `indoor_haven_fire` | −16.2, 0.09, 86.2 | `haven_inn_e1` 灰港旅馆 taproom | `indoor_bonfire` / `在室内篝火休息` | `haven` |
+| `indoor_haven_pickup` | −19.6, 0.12, 81.6 | `haven_inn_e1` 灰港旅馆 taproom | `pickup_flask` / `拾取药瓶` | `i=0` |
+| `indoor_station_fire` | 22.1, 0.45, −158.3 | `station_inn` 中站旅馆 | `indoor_bonfire` / `在中站旅馆篝火休息` | `station` |
+| `indoor_road48_fire` | 37.0, 0.05, 62.1 | `road48_inn_n` 48 号路旅馆 | `indoor_bonfire` / `在 48 号路旅馆篝火休息` | `road48` |
+| `indoor_smith_fire` | 18.4, 0.05, 102.6 | `haven_smith_e2` 铁匠铺 forge | `indoor_bonfire` / `在铁匠铺炉火旁休息` | `smith` |
+
+交互键照旧是 `G` / 十字键下，靠近 2.3 m（`INDOOR_REACH`）时 HUD 出「按 G …」提示（沿用 `spot_label`），进出范围各写一行 `walk: interact nearby=<索引|none> label=… action=…`。
+
+- 每个 `indoor_*` 读到就写 `walk: indoor spot name=… action=… slot=… label=… at x=… y=… z=… radius=…`；缺了写 `walk: indoor spot missing name=…`；收尾一行 `walk: indoor spots total=… fires=4 pickups=1 …`。
+- **室内篝火**（`indoor_bonfire`，可反复用，不置 `opened`）：按 `G` 写 `walk: interact use=<索引> action=indoor_bonfire label=… slot=<0..3> spot=<名字>`，然后走 `rest_now("indoor")`（回满生命 / 耐力 / 架势、补满药瓶、敌人与迷宫复位、写存档），随后写 `walk: indoor rest spot=<名字> hp=…/… stam=…/… poise=… flasks=… label=…`。`rest_now` 自己那几行照旧：`walk: rested at bonfire by=indoor …`、`walk: bag rest …`、`walk: save ok slot=walk version=1 why=indoor …`。
+- **室内篝火不挪重生点**：`fire_x / fire_z` 仍是 `(0, 88)` 的灰港街边篝火，所以死亡重生位置与 `at_fire()`（篝火旁加生命/耐力/力量、`E` 休息）都不变；室内只提供休息，不提供升级。原来的 `(0, 88)` 篝火交互物（`action="bonfire"`，半径 4.2）未改动。
+- **室内拾取点**（`pickup_flask`）：按 `G` 写 `walk: interact use=<索引> action=pickup_flask label=拾取药瓶`，用 `kit.Level.take(英雄脚下, 3.0)` 取走场景里的 `pickup what=flask worth=1`（取走即消失，日志 `walk: pickup took what=flask worth=1 at x=… y=… z=…`），药瓶进背包：`walk: pickup flask i=0 got=1 left=<场景里剩余 pickup 数> souls=…->… flasks=…->… opened=true`，再写 `walk: bag pickup …`。药瓶叠满（3 瓶）时折成 40 魂，和箱子一个规则。取走后 `opened=true`，提示消失（`walk: interact nearby=none`）；每轮重开（`restart()` → `Level.reset()`）会把场景 pickup 放回来，`reopen_pickups()` 同时把它重新可拾取。
+- 室内点位在 `interactables` 里排在篝火（索引 0）与地下箱子（1..4）之后，所以箱子的 `slot`、`chest_bits`、`apply_save` 判定不受影响；室内点位用 `action` 区分，`reset_maze` 只复位 `chest`，`slot` 只对箱子有意义。
+- 验收脚本与日志在引擎 `build\` 下：`theword_walk_stage4.script`（走到 `haven_inn_e1` taproom 室内篝火按 `G` 休息，最后把镜头摆到篝火一侧）→ `theword_walk_stage4.log` / `theword_walk_stage4.png`；`theword_walk_stage4_pickup.script`（先 `F` 喝一瓶，再从北侧绕到 `indoor_haven_pickup` 按 `G` 拾取）；`theword_walk_stage4_smith.script`（灰港出生点直奔铁匠铺 forge，`indoor_smith_fire` 休息，`walk: indoor rest spot=smith`）。
+
+
 源码在本目录。场景与资产真源是 `C:\World\theword-git\view\assets\`。编之前同步到 Bones 检出：
 
 ```powershell
@@ -97,7 +119,7 @@ $env:BONES_SHOT = "C:\World\bones-games-engine\build\theword_walk_adult_spawn.pn
 | 跳跃 | 十字键上；键盘 `V` |
 | 卸下 | 十字键左；键盘 `4` |
 | 装备 | 十字键右；键盘 `5` |
-| 交互（开箱 / 篝火） | 十字键下；键盘 `G` |
+| 交互（开箱 / 篝火 / 室内篝火 / 室内拾取） | 十字键下；键盘 `G` |
 | 暂停菜单 | `PAD_START` 或键盘 `Esc`；每帧 `k.pads_page()` |
 | 死亡结算确认 | `PAD_A`；键盘 `Enter`（`Space` 同样算确认） |
 
