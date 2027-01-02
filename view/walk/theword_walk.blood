@@ -198,6 +198,12 @@ const DEATH_READ: f32 = 0.45
 /// Title item added with `KitDesc.more`; index 0 closes the game. Pause's own extra item is the same.
 const MORE_QUIT: str = "退出"
 const MORE_PAUSE_QUIT: str = "退出游戏"
+/// Stage 6.2 audio: a zone must hold this long before its loop switches, so a boundary step never flaps it.
+const AMB_SETTLE: f32 = 0.35
+/// How close a fire (the 灰港 street bonfire and the four indoor ones) plays `campfire_loop`.
+const FIRE_AMB_REACH: f32 = 14.0
+/// How close the chapel / church landmarks ring `church_bell` (once a round).
+const BELL_REACH: f32 = 12.0
 
 /// One thing the player can walk up to and use with the interact key: a chest, a bonfire, an indoor spot.
 /// `action` picks what happens: "chest" (slot is the dungeon chest number), "bonfire" (the 灰港 street fire),
@@ -394,6 +400,22 @@ pub struct Game {
     save_version: u32 = 0
     /// The loaded state is in this Game and the round has not begun anew: `ticks == 1` must not reset it.
     state_loaded: bool = false
+    /// Stage 6.2 audio: how many `.sfx` recipes were taught at boot, and the two ambience loop voices.
+    /// `mixer.Voice` is a plain (slot, gen) value, so copying a Game snapshot (agent.rewind) is safe.
+    sfx_n: u32 = 0
+    amb_area: Option<mixer.Voice> = Option<mixer.Voice>.None
+    amb_area_name: str = ""
+    amb_area_zone: str = ""
+    amb_zone_on: str = ""
+    amb_zone_now: str = ""
+    amb_zone_wait: f32 = 0.0
+    amb_fire: Option<mixer.Voice> = Option<mixer.Voice>.None
+    amb_fire_i: i64 = -1
+    amb_fire_name: str = ""
+    amb_fire_want: i64 = -1
+    amb_fire_wait: f32 = 0.0
+    /// Stage 6.2: the chapel bell rang already this round.
+    bell_rung: bool = false
 }
 
 fn place_count() -> u64 { 8 }
@@ -710,6 +732,28 @@ fn read_bytes(path: str) -> Vec<u8> needs { plat.Plat } {
 
 fn load_text(k: kit.Kit, file: str) -> str needs { plat.Plat } {
     std.text.from_utf8_lossy(read_bytes(k.path(file)))
+}
+
+/// Stage 6.2: read one `.sfx` recipe from the game's assets (view/assets/sounds/*.sfx, synced under
+/// `sounds/`) and teach it to the kit under a short name. A missing file or a recipe mistake only
+/// logs; the game keeps running without that sound.
+fn teach_sfx(mut k: kit.Kit, name: str, rel: str) -> bool needs { plat.Plat } {
+    let text = load_text(k, rel)
+    if text.is_empty() {
+        app.log("walk: sfx absent name=$name file=$rel")
+        return false
+    }
+    match mixer.Recipe.parse(text) {
+        .Ok(r) => {
+            k.add_sound(name, r)
+            app.log("walk: sfx taught name=$name file=$rel")
+            true
+        }
+        .Err(why) => {
+            app.log("walk: sfx bad name=$name file=$rel why=$why")
+            false
+        }
+    }
 }
 
 fn beside_files(k: kit.Kit, file: str, bytes: [u8]) -> Vec<gltf.File> needs { plat.Plat } {
@@ -1119,6 +1163,21 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     k.sound("roll", "whoosh")
     k.sound("swing", "sword")
     k.sound("hurt", "hurt")
+    // Stage 6.2 audio: the 11 `view/assets/sounds/*.sfx` recipes, taught under their own names
+    // (never step/jump/roll/swing/hurt). Events, combat and the area loops all go through these.
+    let sfx_n: u32 = 0
+    if teach_sfx(mut k, "player_death", "sounds/player_death.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "ui_success", "sounds/ui_success.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "ui_tick", "sounds/ui_tick.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "door_creak", "sounds/door_creak.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "church_bell", "sounds/church_bell.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "campfire_loop", "sounds/campfire_loop.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "desert_wind_loop", "sounds/desert_wind_loop.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "howling_wind_loop", "sounds/howling_wind_loop.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "factory_loop", "sounds/factory_loop.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "electric_hum_loop", "sounds/electric_hum_loop.sfx") { sfx_n += 1 }
+    if teach_sfx(mut k, "tavern_loop", "sounds/tavern_loop.sfx") { sfx_n += 1 }
+    app.log("walk: sfx taught total=$sfx_n of 11 from sounds/*.sfx")
     let l = kit.Level.open(k, "world_wasteland_city")
     let qmap = load_text(k, "souls-cast/quaternius.map")
     let h = kit.Hero.cast(mut k, mut l.world, "explorer", cast.Options { height: PLAYER_TALL }, math.Vec3.ZERO, 0.0)
@@ -1169,6 +1228,7 @@ pub fn init() -> Game needs { rhi.Host, plat.Plat } {
     let shield = load_blade(mut k, "souls-cast/KiteShield.glb")
     if shield == 0 { app.log("walk: KiteShield missing, block has no shield") } else { app.log("walk: loaded souls-cast/KiteShield.glb") }
     let g = Game { k, level: l, hero: h, foes, foe_hp, foe_rest, foe_safe, foe_recover, foe_swinging, blade, axe, bone_blade, shield, blade_seated, axe_seated, qmap }
+    g.sfx_n = sfx_n
     g.load_creatures()
     g.read_save()
     g.add_bonfire_spot()
@@ -1249,6 +1309,7 @@ pub fn Game.restart(mut g: Game) needs { plat.Plat } {
     g.light_armed = false
     g.heavy_armed = false
     g.dead_wait = 0.0
+    g.amb_reset()
 }
 
 /// A round that starts at tick 1: a new game, or the player back on their feet after dying at the last bonfire.
@@ -1302,6 +1363,252 @@ fn Game.show_death(mut g: Game) needs { plat.Plat } {
     g.death_shown = true
     g.death_pending = true
     app.log("walk: death settle title=你已倒下 drop=${g.drop_souls} souls=${g.souls} rank=${g.rank} place=${g.last_place} drop_x=${g.drop_x} drop_z=${g.drop_z} hint=按确认在最后篝火重生")
+    g.sfx("player_death", "death", 0.7, 1.0)
+}
+
+//# Stage 6.2 audio: one-shot event sounds and the two ambience loop channels
+
+/// Plays one of the taught `.sfx` sounds straight to the ears and logs the trigger plus whether the
+/// mixer says the voice is playing. `most`/`within` keeps rapid repeats from stacking.
+fn Game.sfx(mut g: Game, name: str, event: str, gain: f32, pitch: f32) needs { plat.Plat } {
+    if g.k.find_sound(name) is .Some(s) {
+        let v = g.k.mix.play(s, mixer.Play { bus: mixer.EFFECTS, gain: gain, pitch: pitch, most: 3, within: 0.5 })
+        app.log("walk: sfx name=$name event=$event gain=$gain pitch=$pitch playing=${g.k.mix.playing(v)}")
+    } else {
+        app.log("walk: sfx name=$name event=$event missing=true")
+    }
+}
+
+/// The same, placed at a point in the world (a hit on a foe, the foe's own swing …) so it falls off with distance.
+fn Game.sfx_at(mut g: Game, name: str, event: str, gain: f32, pitch: f32, pos: math.Vec3) needs { plat.Plat } {
+    if g.k.find_sound(name) is .Some(s) {
+        let place = mixer.Place { pos: pos, near: 1.5, far: 30.0 }
+        let v = g.k.mix.play(s, mixer.Play { bus: mixer.EFFECTS, gain: gain, pitch: pitch, most: 3, within: 0.5, place: Option.Some(place) })
+        app.log("walk: sfx name=$name event=$event gain=$gain pitch=$pitch at x=${pos.x} z=${pos.z} playing=${g.k.mix.playing(v)}")
+    } else {
+        app.log("walk: sfx name=$name event=$event missing=true")
+    }
+}
+
+/// If (x, z) lies in a building footprint, with half a metre of slack, turn it into a small key.
+fn rect_has(x: f32, z: f32, x0: f32, x1: f32, z0: f32, z1: f32) -> bool {
+    x >= x0 - 0.5 && x <= x1 + 0.5 && z >= z0 - 0.5 && z <= z1 + 0.5
+}
+
+/// Which house the player stands in, from the taproom / forge footprints the city scene marks
+/// (world_wasteland_city.scene: haven_inn_e1, station_inn, road48_inn_n, haven_smith_e2). Empty outdoors.
+fn indoor_zone(feet: math.Vec3) -> str {
+    if feet.y < -0.4 { return "" }
+    if rect_has(feet.x, feet.z, -21.85, -14.15, 80.8, 88.0) { return "haven" }
+    if rect_has(feet.x, feet.z, 20.45, 27.55, -161.7, -154.86) { return "station" }
+    if rect_has(feet.x, feet.z, 34.15, 41.17, 60.35, 67.65) { return "road48" }
+    if rect_has(feet.x, feet.z, 15.0, 21.0, 100.0, 108.0) { return "smith" }
+    ""
+}
+
+/// Stage 6.2 area loop zones, first match wins:
+/// underground → electric hum · taprooms → tavern · forge → factory ·
+/// the dungeon mouth → electric hum · 封锁桥 → howling wind · 数据塔 belt → factory ·
+/// the far west/east rims and the south rim past z −100 → howling wind · everywhere else outdoors → desert wind.
+fn amb_zone_of(feet: math.Vec3) -> str {
+    if feet.y < -0.4 { return "underground" }
+    let house = indoor_zone(feet)
+    if house == "haven" { return "inn:haven" }
+    if house == "station" { return "inn:station" }
+    if house == "road48" { return "inn:road48" }
+    if house == "smith" { return "smith" }
+    if flat_gap(feet, math.Vec3.new(28.0, 0.0, 56.0)) < 16.0 { return "mouth" }
+    if flat_gap(feet, place_pos(7)) < 46.0 { return "bridge" }
+    if flat_gap(feet, place_pos(3)) < 60.0 { return "industry" }
+    if feet.x.abs() > 90.0 || feet.z < -100.0 { return "outer" }
+    "outside"
+}
+
+/// The five fires whose crackle is `campfire_loop`: 0 the 灰港 street bonfire, 1..4 the indoor ones
+/// (the same order as `indoor_name`).
+fn fire_amb_count() -> u64 { 5 }
+
+fn fire_amb_name(i: u64) -> str {
+    if i == 0 { "street" } else { indoor_name(i - 1) }
+}
+
+fn fire_amb_at(i: u64) -> math.Vec3 {
+    if i == 0 { math.Vec3.new(0.0, 0.0, 88.0) }
+    else if i == 1 { math.Vec3.new(-16.2, 0.09, 86.2) }
+    else if i == 2 { math.Vec3.new(22.1, 0.45, -158.3) }
+    else if i == 3 { math.Vec3.new(37.0, 0.05, 62.1) }
+    else { math.Vec3.new(18.4, 0.05, 102.6) }
+}
+
+/// Nearest fire within `FIRE_AMB_REACH`, else -1.
+fn fire_amb_pick(feet: math.Vec3) -> i64 {
+    let best: i64 = -1
+    let gap = FIRE_AMB_REACH
+    for i in 0..fire_amb_count() {
+        let d = flat_gap(feet, fire_amb_at(i))
+        if d <= FIRE_AMB_REACH && d < gap {
+            gap = d
+            best = i.to_i64()
+        }
+    }
+    best
+}
+
+/// Stops the area loop (the caller names the new zone) and logs the fade.
+fn Game.amb_stop_area(mut g: Game) needs { plat.Plat } {
+    if g.amb_area is .Some(v) {
+        g.k.mix.stop(v, 0.35)
+        app.log("walk: amb off name=${g.amb_area_name} area=${g.amb_area_zone}")
+    }
+    g.amb_area = Option<mixer.Voice>.None
+    g.amb_area_name = ""
+    g.amb_area_zone = ""
+}
+
+/// Starts one area loop on the ambience bus, looped, with a place (when given) for distance falloff.
+fn Game.amb_play_area(mut g: Game, name: str, zone: str, pos: Option<math.Vec3>, gain: f32, near: f32, far: f32) needs { plat.Plat } {
+    if g.k.find_sound(name) is .Some(s) {
+        let placed = if pos is .Some(_) { true } else { false }
+        let place = if pos is .Some(p) { Option.Some(mixer.Place { pos: p, near: near, far: far }) } else { Option<mixer.Place>.None }
+        let v = g.k.mix.play(s, mixer.Play { bus: mixer.AMBIENCE, looped: true, gain: gain, fade_in: 0.5, place: place })
+        g.amb_area = Option.Some(v)
+        g.amb_area_name = name.clone()
+        g.amb_area_zone = zone.clone()
+        let (on, mixed) = g.k.mix.counts()
+        app.log("walk: amb on name=$name area=$zone gain=$gain near=$near far=$far placed=$placed playing=${g.k.mix.playing(v)} voices=$on mixed=$mixed")
+    } else {
+        app.log("walk: amb missing name=$name area=$zone")
+    }
+}
+
+/// Switches the area channel to the zone the player has settled in: stop the old loop, then start the
+/// zone's loop with its own place, gain and falloff. Door creak marks going into or out of a house.
+fn Game.amb_switch(mut g: Game, zone: str, feet: math.Vec3) needs { plat.Plat } {
+    if zone == g.amb_zone_on { return }
+    let was_house = g.amb_zone_on == "inn:haven" || g.amb_zone_on == "inn:station" || g.amb_zone_on == "inn:road48" || g.amb_zone_on == "smith"
+    let into_house = zone == "inn:haven" || zone == "inn:station" || zone == "inn:road48" || zone == "smith"
+    g.amb_stop_area()
+    g.amb_zone_on = zone.clone()
+    if into_house {
+        g.sfx("door_creak", "enter house=$zone", 0.45, 1.0)
+    } else if was_house {
+        g.sfx("door_creak", "leave house zone=$zone", 0.4, 0.85)
+    }
+    if zone == "outside" {
+        g.amb_play_area("desert_wind_loop", "outside", Option<math.Vec3>.None, 0.42, 4.0, 80.0)
+    } else if zone == "underground" {
+        g.amb_play_area("electric_hum_loop", "underground", Option<math.Vec3>.None, 0.34, 2.0, 24.0)
+    } else if zone == "mouth" {
+        g.amb_play_area("electric_hum_loop", "mouth", Option.Some(math.Vec3.new(28.0, feet.y, 56.0)), 0.42, 3.0, 18.0)
+    } else if zone == "bridge" {
+        g.amb_play_area("howling_wind_loop", "bridge", Option.Some(math.Vec3.new(place_pos(7).x, feet.y, place_pos(7).z)), 0.5, 6.0, 55.0)
+    } else if zone == "industry" {
+        g.amb_play_area("factory_loop", "industry", Option.Some(math.Vec3.new(place_pos(3).x, feet.y, place_pos(3).z)), 0.42, 6.0, 60.0)
+    } else if zone == "outer" {
+        g.amb_play_area("howling_wind_loop", "outer", Option<math.Vec3>.None, 0.36, 4.0, 70.0)
+    } else if zone == "smith" {
+        g.amb_play_area("factory_loop", "smith", Option.Some(math.Vec3.new(18.4, feet.y, 102.6)), 0.32, 2.0, 14.0)
+    } else if zone == "inn:haven" {
+        g.amb_play_area("tavern_loop", "inn:haven", Option.Some(math.Vec3.new(-16.2, feet.y, 86.2)), 0.42, 2.0, 14.0)
+    } else if zone == "inn:station" {
+        g.amb_play_area("tavern_loop", "inn:station", Option.Some(math.Vec3.new(22.1, feet.y, -158.3)), 0.42, 2.0, 14.0)
+    } else if zone == "inn:road48" {
+        g.amb_play_area("tavern_loop", "inn:road48", Option.Some(math.Vec3.new(37.0, feet.y, 62.1)), 0.42, 2.0, 14.0)
+    }
+}
+
+/// Switches the fire crackle channel to fire `fi` (-1 stops it): fade the old voice, then start the
+/// loop placed at the fire with `near`/`far` falloff. A fire already playing is left alone, so the
+/// loop never stacks.
+fn Game.amb_fire_switch(mut g: Game, fi: i64, feet: math.Vec3) needs { plat.Plat } {
+    let same_fire = fi == g.amb_fire_i
+    let have_voice = if g.amb_fire is .Some(_) { true } else { false }
+    if same_fire && (have_voice || fi < 0) { return }
+    if g.amb_fire is .Some(v) {
+        g.k.mix.stop(v, 0.35)
+        app.log("walk: amb off name=campfire_loop area=fire:${g.amb_fire_name}")
+    }
+    g.amb_fire = Option<mixer.Voice>.None
+    g.amb_fire_name = ""
+    g.amb_fire_i = fi
+    if fi < 0 { return }
+    let i = fi.to_u64()
+    let p = fire_amb_at(i)
+    let name = fire_amb_name(i)
+    if g.k.find_sound("campfire_loop") is .Some(s) {
+        let place = mixer.Place { pos: math.Vec3.new(p.x, feet.y, p.z), near: 1.5, far: 14.0 }
+        let v = g.k.mix.play(s, mixer.Play { bus: mixer.AMBIENCE, looped: true, gain: 0.45, fade_in: 0.5, place: Option.Some(place) })
+        g.amb_fire = Option.Some(v)
+        g.amb_fire_name = name.clone()
+        let (on, mixed) = g.k.mix.counts()
+        app.log("walk: amb on name=campfire_loop area=fire:$name gain=0.45 near=1.5 far=14.0 placed=true playing=${g.k.mix.playing(v)} voices=$on mixed=$mixed")
+    } else {
+        app.log("walk: amb missing name=campfire_loop area=fire:$name")
+    }
+}
+
+/// Stops both loop voices and forgets the zones: `restart` calls this so a respawn or a new game
+/// starts the loops cleanly at the new position instead of leaving a stale voice behind.
+fn Game.amb_reset(mut g: Game) needs { plat.Plat } {
+    if g.amb_area is .Some(v) { g.k.mix.stop(v, 0.2) }
+    if g.amb_fire is .Some(v) { g.k.mix.stop(v, 0.2) }
+    g.amb_area = Option<mixer.Voice>.None
+    g.amb_area_name = ""
+    g.amb_area_zone = ""
+    g.amb_fire = Option<mixer.Voice>.None
+    g.amb_fire_i = -1
+    g.amb_fire_name = ""
+    g.amb_fire_want = -1
+    g.amb_fire_wait = 0.0
+    g.amb_zone_on = ""
+    g.amb_zone_now = ""
+    g.amb_zone_wait = 0.0
+    g.bell_rung = false
+}
+
+/// Each tick: pick the zone and the nearest fire, hold the pick `AMB_SETTLE` before switching, then switch.
+fn Game.step_amb(mut g: Game, feet: math.Vec3) needs { plat.Plat } {
+    let zone = amb_zone_of(feet)
+    if zone != g.amb_zone_now {
+        g.amb_zone_now = zone.clone()
+        g.amb_zone_wait = 0.0
+    } else if zone != g.amb_zone_on {
+        g.amb_zone_wait += kit.TICK
+        if g.amb_zone_wait >= AMB_SETTLE {
+            g.amb_zone_wait = 0.0
+            g.amb_switch(zone, feet)
+        }
+    } else {
+        g.amb_zone_wait = 0.0
+    }
+    let fi = fire_amb_pick(feet)
+    if fi != g.amb_fire_want {
+        g.amb_fire_want = fi
+        g.amb_fire_wait = 0.0
+    } else if fi != g.amb_fire_i {
+        g.amb_fire_wait += kit.TICK
+        if g.amb_fire_wait >= AMB_SETTLE {
+            g.amb_fire_wait = 0.0
+            g.amb_fire_switch(fi, feet)
+        }
+    } else {
+        g.amb_fire_wait = 0.0
+    }
+}
+
+/// The chapel bell rings once a round, the first time the player comes near `clinic_chapel` (20, 74)
+/// or the church landmark (36, -80).
+fn Game.step_bell(mut g: Game, feet: math.Vec3) needs { plat.Plat } {
+    if g.bell_rung || feet.y < -0.4 { return }
+    if flat_gap(feet, math.Vec3.new(20.0, 0.0, 74.0)) <= BELL_REACH {
+        g.bell_rung = true
+        app.log("walk: bell ring at x=${feet.x} z=${feet.z} spot=clinic_chapel")
+        g.sfx("church_bell", "chapel", 0.55, 1.0)
+    } else if flat_gap(feet, math.Vec3.new(36.0, 0.0, -80.0)) <= BELL_REACH {
+        g.bell_rung = true
+        app.log("walk: bell ring at x=${feet.x} z=${feet.z} spot=church_landmark")
+        g.sfx("church_bell", "church", 0.55, 1.0)
+    }
 }
 
 //# The shell: title, pause, settings and the two save slots
@@ -1469,6 +1776,7 @@ fn Game.shell_menu(mut g: Game) needs { plat.Plat } {
         app.log("walk: menu boot=${menu_word(m)} title=${if g.k.saved { "continue+restart" } else { "play" }} more=$MORE_QUIT paused_more=$MORE_PAUSE_QUIT")
     } else if m != g.menu_was {
         app.log("walk: menu ${menu_word(g.menu_was)} -> ${menu_word(m)}")
+        g.sfx("ui_tick", "menu", 0.35, 1.0)
     }
     if g.menu_was == .Settings && m != .Settings { g.save_settings("leave settings") }
     g.menu_was = m
@@ -1703,6 +2011,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
             let label = g.interactables[s].label.clone()
             let action = g.interactables[s].action.clone()
             app.log("walk: interact nearby=$s label=$label action=$action at x=${g.interactables[s].pos.x} y=${g.interactables[s].pos.y} z=${g.interactables[s].pos.z}")
+            g.sfx("ui_tick", "prompt", 0.3, 1.0)
         } else {
             app.log("walk: interact nearby=none x=${g.hero.body.pos.x} z=${g.hero.body.pos.z}")
         }
@@ -1726,6 +2035,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
             g.bag_sync()
             app.log("walk: level vigor=${g.vigor} rank=${g.rank} souls=${g.souls} hp=${g.hp}")
             g.bag_tell("level")
+            g.sfx("ui_success", "level", 0.45, 1.0)
         } else if g.k.actions.pressed("level_strength") {
             let _ = g.bag_sub(ITEM_SOULS, g.level_cost())
             g.strength += 1
@@ -1733,6 +2043,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
             g.bag_sync()
             app.log("walk: level strength=${g.strength} rank=${g.rank} souls=${g.souls}")
             g.bag_tell("level")
+            g.sfx("ui_success", "level", 0.45, 1.0)
         } else {
             let _ = g.bag_sub(ITEM_SOULS, g.level_cost())
             g.endurance += 1
@@ -1742,6 +2053,7 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
             g.bag_sync()
             app.log("walk: level endurance=${g.endurance} rank=${g.rank} souls=${g.souls} stam=${g.stamina}")
             g.bag_tell("level")
+            g.sfx("ui_success", "level", 0.45, 1.0)
         }
     }
     g.rolled += kit.TICK
@@ -2006,6 +2318,9 @@ pub fn Game.step(mut g: Game) needs { plat.Plat, std.tasks.Tasks } {
         g.stride = 0.0
         g.k.hear_at("step", feet)
     }
+    // Stage 6.2 audio: the area and fire loops follow where the player stands; the chapel bell rings once a round.
+    g.step_amb(feet)
+    g.step_bell(feet)
     let (name0, which0) = nearest_place(feet)
     // Underground the HUD keeps reading 地下诊所, wherever in the undercroft the player stands.
     let name = if feet.y < -0.4 { "地下诊所".clone() } else { name0 }
@@ -2062,6 +2377,8 @@ fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
     let dir = g.foes[i].body.pos.sub(g.hero.body.pos)
     let still = g.k.hit(kind, kit.Hit { pos: g.foes[i].body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir, of: "flesh", who: g.foes[i].who })
     g.foes[i].still = still
+    let foe_at = g.foes[i].body.pos
+    g.sfx_at("ui_tick", "hit", 0.5, 0.62, foe_at)
     if g.foe_hp[i] == 0 {
         g.foes[i].act("dead")
         if g.lock_i == i { g.locked = false }
@@ -2069,6 +2386,7 @@ fn Game.try_hit(mut g: Game, dmg: u32, kind: str) needs { plat.Plat } {
         g.bag_sync()
         app.log("walk: foe $i down souls=${g.souls}")
         g.bag_tell("loot")
+        g.sfx("ui_success", "kill", 0.4, 0.85)
     } else { g.foes[i].act("hurt") }
     if i == g.boss_i { g.boss_stage = 0; g.boss_clock = 0.0 }
     g.note_boss_phase(i)
@@ -2091,15 +2409,18 @@ fn Game.foe_strike_player(mut g: Game, i: u64, dmg: u32, reach: f32) needs { pla
             g.foes[i].act("hurt")
             if i == g.boss_i { g.boss_stage = 0; g.boss_clock = 0.0 }
             app.log("walk: parry perfect")
+            g.sfx("ui_success", "parry_perfect", 0.5, 1.3)
         } else if parried {
             g.safe = 0.45
             g.parry_hud = 0.6
             app.log("walk: parry good")
+            g.sfx("ui_tick", "parry_good", 0.45, 1.15)
         } else if g.blocking && frontal && g.stamina > 0.4 {
             g.stamina = (g.stamina - BLOCK_HIT).max(0.0)
             g.stam_rate = 0.0
             g.safe = 0.45
             app.log("walk: block absorb hp=${g.hp} stam=${g.stamina} foe=$i")
+            g.sfx("door_creak", "block", 0.35, 1.35)
             if g.stamina <= 0.4 {
                 g.blocking = false
                 if g.hero.doing() == "block" { g.hero.stop() }
@@ -2113,6 +2434,7 @@ fn Game.foe_strike_player(mut g: Game, i: u64, dmg: u32, reach: f32) needs { pla
             let still = g.k.hit("light", kit.Hit { pos: g.hero.body.pos.add(math.Vec3.new(0.0, 1.0, 0.0)), dir: g.hero.body.pos.sub(g.foes[i].body.pos), of: "flesh", who: ME })
             g.hero.still = still
             g.k.hear("hurt")
+            g.sfx("ui_tick", "hurt", 0.4, 0.45)
             g.light_armed = false
             g.heavy_armed = false
             g.blocking = false
@@ -2463,12 +2785,14 @@ fn Game.open_chest(mut g: Game, s: u64) needs { plat.Plat } {
     g.chest_opened += 1
     app.log("walk: chest open i=$slot reward=$word souls=$before_souls->${g.souls} flasks=$before_flasks->${g.flasks} opened=${g.chest_opened}/${g.chest_total}")
     g.bag_tell("chest")
+    g.sfx("ui_success", "chest", 0.45, 1.0)
 }
 
 fn Game.use_spot(mut g: Game, s: u64) needs { plat.Plat } {
     if s >= g.interactables.len() { return }
     let label = g.interactables[s].label.clone()
     let action = g.interactables[s].action.clone()
+    g.sfx("ui_tick", "use", 0.35, 1.0)
     if action == "chest" {
         app.log("walk: interact use=$s action=chest label=$label")
         g.open_chest(s)
@@ -2516,6 +2840,7 @@ fn Game.take_pickup(mut g: Game, s: u64) needs { plat.Plat } {
     g.interactables[s].opened = true
     app.log("walk: pickup flask i=$slot got=$flasks_got left=${g.level.left()} souls=$souls_before->${g.souls} flasks=$flasks_before->${g.flasks} opened=${g.interactables[s].opened}")
     g.bag_tell("pickup")
+    g.sfx("ui_success", "pickup", 0.45, 1.0)
 }
 
 /// Rest at the bonfire: heal, refill flasks, put every foe back and reset the dungeon's foes and chests.

@@ -75,7 +75,8 @@ if ($mats.Count -gt 0) {
 } else { Write-Host "    skip（不存在）: *.mat" }
 
 Write-Host "==> [3/3] 资产目录（robocopy /E）" -ForegroundColor Cyan
-$dirs = @('city', 'souls-cast', 'kenney\wasteland', 'wasteland', 'fonts', 'creatures')
+# 'sounds' 是阶段 6.2 的 11 个 *.sfx 音频配方（步行用 teach_sfx 读 assets/sounds/*.sfx）。
+$dirs = @('city', 'souls-cast', 'kenney\wasteland', 'wasteland', 'fonts', 'creatures', 'sounds')
 foreach ($d in $dirs) {
   $src = Join-Path $srcAssets $d
   if (-not (Test-Path $src)) { Write-Host "    skip（不存在）: $d"; continue }
